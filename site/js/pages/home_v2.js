@@ -963,7 +963,10 @@ async function reloadAll() {
   btn.removeAttribute("aria-disabled");
   reloading = false;
   const at = new Date();
-  const partly = !finished || !!home.querySelector(".notice.err") || offlineSources().length > 0;
+  // 讀不到不一定是整塊錯誤框：卡片裡的失敗膠囊、提示、已實現的「讀不到」也算
+  const failed = [...home.querySelectorAll(".notice, .stat.s-fail, .st-fail, .hero-facts .muted")]
+    .some((n) => !n.closest(".a-states") && (n.matches(".err, .s-fail, .st-fail") || n.textContent.includes("讀不到")));
+  const partly = !finished || failed || offlineSources().length > 0;
   stamp(!finished ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, done: true, at });
   stampTimer = setTimeout(() => stamp("讀取於", { at }), 2200);
   const total = document.querySelector('[data-check="total"] .sr-only')?.textContent;
