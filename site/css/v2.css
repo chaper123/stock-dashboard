@@ -56,10 +56,6 @@
   .col { margin-left: var(--side); }
 }
 @media (min-width: 1200px) { .side { padding: 20px 14px; } }
-.brand-mark { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; min-height: 36px; }
-.v2 a.brand-mark { color: var(--ink); }
-.logo { width: 32px; height: 32px; flex: none; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--on-solid); font-size: 15px; background: var(--logo-bg); }
-@media (min-width: 1200px) { .brand-mark { align-self: flex-start; padding: 0 6px; } }
 
 .side-nav { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .nav-ink { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 12px; opacity: 0; pointer-events: none;

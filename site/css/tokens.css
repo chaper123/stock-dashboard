@@ -115,7 +115,6 @@
   --top-h: 56px; --nav-h: 64px; --rail-w: 72px; --side-w: 228px; --content-max: 1360px;
   --fab-size: 56px; --fab-lift: 18px; --touch-min: 44px;
   --hero-edge: linear-gradient(90deg, #8b7cff, #5b6cff, transparent 96%);
-  --logo-bg: linear-gradient(135deg, #6a58e0, #3b4bd8);
   --fab-bg: linear-gradient(160deg, #9d90ff, #5b6cff); --fab-ink: #0b0d12; --fab-shadow: 0 8px 22px rgba(139, 124, 255, .55);
   --scrim: rgba(5, 6, 10, .55);
   --dur-fast: 160ms; --dur-base: 250ms; --dur-slow: 600ms; --dur-count: 1000ms;
