@@ -48,6 +48,10 @@ function interact(wrap, tip, { count, idxAt, show, hide }) {
     hide();
   };
   const at = (e) => count() && set(idxAt(e.clientX));
+  // 圖重畫過後，把還選著的那一天畫回去
+  const again = () => {
+    if (active >= 0 && count()) set(active);
+  };
   wrap.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") touch = { x: e.clientX, y: e.clientY, drag: false };
     else at(e);
@@ -89,7 +93,7 @@ function interact(wrap, tip, { count, idxAt, show, hide }) {
     else return;
     e.preventDefault();
   });
-  return { off };
+  return { off, again };
 }
 
 // 放進頁面後量寬度重畫。不用 requestAnimationFrame（背景分頁不會跑）
@@ -165,6 +169,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
   const endFmt = fmt.end || fmt.axis;
   let data = get(), geo = null, tipLeft = null;
   let width = 0, frame = null, parts = null; // frame：畫面上正在顯示的形狀；連按時下一次從這裡變
+  let morphing = false; // 變形途中不畫十字線（位置是新圖的，對不上途中的曲線），到位後補畫
 
   const draw = (W) => {
     const { points, series } = data;
@@ -302,30 +307,42 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     }
   };
 
+  // 到位（或途中被重畫打斷）：整張重畫成精確的資料點，再把還選著的那一天畫回去
+  const settle = () => {
+    morphing = false;
+    draw(width);
+    ctl.again();
+  };
+
   // 期間或模式換了：曲線從畫面上正在顯示的形狀變到新形狀（400ms、--ease-out），座標軸交叉淡入
   const morph = () => {
     cancelTween(holder);
+    morphing = false;
     const from = frame;
-    const oldAxis = parts?.root.querySelector(".ch-axis:not(.ch-axis-old)");
-    const seen = oldAxis?.style.opacity ? Number(oldAxis.style.opacity) : 1;
+    // 畫面上看得到的每一組座標軸都留著一起淡出（連按時不只一組），總亮度才不會突然掉下去
+    const ghosts = [...(parts?.root.querySelectorAll(".ch-axis") || [])]
+      .map((g) => ({ g, seen: g.style.opacity === "" ? 1 : Number(g.style.opacity) }))
+      .filter((a) => a.seen > 0.02);
     if (!width) return;
     draw(width);
-    if (reduced() || !from || !frame) return;
+    // 任一邊只有 1 天時沒有線可以變，直接換圖
+    if (reduced() || !from || !frame || from.ys[0].length < 2 || frame.ys[0].length < 2) return;
     const to = frame;
     const count = Math.min(300, Math.max(120, from.ys[0].length, to.ys[0].length));
     const even = (f) => ({ ...f, ys: f.ys.map((ys) => resample(ys, count)) });
     const a = even(from), b = even(to);
     const newAxis = parts.root.querySelector(".ch-axis");
-    if (oldAxis) {
-      oldAxis.classList.add("ch-axis-old");
-      newAxis.before(oldAxis);
+    for (const { g } of ghosts) {
+      g.classList.add("ch-axis-old");
+      newAxis.before(g);
     }
+    morphing = true;
     tween(holder, MORPH_MS, (k) => {
-      if (k >= 1) return draw(width);
+      if (k >= 1) return settle();
       frame = mixFrame(a, b, k);
       paint(frame);
       newAxis.style.opacity = k;
-      if (oldAxis) oldAxis.style.opacity = seen * (1 - k);
+      for (const { g, seen } of ghosts) g.style.opacity = seen * (1 - k);
       return undefined;
     });
   };
@@ -333,13 +350,18 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
   responsive(wrap, (W) => {
     cancelTween(holder);
     width = W;
-    draw(W);
+    if (morphing) settle();
+    else draw(W);
   });
   const valueText = (v) => (isNum(v) ? fmt.value(v) : "沒有資料");
 
   const show = (i) => {
     const root = holder.querySelector("svg");
     if (!geo || !root) return;
+    if (morphing) {
+      wrap.classList.remove("active"); // 浮層也等到位再開
+      return;
+    }
     const { points, series, diffLabel } = data;
     const p = points[i];
     const xx = geo.x(i);

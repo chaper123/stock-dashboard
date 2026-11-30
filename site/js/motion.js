@@ -309,23 +309,35 @@ export function segmented(items, current, pick, label) {
   box.append(pill);
   const buttons = new Map();
   let active = current;
-  // 量選中按鈕的位置與寬度；還沒接上頁面（寬 0）就等 ResizeObserver
+  // 量選中按鈕的位置與寬度；還沒接上頁面（寬 0）就等 ResizeObserver。
+  // 用小數量（縮放 125%、150% 才不會偏半格）；位置取中心點，按下去的 scale 才不會算進來
   const place = (animate) => {
     const b = buttons.get(active);
     if (!b || !b.offsetWidth) return;
-    const w = b.offsetWidth, h = b.offsetHeight;
+    const size = getComputedStyle(b), edge = getComputedStyle(box);
+    const w = parseFloat(size.width), h = parseFloat(size.height);
+    const r = b.getBoundingClientRect(), base = box.getBoundingClientRect();
+    const x = r.left + r.width / 2 - base.left - parseFloat(edge.borderLeftWidth) - w / 2;
+    const y = r.top + r.height / 2 - base.top - parseFloat(edge.borderTopWidth) - h / 2;
     pill.classList.toggle("no-anim", !animate);
-    for (const [name, value] of [["--x", `${b.offsetLeft}px`], ["--y", `${b.offsetTop}px`], ["--w", `${w}px`], ["--h", `${h}px`],
+    for (const [name, value] of [["--x", `${x}px`], ["--y", `${y}px`], ["--w", `${w}px`], ["--h", `${h}px`],
       ["--s", String(Math.max(0, w - h + 1) / 100)]]) pill.style.setProperty(name, value);
     pill.classList.add("on");
   };
-  let size = "";
+  let size = "", attached = false;
   if ("ResizeObserver" in window) {
-    new ResizeObserver(() => {
+    const ro = new ResizeObserver(() => {
+      // 接上過頁面又被換掉的（重新讀取）就不再看；剛建好還沒接上的要繼續等
+      if (!box.isConnected) {
+        if (attached) ro.disconnect();
+        return;
+      }
+      attached = true;
       const next = `${box.offsetWidth}x${box.offsetHeight}`;
       if (next !== size) place(false);
       size = next;
-    }).observe(box);
+    });
+    ro.observe(box);
   }
   const set = (key) => {
     const moved = key !== active;

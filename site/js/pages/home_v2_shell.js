@@ -49,7 +49,7 @@ function initMotion() {
       btn.querySelector(".lbl").textContent = `動態：${reduced() ? "關" : "開"}`;
       btn.querySelector("use")?.setAttribute("href", reduced() ? "#i-motion-off" : "#i-motion");
       btn.title = lock ? `${lock}，這裡不能打開` : `動態：${reduced() ? "關" : "開"}（背景光暈、跳數字、圖表與轉場）`;
-      btn.setAttribute("aria-label", `動態效果：${reduced() ? "關" : "開"}${lock ? `（${lock}）` : "（點一下切換）"}`);
+      btn.setAttribute("aria-label", `動態：${reduced() ? "關" : "開"}${lock ? `（${lock}）` : "（點一下切換）"}`);
       if (lock) btn.setAttribute("aria-disabled", "true");
       else btn.removeAttribute("aria-disabled");
     }
