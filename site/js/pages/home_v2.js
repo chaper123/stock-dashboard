@@ -152,7 +152,21 @@ async function topStatus() {
   kinds.push(setR.x ? "ok" : "fail");
   if (!setR.x) items.push(el("span", { class: "tb-item" }, "帳本 ", el("b", {}, "讀不到")));
   const k = worst(kinds.filter(Boolean));
-  box.replaceChildren(stat(k, WORST_LABEL[k], { href: "#data-status", title: "看每一項資料的時間與狀態" }), ...items);
+  box.replaceChildren(el("button", { type: "button", class: "tb-state", "data-open": "data-status", "aria-label": `資料狀態：${WORST_LABEL[k]}，點一下看每一項`, title: "看每一項資料的時間與狀態" },
+    stat(k, WORST_LABEL[k])), ...items);
+  markData(k);
+}
+
+// 「更多」裡的資料狀態膠囊；注意或失敗時「更多」圖示右上角加小圓點
+function markData(k) {
+  const bad = ["stale", "missing", "fail"].includes(k);
+  const pill = document.getElementById("more-status");
+  pill.className = `stat s-${k}`;
+  pill.textContent = WORST_LABEL[k];
+  const dot = document.querySelector(".more-dot");
+  dot.hidden = !bad;
+  dot.dataset.kind = k;
+  document.querySelector(".more-warn").textContent = bad ? `（${WORST_LABEL[k]}）` : "";
 }
 
 function updateOffline() {
@@ -680,6 +694,7 @@ function render() {
 function refreshStatus() {
   topStatus().catch((e) => {
     document.getElementById("tb-status").replaceChildren(stat("fail", `資料狀態讀不到：${e.message}`));
+    markData("fail");
   });
 }
 

@@ -53,7 +53,8 @@ function initMotion() {
 // 「目前頁」指示器：量目標項目的位置，用 transform 滑過去
 function indicator(nav) {
   const ink = nav.querySelector(".nav-ink");
-  const current = () => nav.querySelector('[aria-current="page"]');
+  // 目前頁在「更多」裡時，指示器停在「更多」上
+  const current = () => nav.querySelector('[aria-current="page"], .has-current');
   const move = (item, animate = true) => {
     if (!item || !item.offsetParent) return;
     ink.classList.toggle("no-anim", !animate);
@@ -66,6 +67,72 @@ function indicator(nav) {
   new ResizeObserver(reset).observe(nav);
   setTimeout(reset, 0);
   return { move, reset };
+}
+
+// 手機「更多」選單是模態的：打開時焦點進選單、Tab 只在裡面循環、背景 inert；
+// 關閉（Esc、點外面、再按「更多」、選一項）後焦點回到「更多」。關著的時候用 hidden，Tab 不會停到看不見的項目
+let closeMore = () => {};
+function initMore(inks) {
+  const btn = document.getElementById("more-btn");
+  const sheet = document.getElementById("more-sheet");
+  const scrim = document.getElementById("more-scrim");
+  const bnav = btn.closest("[data-nav]");
+  const bink = inks[[...document.querySelectorAll("[data-nav]")].indexOf(bnav)];
+  const items = () => [...sheet.querySelectorAll("a[href], button")];
+  const behind = () => [...document.body.children].filter((n) => n !== sheet && n !== scrim && n.tagName !== "SCRIPT");
+  let open = false;
+  const set = (next, { refocus = true } = {}) => {
+    if (next === open) return;
+    open = next;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open) {
+      sheet.hidden = false;
+      void sheet.offsetWidth; // 讓進場轉場有起點
+    }
+    sheet.classList.toggle("open", open);
+    scrim.classList.toggle("open", open);
+    for (const n of behind()) n.inert = open;
+    if (open) {
+      bink.move(btn);
+      items()[0]?.focus();
+    } else {
+      sheet.hidden = true;
+      bink.move(bnav.querySelector('[aria-current="page"], .has-current'));
+      if (refocus) btn.focus();
+    }
+  };
+  closeMore = () => set(false, { refocus: false });
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    set(!open);
+  });
+  document.addEventListener("click", (e) => open && !sheet.contains(e.target) && set(false));
+  sheet.addEventListener("click", (e) => e.target.closest("a") && set(false));
+  document.addEventListener("keydown", (e) => {
+    if (!open) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      set(false);
+    } else if (e.key === "Tab") {
+      const list = items();
+      const i = list.indexOf(document.activeElement);
+      const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : (i < 0 || i === list.length - 1 ? 0 : i + 1);
+      e.preventDefault();
+      list[next].focus();
+    }
+  });
+  // 轉成平板、桌面寬度時選單不顯示，背景要放開
+  window.matchMedia("(min-width: 768px)").addEventListener?.("change", (m) => m.matches && set(false, { refocus: false }));
+
+  // 目前頁在「更多」裡（例如持倉）時：「更多」高亮，下方小字寫頁名
+  const mark = () => {
+    const cur = sheet.querySelector('[aria-current="page"]');
+    btn.classList.toggle("has-current", !!cur);
+    btn.querySelector(".more-cur").textContent = cur ? cur.textContent.trim() : "";
+    bink.reset();
+  };
+  new MutationObserver(mark).observe(sheet, { subtree: true, attributes: true, attributeFilter: ["aria-current"] });
+  mark();
 }
 
 export function initShell({ reload, openDataStatus }) {
@@ -102,47 +169,13 @@ export function initShell({ reload, openDataStatus }) {
     for (const i of inks) i.reset();
   });
 
-  // 手機「更多」選單：點外面、Esc、再點一次都能關
-  const btn = document.getElementById("more-btn");
-  const sheet = document.getElementById("more-sheet");
-  const scrim = document.getElementById("more-scrim");
-  const bnav = btn.closest("[data-nav]");
-  const bink = inks[[...document.querySelectorAll("[data-nav]")].indexOf(bnav)];
-  let open = false;
-  const set = (next, { focus = false } = {}) => {
-    if (next === open) return;
-    open = next;
-    btn.setAttribute("aria-expanded", String(open));
-    sheet.classList.toggle("open", open);
-    scrim.classList.toggle("open", open);
-    sheet.inert = !open;
-    if (open) {
-      bink.move(btn);
-      if (focus) sheet.querySelector("a, button")?.focus();
-    } else {
-      bink.move(bnav.querySelector('[aria-current="page"]'));
-      if (focus) btn.focus();
-    }
-  };
-  sheet.inert = true;
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    set(!open, { focus: e.detail === 0 }); // detail 0＝鍵盤觸發，把焦點帶進選單
-  });
-  document.addEventListener("click", (e) => open && !sheet.contains(e.target) && set(false));
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && open) set(false, { focus: true });
-  });
-  sheet.addEventListener("focusout", (e) => {
-    if (open && e.relatedTarget && !sheet.contains(e.relatedTarget) && e.relatedTarget !== btn) set(false);
-  });
-
+  initMore(inks);
   // 資料狀態：頂列膠囊與「更多」裡的按鈕都打開首頁下方那一塊
   document.addEventListener("click", (e) => {
     const a = e.target.closest?.('a[href="#data-status"], [data-open="data-status"]');
     if (!a) return;
     e.preventDefault();
-    set(false);
+    closeMore();
     history.replaceState(null, "", "#data-status");
     openDataStatus();
   });

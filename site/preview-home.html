@@ -16,6 +16,7 @@
 <script type="module" src="js/pages/home_v2.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">跳到主要內容</a>
 <svg class="icons" aria-hidden="true">
   <symbol id="i-overview" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6 10v9h4v-5h4v5h4v-9"/></symbol>
   <symbol id="i-holdings" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M9 7V5h6v2M4 12h16"/></symbol>
@@ -34,7 +35,7 @@
 
 <aside class="side">
   <a class="brand-mark" href="index.html#/overview"><span class="logo" aria-hidden="true">股</span><span class="t">股票儀表板</span></a>
-  <nav class="side-nav" data-nav aria-label="頁面">
+  <nav class="side-nav" data-nav aria-label="主要導覽">
     <i class="nav-ink" aria-hidden="true"></i>
     <a href="index.html#/overview" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg><span class="t">總覽</span></a>
     <a href="index.html#/holdings"><svg class="ico" aria-hidden="true"><use href="#i-holdings"/></svg><span class="t">持倉</span></a>
@@ -52,7 +53,7 @@
 <div class="col">
   <header class="topbar">
     <div class="tb-title"><h1 tabindex="-1">總覽</h1><span id="hello" class="tb-hello"></span></div>
-    <div id="tb-status" class="tb-status" aria-live="polite"><span class="tiny">讀取資料狀態…</span></div>
+    <div id="tb-status" class="tb-status"><span class="tiny">讀取資料狀態…</span></div>
     <div class="tb-actions">
       <span id="reloaded" class="reloaded"></span>
       <span id="announce" class="sr-only" role="status"></span>
@@ -72,22 +73,26 @@
   </footer>
 </div>
 
-<nav class="bnav" data-nav aria-label="頁面（手機）">
+<nav class="bnav" data-nav aria-label="主要導覽">
   <i class="nav-ink" aria-hidden="true"></i>
   <a href="index.html#/overview" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg>總覽</a>
   <a href="index.html#/news"><svg class="ico" aria-hidden="true"><use href="#i-news"/></svg>新聞</a>
   <a class="rec" href="index.html#/record"><span class="fab" aria-hidden="true"><svg class="ico"><use href="#i-record"/></svg></span>記帳</a>
   <a href="index.html#/assets"><svg class="ico" aria-hidden="true"><use href="#i-assets"/></svg>資產</a>
-  <button id="more-btn" type="button" aria-expanded="false" aria-controls="more-sheet"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg>更多</button>
+  <button id="more-btn" type="button" aria-expanded="false" aria-controls="more-sheet" aria-haspopup="dialog">
+    <span class="more-ico"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg><i class="more-dot" hidden></i></span>
+    <span>更多</span><small class="more-cur"></small><span class="sr-only more-warn"></span>
+  </button>
 </nav>
 <div id="more-scrim" class="scrim" aria-hidden="true"></div>
-<div id="more-sheet" class="sheet" role="group" aria-label="更多頁面">
+<div id="more-sheet" class="sheet" role="dialog" aria-modal="true" aria-label="更多頁面" hidden>
   <a href="index.html#/holdings"><svg class="ico" aria-hidden="true"><use href="#i-holdings"/></svg>持倉</a>
   <a href="index.html#/charts"><svg class="ico" aria-hidden="true"><use href="#i-charts"/></svg>K 線</a>
   <a href="index.html#/analysis"><svg class="ico" aria-hidden="true"><use href="#i-analysis"/></svg>分析</a>
   <a href="index.html#/reports"><svg class="ico" aria-hidden="true"><use href="#i-reports"/></svg>報告</a>
   <a href="index.html#/calc"><svg class="ico" aria-hidden="true"><use href="#i-calc"/></svg>試算</a>
-  <button type="button" data-open="data-status"><svg class="ico" aria-hidden="true"><use href="#i-data"/></svg>資料狀態</button>
+  <hr class="sheet-sep">
+  <button type="button" class="sheet-data" data-open="data-status"><svg class="ico" aria-hidden="true"><use href="#i-data"/></svg>資料狀態<span id="more-status" class="stat s-disabled">讀取中</span></button>
 </div>
 </body>
 </html>

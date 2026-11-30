@@ -37,6 +37,11 @@
   -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent);
 }
 
+.skip { position: fixed; left: 8px; top: 8px; z-index: 60; padding: 10px 14px; border-radius: var(--r-ctl); background: var(--brand-solid); font-weight: 700;
+  transform: translateY(-200%); min-height: var(--touch-min); box-sizing: border-box; }
+.v2 a.skip { color: var(--on-solid); }
+.skip:focus { transform: none; }
+
 /* ── 外殼 ─────────────────────────────────────────────── */
 .side { display: none; }
 .col { position: relative; z-index: 1; min-width: 0; }
@@ -114,6 +119,7 @@
 .stat { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; line-height: 1.7;
   border: 1px solid var(--line-2); background: var(--card); color: var(--ink); white-space: nowrap; text-decoration: none; }
 .v2 a.stat { color: var(--ink); min-height: 28px; cursor: pointer; }
+.v2 .tb-state { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: var(--r-pill); }
 .stat::before { font-size: 11px; }
 .stat.s-ok::before, .stat.s-closed::before { content: "●"; color: var(--ok); }
 .stat.s-stale::before, .stat.s-missing::before { content: "▲"; color: var(--warn-ink); }
@@ -436,6 +442,16 @@
 .v2 .bnav > button[aria-expanded="true"] { color: var(--ink); font-weight: 700; }
 .v2 .bnav .nav-ink { margin-top: 5px; height: 52px !important; }
 .v2 .bnav > a.rec { color: var(--ink); justify-content: flex-end; padding-bottom: 6px; font-weight: 700; }
+/* 記帳圓鈕的焦點框畫在外環之外（外環 4px，再隔 3px） */
+.v2 .bnav > a.rec:focus-visible { outline: none; }
+.v2 .bnav > a.rec:focus-visible .fab { outline: 2px solid var(--focus); outline-offset: 7px; }
+.v2 .bnav > button.has-current { color: var(--ink); font-weight: 700; }
+.more-ico { position: relative; display: grid; place-items: center; }
+.more-dot { position: absolute; top: -1px; right: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--nav-ring); }
+.more-dot[data-kind="fail"] { background: var(--crit); }
+.more-dot[hidden] { display: none; }
+.more-cur { font-size: 10px; font-weight: 400; line-height: 1; color: var(--ink-2); }
+.more-cur:empty { display: none; }
 .fab { position: absolute; left: 50%; top: calc(-1 * var(--fab-lift)); width: var(--fab-size); height: var(--fab-size); margin-left: calc(var(--fab-size) / -2); border-radius: 50%; display: grid; place-items: center;
   color: var(--fab-ink); background: var(--fab-bg); box-shadow: 0 0 0 4px var(--nav-ring), var(--fab-shadow); }
 .fab .ico { width: 28px; height: 28px; stroke-width: 2.4; }
@@ -443,10 +459,14 @@
 .scrim.open { opacity: 1; pointer-events: auto; }
 .sheet { position: fixed; left: 8px; right: 8px; bottom: calc(64px + 26px + env(safe-area-inset-bottom)); z-index: 38; padding: 10px;
   border-radius: 22px; border: 1px solid var(--line-2); background: var(--nav-bg); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; opacity: 0; transform: translateY(14px); pointer-events: none; visibility: hidden; }
-.sheet.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; }
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; opacity: 0; transform: translateY(14px); }
+.sheet[hidden] { display: none; }
+.sheet.open { opacity: 1; transform: none; }
 .v2 .sheet a, .v2 .sheet button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 66px; border-radius: var(--r-3);
   border: 0; background: var(--raised); color: var(--ink); text-decoration: none; font-size: 13px; cursor: pointer; }
+.v2 .sheet [aria-current="page"] { font-weight: 700; outline: 2px solid var(--brand); outline-offset: -2px; }
+.sheet-sep { grid-column: 1 / -1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line-2); }
+.v2 .sheet .sheet-data { grid-column: 1 / -1; flex-direction: row; gap: 10px; min-height: 48px; }
 @media (min-width: 768px) { .bnav, .sheet, .scrim { display: none; } }
 
 /* ── hover 的顏色變化（不含位移）：只在滑鼠裝置 ──────── */
@@ -534,6 +554,17 @@
 }
 
 
+/* ── 手機：可點的元件至少 44px ───────────────────────── */
+@media (max-width: 767px) {
+  .v2 .icon-btn, .v2 .tb-state, .v2 .seg button, .v2 .chart-ctl .seg button, .v2 .kpi .seg button, .v2 .show-all, .v2 .card .btn { min-height: var(--touch-min); }
+  .v2 .tb-state { margin: -6px 0; }
+  .v2 .more-link { min-height: var(--touch-min); margin: -12px 0; }
+  .v2 .fold-inline > summary, .v2 .ch-table > summary, .v2 .fold > summary, .v2 .card details > summary { min-height: var(--touch-min); display: flex; align-items: center; gap: 6px; }
+  .v2 .ch-table > summary::before { content: "▸"; }
+  .v2 .ch-table[open] > summary::before { content: "▾"; }
+  .v2 .card .linkish { min-height: var(--touch-min); }
+}
+
 /* ══ 動態（DESIGN 5.1）══
    全部放在這裡：只有系統沒有要求減少動態、而且根元素沒有 .motion-off（頁內開關、?reduce）時才生效。
    不是先動再關掉；沒有這一段時，每個元件本來就停在最終狀態。 */
@@ -574,8 +605,7 @@
   :root.v2:not(.motion-off) .nav-ink { transition: transform var(--dur-base) var(--ease-out), width var(--dur-base) var(--ease-out), height var(--dur-base) var(--ease-out); }
   :root.v2:not(.motion-off) .nav-ink.no-anim { transition: none; }
   :root.v2:not(.motion-off) .side-nav a .t, :root.v2:not(.motion-off) .scrim { transition: opacity var(--dur-fast); }
-  :root.v2:not(.motion-off) .sheet { transition: opacity var(--dur-fast), transform var(--dur-base) var(--ease-out), visibility 0s var(--dur-base); }
-  :root.v2:not(.motion-off) .sheet.open { transition: opacity var(--dur-fast), transform var(--dur-base) var(--ease-out); }
+  :root.v2:not(.motion-off) .sheet { transition: opacity var(--dur-fast), transform var(--dur-base) var(--ease-out); }
 
   /* 骨架流光 */
   :root.v2:not(.motion-off) .skel i::after { animation: shimmer 1.4s linear infinite; }
