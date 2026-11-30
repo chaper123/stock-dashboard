@@ -24,10 +24,10 @@
    - 費半漲跌在 3%～5% 之間的日子：11/30 第一次遇到（11/27 費半 +4.69%、加權 +0.40%），晨間正確判斷不是大波動日。
    - v4.2a 的「近 N 個交易日」寫法還沒實際出現過（外資或投信一路同方向到檔案第一列才會用到），遇到時看一次執行紀錄。v4.2a 前四次正式執行（11/23、11/24）檢查過了，都正常；6 個小問題記在 NEWS_ROUTINE.md 第 16 節，留給 v4.2b 一起改。
 2. **已完成**：Sonnet 晨報測試（2026-11-19）維持 Opus（[NEWS_ROUTINE.md](NEWS_ROUTINE.md) 第 15 節）；v4.2a 2026-11-21 上線（第 16 節）。
-3. **設計改版擱置**（使用者 2026-11-11 決定先功能、後美化；使用者沒提就不要主動提）：IMPROVE 的 D01～D08、R16、R17 跟著擱置。
-   - 首頁示意在本機分支 `claude/fervent-merkle-1607ac`（工作目錄 `.claude/worktrees/fervent-merkle-1607ac`，cacbefe）與備份分支 `archive/design-preview-2026-11-10`，沒有 push、沒有合併。要看：在 `.claude/launch.json` 暫時加 `py -3.14 -m http.server 8766 --directory .claude/worktrees/fervent-merkle-1607ac/site`，開 `/preview-home.html`。
-   - 使用者 2026-11-17：導覽列的「記帳」放正中間，之後設計改版時改成像 OKX 錢包底部中間那顆凸起的圓形主按鈕（截圖是 OKX Web3 錢包首頁）。
-   - 重啟時照使用者的意見改：六個範本都要實際開來看（上次 Ledgely、Zapline、Fundora 沒開），互動當成重點（上次沒有跳數字、沒有背景動畫，使用者覺得只比現在好一點）。
+3. **設計改版重啟**（[DESIGN.md](DESIGN.md)）：使用者 2026-11-30 說功能差不多了就開始做視覺設計。
+   - 7 個範本都實際打開了。使用者選了紫藍＋石墨灰、頁首光暈慢呼吸、手機底部「總覽、新聞｜記帳圓鈕｜資產、更多」，第一步先做新首頁示意。
+   - 交給網站實作 session 在分支上做，不上線。IMPROVE 的 D01～D08、R15～R18 跟著這次改版做。
+   - 第一版方案與舊示意在本機分支 `claude/fervent-merkle-1607ac`（`cacbefe`）與備份分支 `archive/design-preview-2026-11-10`。
 4. **檢查後繼續補足**（PIVOT 第 12 節）與**資金頁「總資產走勢」**（[ASSET_TREND.md](ASSET_TREND.md)）：2026-11-17 上線（`bde1da1`，sw.js `2026-11-17-3`）。補足從 2027-04 的檢查才開始算；晨報的 engine 釘選已隨 v4.2a 換成 0876bf0，會用到這個功能。
 5. **「資產」新頁與「試算」頁整頓**：2026-11-17 上線（`f1ff46d` 合併、`08d91d5` 導覽列，sw.js `2026-11-17-4`），規格與紀錄在 [ASSETS_PAGE.md](ASSETS_PAGE.md)。導覽列照使用者指定：總覽、持倉、資產、K 線、記帳、分析、新聞、報告、試算（記帳在正中間）。
 6. **帳本補兩組已賣出的買賣與已實現損益**（[REALIZED_PNL.md](REALIZED_PNL.md)）：2026-11-18 上線（sw.js `2026-11-18-1`）。帳本補了 00679B、00735 兩組買賣與 VOO、GOOGL、009816 的實際金額；持倉頁與總覽顯示已實現損益 +175。
@@ -58,6 +58,7 @@
 - [OTHER_INCOME.md](OTHER_INCOME.md)：配息與手續費折抵（「其他入帳」分頁）的規格。
 - [HEADLINES_SIZE.md](HEADLINES_SIZE.md)：縮小 market-data headlines.json 成長的規格（研究數字、E1m 做法、兩階段上線）。
 - [BACKUP.md](BACKUP.md)：備份到 Google 雲端硬碟的規格；還原說明見 [RESTORE.md](RESTORE.md)。
+- [DESIGN.md](DESIGN.md)：設計改版第二版方案（範本調查、色票、動態、導覽、新首頁示意的規格與驗收）。
 - [HISTORY.md](HISTORY.md)：2026-10-16～11-10 完整進度紀錄（Phase 0～4 的勾選清單也在裡面）；最後面是 11/11 起的大事記。
 - 私人（不進 git）：`private/routines/`——各版提示詞、`routines.json`、每版一個資料夾（v3、v4、v41、v42）的 README 記排程 ID、測試與上線紀錄；更新與核對的腳本在 `tools/`。
 
