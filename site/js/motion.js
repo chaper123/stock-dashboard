@@ -1,22 +1,44 @@
-// 共用的動態小模組（docs/DESIGN.md 第 5 節）。只動 transform、opacity（折線畫線用 stroke-dashoffset，長條用 scaleY）。
-// 「減少動態」：系統設定 prefers-reduced-motion，或網址加 ?reduce（測試用）。此時一律直接顯示最終值，資訊一樣不少。
+// 共用的動態小模組（docs/DESIGN.md 第 5 節）。只動 transform、opacity（折線畫線用 stroke-dashoffset，堆疊條揭開用 clip-path）。
+// 「減少動態」三個來源：系統的 prefers-reduced-motion、頁內的「動態：開／關」、網址加 ?reduce（測試用）。
+// 任一個成立就在 <html> 掛 .motion-off，直接顯示最終值，資訊一樣不少。系統要求減少動態時，頁內開關不能蓋過它。
 const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
 const forced = new URLSearchParams(location.search).has("reduce");
-export const reduced = () => forced || mq.matches;
-
 const root = document.documentElement;
-const sync = () => root.classList.toggle("reduce", reduced());
-sync();
-mq.addEventListener?.("change", sync);
-// 頁面隱藏時暫停背景呼吸（CSS 看 .paused）
-const pause = () => root.classList.toggle("paused", document.hidden);
-pause();
-document.addEventListener("visibilitychange", pause);
+
+// 儲存區在隱私模式等情況會丟例外：讀不到當作沒設定
+function store(area, key, value) {
+  try {
+    const s = area === "session" ? sessionStorage : localStorage;
+    if (value === undefined) return s.getItem(key);
+    s.setItem(key, value);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+let choice = store("local", "motion"); // "on"／"off"／null（跟系統）
+export const motionLock = () => (forced ? "網址加了 ?reduce" : mq.matches ? "系統設定了「減少動態」" : "");
+export const reduced = () => !!motionLock() || choice === "off";
+
+// 進場動畫只在第一次載入播：按過「重新讀取」之後不重播
+let entrance = true;
+export function markReloaded() {
+  entrance = false;
+}
+// 從別的頁面切回來：卡片只淡入、不位移、不延遲，圖表與數字直接是定位
+const navType = performance.getEntriesByType?.("navigation")?.[0]?.type;
+export const switched = navType === "back_forward"
+  || (navType !== "reload" && document.referrer.startsWith(location.origin) && !document.referrer.includes("preview-home"));
+// 跳數字只在「當天第一次進首頁」播
+const today = new Date().toDateString();
+const firstToday = store("session", "home-counted") !== today;
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+const running = new Set(); // 正在滾的數字：關掉動態時立刻跳到最終值
 
-// ── 捲動觸發：元素第一次進入畫面時呼叫 fn（只一次）。同一批一起進來的，依順序拿到 0、1、2…（最多 7）給進場延遲用 ──
-const pending = new WeakMap();
+// ── 捲動觸發：元素第一次進入畫面時呼叫 fn（只一次）。同一批一起進來的，依順序拿到 0、1、2… 給進場延遲用 ──
+let pending = new WeakMap();
 let io = null;
 function observer() {
   io ??= new IntersectionObserver((entries) => {
@@ -27,7 +49,7 @@ function observer() {
       io.unobserve(e.target);
       const fns = pending.get(e.target) || [];
       pending.delete(e.target);
-      const order = Math.min(n++, 7);
+      const order = n++;
       for (const fn of fns) fn(order);
     }
   }, { threshold: 0.05 });
@@ -43,34 +65,46 @@ export function onVisible(node, fn) {
   }
 }
 
-// 進場：位移 10px→0、透明度 0→1，每張延遲 60ms。內容本來就在畫面上，這裡只是進入畫面時播一次
-export function reveal(node) {
-  onVisible(node, (order) => {
-    node.style.setProperty("--delay", `${order * 60}ms`);
-    node.classList.add("rise");
-    // 播完把 class 拿掉，hover 的 transform 才不會被動畫蓋住
-    node.addEventListener("animationend", function done(e) {
-      if (e.target !== node) return;
-      node.classList.remove("rise");
-      node.removeEventListener("animationend", done);
-    });
+// 播完把 class 拿掉：hover 的 transform 才不會被動畫蓋住，開關動態時也不會重播
+function once(node, cls) {
+  node.classList.add(cls);
+  node.addEventListener("animationend", function done(e) {
+    if (e.target !== node) return;
+    node.classList.remove(cls);
+    node.removeEventListener("animationend", done);
   });
 }
 
-// 圖表動畫：進入畫面時加 .play（CSS 負責畫線、長高、展開）
+// 進場：位移 10px→0、透明度 0→1，每張延遲 60ms；手機最多延遲到第 3 張、桌面到第 6 張，800ms 內到定位
+export function reveal(node) {
+  if (!entrance) return;
+  onVisible(node, (order) => {
+    if (switched) return once(node, "fade-in");
+    const delay = Math.min(order, window.matchMedia("(max-width: 767px)").matches ? 2 : 5) * 60;
+    node.style.setProperty("--delay", `${delay}ms`);
+    node.style.setProperty("--rise-dur", `${Math.min(600, 800 - delay)}ms`);
+    once(node, "rise");
+  });
+}
+
+// 圖表動畫：進入畫面時加 .play（CSS 負責畫線、長高、揭開、指針），1.0 秒內到定位
 export function playOnVisible(node) {
-  onVisible(node, () => node.classList.add("play"));
+  if (!entrance || switched) return;
+  onVisible(node, () => {
+    node.classList.add("play");
+    setTimeout(() => node.classList.remove("play"), 1600);
+  });
 }
 
 // ── 跳數字 ────────────────────────────────────────────
-// 同一個 key 記住上次的值：重新讀取後只有「有變」的從舊值滾到新值（600ms）並閃一下漲色或跌色
+// 同一個 key 記住上次的值：重新讀取後只有「有變」的從舊值滾到新值（600ms），並閃一次中性的品牌色（主角卡不閃，CSS 控制）
 const memory = new Map();
 export const forgetNumbers = () => memory.clear();
 
 const sameSign = (a, b) => Math.sign(a) === Math.sign(b);
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 
-// 從 from 走到 to；中途的值維持 to 的正負號（format 用帶號格式時，符號從頭到尾固定）
+// 從 from 走到 to；中途的值維持 to 的正負號（format 用帶號格式時，符號和顏色從頭就是最終值的）
 function between(from, to, k) {
   if (!finite(to)) return to;
   if (k >= 1) return to;
@@ -80,12 +114,17 @@ function between(from, to, k) {
   return v === 0 || !sameSign(v, to) ? Math.sign(to) * 1e-9 : v;
 }
 
-function run(node, ms, from, to, format) {
+function stop(node) {
   cancelAnimationFrame(node._raf);
   clearTimeout(node._timer);
+  node._finish = null;
+  running.delete(node);
+}
+
+function run(node, ms, from, to, format) {
+  stop(node);
   const done = () => {
-    cancelAnimationFrame(node._raf);
-    clearTimeout(node._timer);
+    stop(node);
     node.textContent = format(to);
   };
   let t0 = null;
@@ -97,13 +136,15 @@ function run(node, ms, from, to, format) {
     node._raf = requestAnimationFrame(step);
   };
   node.textContent = format(to.map((v, i) => between(from[i], v, 0)));
+  node._finish = done;
+  running.add(node);
   node._raf = requestAnimationFrame(step);
   node._timer = setTimeout(done, ms + 250); // 背景分頁不跑 requestAnimationFrame，最後一定停在最終值
 }
 
 // 回傳 <span>：看得到的部分跑動畫（aria-hidden），讀屏軟體讀到的是旁邊那份最終數字。
-// values：數字陣列；format(values) → 字串（用正式的格式函式組）；key：跨重讀的識別；ms：第一次跑多久
-export function number(key, values, format, { ms = 700, className = "" } = {}) {
+// values：數字陣列；format(values) → 字串（用正式的格式函式組）；key：跨重讀的識別；ms：當天第一次跑多久
+export function number(key, values, format, { ms = 1000, className = "" } = {}) {
   const live = document.createElement("span");
   live.className = "n-live";
   live.setAttribute("aria-hidden", "true");
@@ -123,16 +164,19 @@ export function number(key, values, format, { ms = 700, className = "" } = {}) {
   if (prev) {
     if (prev.text === text) return wrap; // 沒變就不動
     run(live, 600, prev.values, values, format);
-    const i = values.findIndex((v, k) => finite(v) && v !== prev.values[k]);
-    if (i >= 0 && finite(prev.values[i])) wrap.classList.add(values[i] > prev.values[i] ? "flash-up" : "flash-down");
+    wrap.classList.add("flash");
     return wrap;
   }
+  if (!entrance || !firstToday || switched) return wrap;
   // 還沒捲到之前期間就換過的格子不再從 0 跳（不然會蓋回舊值）
-  onVisible(wrap, () => !wrap._rolled && run(live, ms, values.map(() => 0), values, format));
+  onVisible(wrap, () => {
+    store("session", "home-counted", today);
+    if (!wrap._rolled) run(live, ms, values.map(() => 0), values, format);
+  });
   return wrap;
 }
 
-// 期間切換：同一格從現在的值滾到新值（400ms）
+// 期間切換：同一格從現在的值滾到新值（400ms，跟圖表淡入同一個節奏）
 export function roll(wrap, key, values, format, ms = 400) {
   const live = wrap.querySelector(".n-live"), sr = wrap.querySelector(".sr-only");
   const prev = memory.get(key);
@@ -142,8 +186,7 @@ export function roll(wrap, key, values, format, ms = 400) {
   sr.textContent = text;
   wrap.dataset.value = text;
   if (reduced() || !prev || prev.text === text) {
-    cancelAnimationFrame(live._raf);
-    clearTimeout(live._timer);
+    stop(live);
     live.textContent = text;
     return;
   }
@@ -183,7 +226,7 @@ export function segmented(items, current, pick, label) {
   return box;
 }
 
-// ── 換內容的轉場：舊的淡出 120ms、新的淡入加上浮 200ms。支援 View Transitions 就用它，不支援用 CSS ──
+// ── 換內容的轉場：舊的淡出 120ms、新的淡入 200ms。支援 View Transitions 就用它，不支援用 CSS ──
 export function swap(node, change) {
   if (reduced()) {
     change();
@@ -192,16 +235,16 @@ export function swap(node, change) {
   if (document.startViewTransition && !document.hidden) {
     node.style.viewTransitionName = "swap";
     let done = false;
-    const once = () => {
+    const apply = () => {
       if (!done) change();
       done = true;
     };
-    const vt = document.startViewTransition(once);
+    const vt = document.startViewTransition(apply);
     // 畫面沒有在繪製時（視窗被蓋住）轉場的回呼會一直等，內容還是要換
-    const timer = setTimeout(once, 300);
+    const timer = setTimeout(apply, 300);
     vt.finished.catch(() => {}).finally(() => {
       clearTimeout(timer);
-      once();
+      apply();
       node.style.viewTransitionName = "";
     });
     return;
@@ -214,3 +257,34 @@ export function swap(node, change) {
     setTimeout(() => node.classList.remove("entering"), 220);
   }, 120);
 }
+
+// ── 開關 ──────────────────────────────────────────────
+const listeners = new Set();
+export const onMotionChange = (fn) => listeners.add(fn);
+
+function sync() {
+  const off = reduced();
+  root.classList.toggle("motion-off", off);
+  if (off) {
+    io?.disconnect();
+    io = null;
+    pending = new WeakMap();
+    for (const node of [...running]) node._finish?.();
+    // 動到一半的進場與圖表直接回到定位；再打開也不重播
+    for (const n of document.querySelectorAll(".rise, .fade-in, .play, .redraw, .flash")) n.classList.remove("rise", "fade-in", "play", "redraw", "flash");
+  }
+  for (const fn of listeners) fn();
+}
+
+export function setMotion(on) {
+  choice = on ? "on" : "off";
+  store("local", "motion", choice);
+  sync();
+}
+
+sync();
+mq.addEventListener?.("change", sync);
+// 分頁切到背景時暫停背景呼吸（CSS 看 .paused）
+const pause = () => root.classList.toggle("paused", document.hidden);
+pause();
+document.addEventListener("visibilitychange", pause);

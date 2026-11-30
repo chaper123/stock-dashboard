@@ -1,5 +1,5 @@
 // 首頁改版示意的外殼（docs/DESIGN.md 第 6 節）：深淺色、重新讀取、導覽指示器滑動、換頁轉場、手機「更多」選單。
-import { reduced } from "../motion.js";
+import { reduced, motionLock, setMotion, onMotionChange, switched } from "../motion.js";
 
 const params = new URLSearchParams(location.search);
 
@@ -32,6 +32,24 @@ function initTheme() {
   apply();
 }
 
+// 動態效果開關（WCAG 2.2.2）：背景光暈自動開始又超過 5 秒，所以一定要能關。系統要求減少動態或 ?reduce 時固定是關
+function initMotion() {
+  const btn = document.getElementById("motion");
+  const apply = () => {
+    const lock = motionLock();
+    btn.textContent = `動態：${reduced() ? "關" : "開"}`;
+    btn.title = lock ? `${lock}，這裡不能打開` : "背景光暈、跳數字、圖表與轉場";
+    btn.setAttribute("aria-label", `動態效果：${reduced() ? "關" : "開"}${lock ? `（${lock}）` : "（點一下切換）"}`);
+    if (lock) btn.setAttribute("aria-disabled", "true");
+    else btn.removeAttribute("aria-disabled");
+  };
+  btn.addEventListener("click", () => {
+    if (!motionLock()) setMotion(reduced());
+  });
+  onMotionChange(apply);
+  apply();
+}
+
 // 「目前頁」指示器：量目標項目的位置，用 transform 滑過去
 function indicator(nav) {
   const ink = nav.querySelector(".nav-ink");
@@ -52,6 +70,9 @@ function indicator(nav) {
 
 export function initShell({ reload, openDataStatus }) {
   initTheme();
+  initMotion();
+  // 從別的頁面切回來：焦點移到本頁標題
+  if (switched) document.querySelector(".topbar h1").focus({ preventScroll: true });
   document.getElementById("refresh").addEventListener("click", reload);
 
   // 本機測試帶 ?nosw 時，連到正式頁也帶著，才不會裝上 service worker
@@ -73,7 +94,7 @@ export function initShell({ reload, openDataStatus }) {
     if (nav && !a.classList.contains("rec")) inks[[...document.querySelectorAll("[data-nav]")].indexOf(nav)].move(a);
     main.classList.add("leaving");
     clearTimeout(leaving);
-    leaving = setTimeout(() => { location.href = a.href; }, nav ? 240 : 120);
+    leaving = setTimeout(() => { location.href = a.href; }, nav ? 200 : 120); // 導覽多等一下，指示器看得到滑過去
   });
   // 按上一頁回來（bfcache）：把淡出的狀態收掉
   window.addEventListener("pageshow", () => {

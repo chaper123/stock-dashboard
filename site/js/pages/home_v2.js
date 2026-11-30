@@ -20,7 +20,7 @@ import { clearPrivate } from "../private.js";
 import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, taipeiTime, shares as fmtShares } from "../fmt.js";
 import { errorBox, notice } from "../ui.js";
 import { DISCIPLINE as D, NAMES, IS_DEV } from "../config.js";
-import { number, roll, reveal, segmented, swap, playOnVisible } from "../motion.js";
+import { number, roll, reveal, segmented, swap, playOnVisible, reduced, markReloaded } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
 import { initShell } from "./home_v2_shell.js";
 
@@ -212,7 +212,7 @@ async function heroCard() {
     el("div", { class: "hero-top" },
       el("div", { class: "hero-main" },
         el("div", { class: "hero-label" }, partial ? "部分資產：有資料讀不到，這不是完整總額" : "投資帳戶（持倉市值＋可用資金）"),
-        el("div", { class: `hero-value${partial ? " partial" : ""}`, "data-check": "total" }, money("hero.total", t.mvTwd + (pool || 0), { ms: 900 })),
+        el("div", { class: `hero-value${partial ? " partial" : ""}`, "data-check": "total" }, money("hero.total", t.mvTwd + (pool || 0))),
         el("div", { class: "hero-day" }, "最近交易日 ", el("b", {}, delta("hero.day", t.dayChgTwd)))),
       el("a", { class: "pill-link", href: "index.html#/holdings" }, "持倉明細", el("span", { "aria-hidden": "true" }, " →"))),
     partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分。`),
@@ -348,7 +348,7 @@ async function allocCard() {
 
   return el("section", { class: "card silver hov" }, top, status,
     el("div", { class: "alloc-nums" },
-      el("div", { class: "alloc-big" }, number("alloc.ratio", [w.core * 100, w.sat * 100], ([a, b]) => `${a.toFixed(1)}：${b.toFixed(1)}`, { ms: 900 })),
+      el("div", { class: "alloc-big" }, number("alloc.ratio", [w.core * 100, w.sat * 100], ([a, b]) => `${a.toFixed(1)}：${b.toFixed(1)}`)),
       el("div", { class: "tiny" }, "核心：衛星（市值 %）")),
     stack,
     el("div", { class: "alloc-legend" },
@@ -639,7 +639,7 @@ function openDataStatus() {
   const d = document.getElementById("data-status");
   if (!d) return;
   d.open = true;
-  d.scrollIntoView({ block: "start", behavior: document.documentElement.classList.contains("reduce") ? "auto" : "smooth" });
+  d.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
   d.querySelector("summary")?.focus({ preventScroll: true });
 }
 
@@ -695,6 +695,7 @@ function stamp(text, flash) {
 
 // ↻ 重新讀取：清掉快取後各區塊重算；舊畫面留著，新的算好才換上，數字從舊值滾到新值
 function reloadAll() {
+  markReloaded(); // 重新讀取不重播進場
   clearCache();
   clearFugle();
   clearPrivate();

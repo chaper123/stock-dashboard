@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>首頁改版示意｜股票儀表板</title>
+<title>總覽｜股票儀表板</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
@@ -51,11 +51,12 @@
 
 <div class="col">
   <header class="topbar">
-    <div class="tb-title"><h1>總覽</h1><span id="hello" class="tb-hello"></span></div>
+    <div class="tb-title"><h1 tabindex="-1">總覽</h1><span id="hello" class="tb-hello"></span></div>
     <div id="tb-status" class="tb-status" aria-live="polite"><span class="tiny">讀取資料狀態…</span></div>
     <div class="tb-actions">
       <span id="reloaded" class="reloaded" role="status"></span>
       <button id="refresh" class="icon-btn" type="button" aria-label="重新讀取所有資料">↻<span class="lbl"> 重新讀取</span></button>
+      <button id="motion" class="icon-btn" type="button">動態：開</button>
       <button id="theme" class="icon-btn" type="button">◐ <span class="lbl">跟系統</span></button>
     </div>
   </header>
