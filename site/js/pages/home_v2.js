@@ -716,6 +716,7 @@ async function eventsCard() {
   const restBlank = all.slice(items.length).filter(unmarked).length;
   // 全部都標了「要做什麼」而且都是不用動作：卡片第一行直接說，各則那一行收起來
   const quiet = all.length > 0 && all.every((h) => h.parts?.todo && !actionable(h)) && !(v.flagged?.length);
+  const old = !!w && !w.fresh; // 還沒有今天的晨報：卡片標題寫是哪一天的，下面各行不再重複
   const flagText = (f) => (f === "block" ? "⛔ block" : `▲ ${f}`);
   // 收起時最多三行：標題（兩行截斷）、對你、要做什麼；要動作的那則把「▲ 要做什麼」放最前面，並預設展開
   const item = (h) => {
@@ -738,19 +739,19 @@ async function eventsCard() {
       why ? line("為什麼", why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。")));
   };
   return el("section", { class: "card hov", id: "news" },
-    head(w && !w.fresh ? `${w.name}的重點` : "今天的重點", more("#/news", "全部新聞")),
-    quiet && el("p", { class: "ev-lead ev-quiet" }, `${w && !w.fresh ? `${w.name} ` : "今天 "}${all.length} 則都不用動作`),
+    head(old ? `${w.name}的重點` : "今天的重點", more("#/news", "全部新聞")),
+    old && el("p", { class: "ev-old" }, `${w.at} 寫的，「今天」指 ${shortDate(v.dataDate)}，不是現在。`),
+    quiet && el("p", { class: "ev-lead ev-quiet" }, `${old ? "" : "今天 "}${all.length} 則都不用動作`),
     rest > 0 && el("p", { class: "ev-lead" }, `另有 ${rest} 則要做事，在新聞頁`),
     restBlank > 0 && el("p", { class: "ev-lead" }, `另有 ${restBlank} 則沒標要不要動作，在新聞頁`),
-    v.todayLine && el("p", { class: "ev-lead" }, w && !w.fresh ? `${w.name}的一句：${v.todayLine}` : v.todayLine),
+    v.todayLine && el("p", { class: "ev-lead" }, v.todayLine),
     statusLine([{ kind, what: "新聞晨報", when: w ? `${w.name}，${w.at} 產生` : null,
       note: kind === "stale" ? "還沒有最新一份" : kind === "missing" ? "還沒有資料" : null }], { closed: false }),
-    w && !w.fresh && notice("info", w.note),
     v.flagged?.length > 0 && el("div", { class: "flag-alert", role: "alert" }, el("strong", {}, `⚠ 有 ${v.flagged.length} 件建議旗標不是 none`),
       v.flagged.map((e) => el("div", {}, `${e.codes.join("、")} ${flagText(e.flag)}`))),
     items.length ? el("ol", { class: "ev-list" }, items.map(item))
       : el("div", { class: "empty" }, w && !w.fresh ? `${w.name}沒有需要特別注意的事件。` : "今天沒有需要特別注意的事件。"),
-    w && el("p", { class: "tiny" }, `新聞晨報 ${w.at} 產生・資料日 ${w.day}`));
+    w && !old && el("p", { class: "tiny" }, `新聞晨報 ${w.at} 產生・資料日 ${w.day}`)); // 舊晨報的時間寫在上面那行
 }
 
 // ── 行事曆與近期除權息：用總覽頁的兩張卡，合成一張分兩個分頁 ──
