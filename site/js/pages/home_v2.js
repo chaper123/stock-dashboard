@@ -243,9 +243,9 @@ async function trendPart() {
     return perf.days.filter((x) => x.date >= start).map((x) => ({ date: x.date, values: [x.value, x.invested] }));
   };
   const data = () => (mode === "total"
-    ? { points: rows(), diffLabel: "投資損益（差距）", series: [{ name: a.hasCash ? "總資產" : "持倉市值", color: "var(--brand-ink)", area: true },
+    ? { points: rows(), period: periodName(period), diffLabel: "投資損益（差距）", series: [{ name: a.hasCash ? "總資產" : "持倉市值", color: "var(--brand-ink)", area: true },
       ...(a.hasCash ? [{ name: "對照線（只算入金）", color: "var(--series-bench)", dashed: true }] : [])] }
-    : { points: rows(), diffLabel: "市值減成本", series: [{ name: "持倉市值", color: "var(--brand-ink)", area: true }, { name: "投入成本", color: "var(--series-bench)", dashed: true }] });
+    : { points: rows(), period: periodName(period), diffLabel: "市值減成本", series: [{ name: "持倉市值", color: "var(--brand-ink)", area: true }, { name: "投入成本", color: "var(--series-bench)", dashed: true }] });
 
   const chart = lineChart({ get: data, label: "總資產走勢折線圖", height: narrow() ? 128 : 188, fmt: { axis: axisTwd, value: twd, diff: sTwd } });
   const note = el("p", { class: "tiny" });
@@ -426,7 +426,7 @@ async function dayTile() {
   const value = el("div", { class: "value" }, delta("day.sum", sum));
   const hover = el("div", { class: "value", hidden: true });
   const chart = barChart({ rows, fmt: sTwd, label: `近 ${rows.length} 個交易日的每日損益長條圖`, onActive: (r) => {
-    title.textContent = r ? `${ymd(r.date)} 當天` : `近 ${rows.length} 日合計`;
+    title.textContent = r ? `${ymd(r.date)} ${r.pnl > 0 ? "上漲" : r.pnl < 0 ? "下跌" : "持平"}` : `近 ${rows.length} 日合計`;
     value.hidden = !!r;
     hover.hidden = !r;
     if (r) hover.replaceChildren(el("span", { class: tone(r.pnl) }, sTwd(r.pnl)));
@@ -453,8 +453,8 @@ async function vsTile() {
   };
   const series = [{ name: "我的組合", color: "var(--brand-ink)" }, ...(trOk ? [{ name: "加權報酬指數", color: "var(--series-bench)" }] : [])];
   const diffFmt = (v) => `${pp(v, 1)} 個百分點`;
-  const chart = lineChart({ get: () => ({ points: calc().points, series, diffLabel: "差距" }), label: "組合與加權報酬指數的累積報酬折線圖",
-    height: narrow() ? 88 : 104, compact: true, fmt: { axis: (v) => pct(v, 0), value: (v) => pct(v), diff: diffFmt } });
+  const chart = lineChart({ get: () => ({ points: calc().points, series, diffLabel: "差距", period: periodName(period) }), label: "組合與加權報酬指數的累積報酬折線圖",
+    height: narrow() ? 88 : 104, compact: true, fmt: { axis: (v) => pct(v, 0), value: (v) => pct(v), end: (v) => pct(v), diff: diffFmt } });
 
   const first = calc();
   const mineNum = number("vs.mine", [first.a.at(-1)], ([v]) => pct(v), { className: tone(first.a.at(-1)) });
@@ -701,9 +701,15 @@ function reloadAll() {
   clearPrivate();
   clearPerformance();
   listeners.clear();
-  for (const run of blocks) run();
+  const say = document.getElementById("announce");
+  say.textContent = "";
+  const [hero] = blocks.map((run) => run()); // 第一個是主角卡
   refreshStatus();
   stamp("已重讀", true);
+  Promise.resolve(hero).then(() => setTimeout(() => {
+    const total = document.querySelector('[data-check="total"] .sr-only')?.textContent;
+    say.textContent = total ? `已更新：投資帳戶 ${total}` : "重新讀取完成，投資帳戶讀不到。";
+  }, reduced() ? 0 : 700));
 }
 
 initShell({ reload: reloadAll, openDataStatus });

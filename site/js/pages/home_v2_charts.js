@@ -1,5 +1,6 @@
 // 首頁改版示意用的小圖（自己畫 SVG，才能做畫線、長高、指針這些動態）。只有 preview-home.html 這條線會載入。
-// 規則沿用舊方案第 6 節：一個 y 軸、2px 線、淡格線、兩條以上有圖例、十字線＋深色浮層、滑鼠／觸控／鍵盤、附「看數字」表、缺值不內插。
+// 規則照 docs/DESIGN.md 5.3：一個 y 軸、2px 線、淡格線、零軸稍深、兩條以上有圖例並在末端標數值、十字線＋深色浮層、
+// 滑鼠／觸控／鍵盤、缺值斷線不內插；每張圖是 role="img" 加一句摘要，另附「看數字」表。
 import { el, isNum, shortDate } from "../fmt.js";
 import { playOnVisible, reduced } from "../motion.js";
 
@@ -16,11 +17,25 @@ const niceStep = (span, parts) => {
   const raw = span / parts || 1, p = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw);
 };
+const moveWord = (v) => (v > 0 ? "上漲" : v < 0 ? "下跌" : "持平");
 let uid = 0;
 
-// 滑鼠移動、點擊（觸控）、←／→、Esc；點圖以外收起。idxAt(clientX) → 第幾點；show(i)、hide()
-function interact(wrap, { count, idxAt, show, hide }) {
-  let active = -1;
+// 給讀屏軟體的朗讀區：至少隔 300ms 才換一次，連按方向鍵時只唸最後停下的那天
+function speaker(node) {
+  let last = 0, timer = 0;
+  return (message) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      node.textContent = message;
+      last = performance.now();
+    }, Math.max(0, 300 - (performance.now() - last)));
+  };
+}
+
+// 滑鼠移動、點擊、觸控、←／→、Home／End、Esc；點圖以外收起。idxAt(clientX) → 第幾點；show(i)、hide()
+// 觸控：垂直滑動交給捲頁（touch-action: pan-y），點一下或水平拖曳才移動十字線
+function interact(wrap, tip, { count, idxAt, show, hide }) {
+  let active = -1, touch = null;
   const set = (i) => {
     active = Math.max(0, Math.min(count() - 1, i));
     wrap.classList.add("active");
@@ -32,27 +47,47 @@ function interact(wrap, { count, idxAt, show, hide }) {
     wrap.classList.remove("active");
     hide();
   };
-  wrap.addEventListener("pointermove", (e) => count() && set(idxAt(e.clientX)));
-  wrap.addEventListener("pointerdown", (e) => count() && set(idxAt(e.clientX)));
+  const at = (e) => count() && set(idxAt(e.clientX));
+  wrap.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") touch = { x: e.clientX, y: e.clientY, drag: false };
+    else at(e);
+  });
+  wrap.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "touch") return at(e);
+    if (!touch) return;
+    const dx = Math.abs(e.clientX - touch.x), dy = Math.abs(e.clientY - touch.y);
+    if (touch.drag || (dx > 8 && dx > dy)) {
+      touch.drag = true;
+      at(e);
+    }
+  });
+  wrap.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch" && touch && !touch.drag && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < 10) at(e);
+    touch = null;
+  });
+  wrap.addEventListener("pointercancel", () => { touch = null; });
   wrap.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && off());
-  const outside = (e) => {
-    if (!wrap.isConnected) document.removeEventListener("pointerdown", outside);
-    else if (!wrap.contains(e.target)) off();
+  // 浮層可以把滑鼠移上去（WCAG 1.4.13）：在浮層上移動不改選到的日期
+  for (const type of ["pointermove", "pointerdown", "pointerup"]) tip?.addEventListener(type, (e) => e.stopPropagation());
+  // 點別處收起；滑鼠停在圖上（沒有焦點）時 Esc 也能收
+  const away = (e) => {
+    if (!wrap.isConnected) {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    } else if (!wrap.contains(e.target)) off();
   };
-  document.addEventListener("pointerdown", outside);
+  const esc = (e) => e.key === "Escape" && off();
+  document.addEventListener("pointerdown", away);
+  document.addEventListener("keydown", esc);
   wrap.addEventListener("focus", () => count() && active < 0 && set(count() - 1));
   wrap.addEventListener("blur", off);
   wrap.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      set((active < 0 ? count() - 1 : active) + (e.key === "ArrowLeft" ? -1 : 1));
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      set(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      set(count() - 1);
-    } else if (e.key === "Escape") off();
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step) set((active < 0 ? count() - 1 : active) + step);
+    else if (e.key === "Home") set(0);
+    else if (e.key === "End") set(count() - 1);
+    else return;
+    e.preventDefault();
   });
   return { off };
 }
@@ -79,31 +114,51 @@ function responsive(wrap, draw) {
   };
 }
 
+// 「看數字」表：有標題列與列標題，橫捲的容器可以用鍵盤捲
+function dataTable(label, columns, rows, cls = "") {
+  return el("div", { class: `table-wrap ${cls}`, tabindex: "0", role: "region", "aria-label": `${label}的數字表` }, el("table", {},
+    el("caption", { class: "sr-only" }, label),
+    el("thead", {}, el("tr", {}, columns.map((c, k) => el("th", { scope: "col", class: k ? "r" : "" }, c)))),
+    el("tbody", {}, rows.map(([first, ...cells]) => el("tr", {}, el("th", { scope: "row" }, first),
+      cells.map((c) => el("td", { class: `r ${c.cls || ""}` }, c.text ?? c)))))));
+}
+
 // ── 折線／面積圖 ───────────────────────────────────────
-// get()：{ points: [{ date, values: [..] }], series: [{ name, color, dashed, area }], diffLabel }
-// fmt.axis(v)、fmt.value(v)、fmt.diff(d)
+// get()：{ points: [{ date, values: [..] }], series: [{ name, color, dashed, area }], diffLabel, period }
+// fmt.axis(v)、fmt.value(v)、fmt.diff(d)、fmt.end(v)（線末端的短寫法，沒給就用 axis）
+// compact：窄卡的迷你圖，沒有座標軸，只在線的末端標數值
 export function lineChart({ get, fmt, label, height = 190, compact = false }) {
   const holder = el("div", { class: "ch-svgbox" });
   const tip = el("div", { class: "ch-tip", "aria-hidden": "true" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
-  const wrap = el("div", { class: "ch-wrap", tabindex: "0", role: "group", "aria-label": `${label}；用左右鍵看每天的數值，Esc 收起` }, holder, tip, live);
+  const wrap = el("div", { class: "ch-wrap", tabindex: "0", role: "img" }, holder, tip);
+  const box = el("div", { class: "ch-box" }, wrap, live);
+  const say = speaker(live);
   const legend = el("div", { class: "ch-legend" });
   const table = el("details", { class: "ch-table" });
   const tableBody = el("div");
   table.append(el("summary", {}, "看數字"), tableBody);
   const id = `ch${++uid}`;
-  let data = get(), geo = null;
+  const endFmt = fmt.end || fmt.axis;
+  let data = get(), geo = null, tipLeft = null;
 
   const draw = (W) => {
     const { points, series } = data;
     const H = height, n = points.length;
-    const L = compact ? 4 : 52, R = 10, T = 10, B = compact ? 18 : 24;
     const vals = points.flatMap((p) => p.values).filter(isNum);
     if (!vals.length) {
       holder.replaceChildren(el("div", { class: "empty" }, "這段期間沒有資料。"));
       geo = null;
       return;
     }
+    // 兩條以上的線，右邊留位置標末端數值
+    const ends = series.map((s, k) => {
+      const i = points.findLastIndex((p) => isNum(p.values[k]));
+      return i < 0 ? null : { k, i, v: points[i].values[k], text: endFmt(points[i].values[k]), dashed: s.dashed };
+    }).filter(Boolean);
+    const labelled = series.length > 1 || compact;
+    const L = compact ? 4 : 52, T = 10, B = compact ? 6 : 24;
+    const R = labelled ? Math.max(...ends.map((e) => e.text.length)) * 7 + 12 : 10;
     let lo = Math.min(...vals), hi = Math.max(...vals);
     const pad = (hi - lo || Math.abs(hi) || 1) * 0.12;
     lo -= pad;
@@ -115,14 +170,17 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     const y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
     geo = { x, y, W, L, R };
     const root = svg("svg", { class: "ch-svg", viewBox: `0 0 ${W} ${H}`, width: W, height: H, "aria-hidden": "true" });
-    for (let k = 0; k <= Math.round((hi - lo) / step); k++) {
-      const v = lo + k * step;
-      root.append(svg("line", { class: "ch-grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
-      if (!compact) root.append(text({ class: "ch-axis-t", x: L - 8, y: y(v) + 4, "text-anchor": "end" }, fmt.axis(v, step)));
+    if (!compact) {
+      for (let k = 0; k <= Math.round((hi - lo) / step); k++) {
+        const v = lo + k * step;
+        root.append(svg("line", { class: "ch-grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+        root.append(text({ class: "ch-axis-t", x: L - 8, y: y(v) + 4, "text-anchor": "end" }, fmt.axis(v, step)));
+      }
+      for (const i of [...new Set([0, Math.round((n - 1) / 2), n - 1])]) {
+        root.append(text({ class: "ch-axis-t", x: x(i), y: H - 5, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, shortDate(points[i].date)));
+      }
     }
-    for (const i of [...new Set(compact ? [0, n - 1] : [0, Math.round((n - 1) / 2), n - 1])]) {
-      root.append(text({ class: "ch-axis-t", x: x(i), y: H - 5, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, shortDate(points[i].date)));
-    }
+    if (lo < 0 && hi > 0) root.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
     // 缺值不內插：遇到沒有值就斷開
     const path = (k) => points.map((p, i) => (isNum(p.values[k]) ? `${i && isNum(points[i - 1].values[k]) ? "L" : "M"}${x(i).toFixed(1)},${y(p.values[k]).toFixed(1)}` : "")).join("");
     series.forEach((s, k) => {
@@ -140,16 +198,22 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
       const k = series.indexOf(s);
       root.append(svg("path", { class: `ch-line${s.dashed ? " dashed" : ""}`, d: path(k), pathLength: s.dashed ? null : 1, style: `stroke:${s.color}` }));
     });
-    series.forEach((s, k) => {
-      const i = points.findLastIndex((p) => isNum(p.values[k]));
-      if (i >= 0 && !s.dashed) root.append(svg("circle", { class: "ch-dot ch-enddot", cx: x(i), cy: y(points[i].values[k]), r: 4, style: `fill:${s.color}` }));
-    });
+    for (const e of ends) if (!e.dashed) root.append(svg("circle", { class: "ch-dot ch-enddot", cx: x(e.i), cy: y(e.v), r: 4, style: `fill:${series[e.k].color}` }));
+    if (labelled) {
+      // 由上到下排，兩個標籤至少隔 13px
+      const placed = ends.map((e) => ({ ...e, ly: y(e.v) + 4 })).sort((a, b) => a.ly - b.ly);
+      for (let i = 1; i < placed.length; i++) placed[i].ly = Math.max(placed[i].ly, placed[i - 1].ly + 13);
+      const over = (placed.at(-1)?.ly ?? 0) - (H - 2);
+      if (over > 0) for (const p of placed) p.ly -= over;
+      for (const p of placed) root.append(text({ class: `ch-end-t${p.dashed ? " dashed" : ""}`, x: x(p.i) + 8, y: p.ly }, p.text));
+    }
     root.append(svg("line", { class: "ch-cross", x1: -10, x2: -10, y1: T, y2: H - B }));
     for (const s of series) root.append(svg("circle", { class: "ch-dot ch-hov", r: 4, cx: -20, cy: -20, style: `fill:${s.color}` }));
     holder.replaceChildren(root);
   };
 
   const redraw = responsive(wrap, draw);
+  const valueText = (v) => (isNum(v) ? fmt.value(v) : "沒有資料");
 
   const show = (i) => {
     const root = holder.querySelector("svg");
@@ -169,12 +233,17 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
       ...series.map((s, k) => el("div", { class: "tip-r" }, el("span", {}, el("i", { class: "ch-key", style: { background: s.color } }), s.name),
         el("b", {}, isNum(p.values[k]) ? fmt.value(p.values[k]) : "—"))),
       ...(diff != null ? [el("div", { class: "tip-r tip-diff" }, el("span", {}, diffLabel), el("b", {}, fmt.diff(diff)))] : []));
+    // 浮層不蓋住選到的那一天：寬圖放在另一側的角落（只有快蓋到時才換邊），窄圖放在圖的上方
     const tw = tip.offsetWidth || 190;
-    const left = xx + 12 + tw > geo.W ? xx - 12 - tw : xx + 12;
-    tip.style.transform = `translateX(${Math.max(0, Math.min(left, geo.W - tw))}px)`;
-    live.textContent = `${ymd(p.date)}，${series.map((s, k) => `${s.name} ${isNum(p.values[k]) ? fmt.value(p.values[k]) : "沒有資料"}`).join("，")}${diff != null ? `，${diffLabel} ${fmt.diff(diff)}` : ""}`;
+    const above = compact || geo.W < 2 * tw + 24;
+    wrap.classList.toggle("tip-above", above);
+    if (above) tipLeft = Math.max(0, Math.min(xx - tw / 2, geo.W - tw));
+    else if (tipLeft == null || (xx >= tipLeft - 6 && xx <= tipLeft + tw + 6)) tipLeft = xx < geo.W / 2 ? geo.W - tw : geo.L;
+    tip.style.transform = `translateX(${tipLeft}px)`;
+    say(`${ymd(p.date)}，${series.map((s, k) => `${s.name} ${valueText(p.values[k])}`).join("，")}${diff != null ? `，${diffLabel} ${fmt.diff(diff)}` : ""}`);
   };
   const hide = () => {
+    tipLeft = null;
     const root = holder.querySelector("svg");
     root?.querySelector(".ch-cross")?.setAttribute("x1", -10);
     root?.querySelector(".ch-cross")?.setAttribute("x2", -10);
@@ -186,30 +255,32 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     const n = data.points.length;
     return Math.round(((px - geo.L) / (geo.W - geo.L - geo.R)) * (n - 1));
   };
-  const ctl = interact(wrap, { count: () => (geo ? data.points.length : 0), idxAt, show, hide });
+  const ctl = interact(wrap, tip, { count: () => (geo ? data.points.length : 0), idxAt, show, hide });
 
   const meta = () => {
-    const { points, series, diffLabel } = data;
+    const { points, series, diffLabel, period } = data;
+    const first = points[0], last = points.at(-1);
+    wrap.setAttribute("aria-label", first
+      ? `${label}${period ? `，${period}` : ""}，${ymd(first.date)} 到 ${ymd(last.date)}：${series.map((s, k) => `${s.name}從 ${valueText(first.values[k])} 到 ${valueText(last.values[k])}`).join("；")}。按左右鍵看每一天，Esc 收起。`
+      : `${label}：這段期間沒有資料。`);
     legend.replaceChildren(...(series.length > 1 ? series.map((s) => el("span", {},
       el("i", { class: `ch-key${s.dashed ? " dashed" : ""}`, style: s.dashed ? { borderColor: s.color } : { background: s.color } }), s.name)) : []));
     const every = points.length > 24 ? 5 : 1;
     const rows = points.filter((_, i) => i % every === 0 || i === points.length - 1);
-    tableBody.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
-      el("caption", { class: "sr-only" }, label),
-      el("thead", {}, el("tr", {}, el("th", {}, "日期"), series.map((s) => el("th", { class: "r" }, s.name)), series.length > 1 && el("th", { class: "r" }, diffLabel))),
-      el("tbody", {}, rows.map((p) => el("tr", {}, el("td", {}, ymd(p.date)),
-        series.map((_, k) => el("td", { class: "r" }, isNum(p.values[k]) ? fmt.value(p.values[k]) : "—")),
-        series.length > 1 && el("td", { class: "r" }, isNum(p.values[0]) && isNum(p.values[1]) ? fmt.diff(p.values[0] - p.values[1]) : "—")))))),
+    tableBody.replaceChildren(
+      dataTable(label, ["日期", ...series.map((s) => s.name), ...(series.length > 1 ? [diffLabel] : [])],
+        rows.map((p) => [ymd(p.date), ...series.map((_, k) => (isNum(p.values[k]) ? fmt.value(p.values[k]) : "—")),
+          ...(series.length > 1 ? [isNum(p.values[0]) && isNum(p.values[1]) ? fmt.diff(p.values[0] - p.values[1]) : "—"] : [])])),
       every > 1 ? el("p", { class: "tiny" }, "每 5 個交易日一列，加最後一天。") : "");
   };
   meta();
   playOnVisible(wrap);
 
   return {
-    node: wrap,
+    node: box,
     legend,
     table,
-    // 期間或模式換了：重畫（300ms 淡入）
+    // 期間或模式換了：重畫（300ms 淡入，不做曲線變形）
     update() {
       data = get();
       ctl.off();
@@ -224,17 +295,28 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
   };
 }
 
-// ── 每日損益長條：由零線長出來，滑過時其他變暗、onActive 換標題 ──
+// 長條只有資料端是圓角：往上長的圓上緣，往下長的圓下緣
+function barPath(x, y0, w, h, up) {
+  const r = Math.min(2, w / 2, h);
+  const end = up ? y0 - h : y0 + h, back = up ? end + r : end - r;
+  return `M${x},${y0}V${back}Q${x},${end} ${x + r},${end}H${x + w - r}Q${x + w},${end} ${x + w},${back}V${y0}Z`;
+}
+
+// ── 每日損益長條：由零軸長出來（負的往下），滑過時其他變暗、onActive 換標題 ──
 export function barChart({ rows, fmt, label, height = 104, onActive }) {
   const holder = el("div", { class: "ch-svgbox" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
-  const wrap = el("div", { class: "ch-wrap bars", tabindex: "0", role: "group", "aria-label": `${label}；用左右鍵看每一天，Esc 收起` }, holder, live);
-  const table = el("details", { class: "ch-table" },
-    el("summary", {}, "看數字"),
-    el("div", { class: "table-wrap short" }, el("table", {},
-      el("caption", { class: "sr-only" }, label),
-      el("thead", {}, el("tr", {}, el("th", {}, "日期"), el("th", { class: "r" }, "當天損益"))),
-      el("tbody", {}, rows.slice().reverse().map((r) => el("tr", {}, el("td", {}, ymd(r.date)), el("td", { class: `r ${r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : "flat"}` }, fmt(r.pnl))))))));
+  const wrap = el("div", { class: "ch-wrap bars", tabindex: "0", role: "img" }, holder);
+  const box = el("div", { class: "ch-box" }, wrap, live);
+  const say = speaker(live);
+  const ups = rows.filter((r) => r.pnl > 0).length, downs = rows.filter((r) => r.pnl < 0).length;
+  const day = (r) => (isNum(r.pnl) ? `${moveWord(r.pnl)} ${fmt(r.pnl)}` : "沒有資料");
+  wrap.setAttribute("aria-label", rows.length
+    ? `${label}，${ymd(rows[0].date)} 到 ${ymd(rows.at(-1).date)}：上漲 ${ups} 天、下跌 ${downs} 天，第一天${day(rows[0])}，最後一天${day(rows.at(-1))}。按左右鍵看每一天，Esc 收起。`
+    : `${label}：沒有資料。`);
+  const table = el("details", { class: "ch-table" }, el("summary", {}, "看數字"),
+    dataTable(label, ["日期", "當天損益"],
+      rows.slice().reverse().map((r) => [ymd(r.date), { text: isNum(r.pnl) ? fmt(r.pnl) : "—", cls: r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : "flat" }]), "short"));
   let geo = null;
   const draw = (W) => {
     const H = height, n = rows.length;
@@ -250,13 +332,13 @@ export function barChart({ rows, fmt, label, height = 104, onActive }) {
     // 游標那天的底色：當天損益很小時長條只有 1px，靠這條看得出是哪一天
     root.append(svg("rect", { class: "bar-cur", x: -slot, y: 0, width: slot, height: H - B + 2 }));
     rows.forEach((r, i) => {
-      if (!isNum(r.pnl)) return;
+      if (!isNum(r.pnl)) return; // 缺的那天留空，不畫成 0
       const h = Math.max(1, Math.abs(y(r.pnl) - y(0)));
       const up = r.pnl >= 0;
-      const rect = svg("rect", { class: `bar ${r.pnl > 0 ? "b-up" : r.pnl < 0 ? "b-down" : "b-flat"} ${up ? "from-bottom" : "from-top"}`,
-        x: i * slot + (slot - bw) / 2, y: up ? y(0) - h : y(0), width: bw, height: h, rx: Math.min(2, bw / 2), "data-i": i });
-      rect.style.setProperty("--k", i);
-      root.append(rect);
+      const bar = svg("path", { class: `bar ${r.pnl > 0 ? "b-up" : r.pnl < 0 ? "b-down" : "b-flat"} ${up ? "from-bottom" : "from-top"}`,
+        d: barPath(i * slot + (slot - bw) / 2, y(0), bw, h, up), "data-i": i });
+      bar.style.setProperty("--k", i);
+      root.append(bar);
     });
     root.append(svg("line", { class: "ch-zero", x1: 0, x2: W, y1: y(0), y2: y(0) }));
     root.append(text({ class: "ch-axis-t", x: 0, y: H - 3 }, shortDate(rows[0].date)));
@@ -268,15 +350,14 @@ export function barChart({ rows, fmt, label, height = 104, onActive }) {
     holder.querySelectorAll(".bar").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === i));
     if (geo) holder.querySelector(".bar-cur")?.setAttribute("x", i < 0 ? -geo.slot : i * geo.slot);
   };
-  interact(wrap, {
+  interact(wrap, null, {
     count: () => (geo ? rows.length : 0),
     idxAt: (clientX) => Math.floor((clientX - wrap.getBoundingClientRect().left) / geo.slot),
     show: (i) => {
-      // 動畫播完後拿掉 play，變暗才看得出來
-      wrap.classList.remove("play");
+      wrap.classList.remove("play"); // 進場動畫還在跑時先停掉，變暗才看得出來
       mark(i);
       onActive(rows[i]);
-      live.textContent = `${ymd(rows[i].date)}，${fmt(rows[i].pnl)}`;
+      say(`${ymd(rows[i].date)}，${day(rows[i])}`);
     },
     hide: () => {
       mark(-1);
@@ -284,7 +365,7 @@ export function barChart({ rows, fmt, label, height = 104, onActive }) {
     },
   });
   playOnVisible(wrap);
-  return { node: wrap, table };
+  return { node: box, table };
 }
 
 // ── 進度環（本月定投）：從 0 長到定位。parts：[{ value, color }]，合計超過 total 就按比例塞滿一圈 ──
@@ -303,7 +384,7 @@ export function ring({ parts, total, center, label }) {
     root.append(c);
     start += len;
   });
-  const box = el("div", { class: "ring-box", role: "img", "aria-label": label }, root, el("div", { class: "ring-center" }, center));
+  const box = el("div", { class: "ring-box", role: "img", "aria-label": label }, root, el("div", { class: "ring-center", "aria-hidden": "true" }, center));
   playOnVisible(box);
   return box;
 }
@@ -328,7 +409,7 @@ export function gauge({ value, band, range = 10, label }) {
     const deg = (v / range) * 90;
     const [x0, y0] = pt(deg, 42), [x1, y1] = pt(deg, 54);
     root.append(svg("line", { class: "g-tick", x1: x0, y1: y0, x2: x1, y2: y1 }));
-    const [tx, ty] = pt(deg, 33);
+    const [tx, ty] = pt(deg, 32);
     root.append(text({ class: "g-t", x: tx, y: Math.min(ty + 3, 60), "text-anchor": "middle" }, txt));
   }
   const needle = svg("g", { class: "g-needle" }, svg("line", { x1: 60, y1: 60, x2: 60, y2: 14 }), svg("circle", { cx: 60, cy: 60, r: 4 }));

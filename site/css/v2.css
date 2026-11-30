@@ -239,7 +239,8 @@
 .ch-legend:empty { display: none; }
 .ch-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
 .ch-key.dashed { height: 0; border-top: 2px dashed; border-radius: 0; background: none; }
-.ch-wrap { position: relative; touch-action: pan-y; cursor: crosshair; min-width: 0; }
+.ch-box { min-width: 0; }
+.ch-wrap { position: relative; touch-action: pan-y; cursor: crosshair; min-width: 0; border-radius: var(--r-xs); }
 .ch-svgbox { min-height: 40px; }
 .ch-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .ch-grid { stroke: color-mix(in srgb, var(--ink) 10%, transparent); stroke-width: 1; }
@@ -249,19 +250,23 @@
 .ch-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ch-line:not(.dashed) { stroke-dasharray: 1; stroke-dashoffset: 0; }
 .ch-line.dashed { stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ch-end-t { fill: var(--ink); font-size: var(--fs-axis); font-weight: 600; }
+.ch-end-t.dashed { fill: var(--ink-2); font-weight: 400; }
 .ch-dot { stroke: var(--card); stroke-width: 2; }
 .ch-cross { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; }
 .ch-hov { opacity: 0; }
 .ch-wrap.active .ch-cross, .ch-wrap.active .ch-hov { opacity: 1; }
 .ch-tip { position: absolute; top: 0; left: 0; z-index: 4; min-width: 170px; max-width: 100%; padding: 8px 10px; border-radius: 12px; font-size: 12px; line-height: 1.7;
-  background: var(--tip-bg); color: var(--tip-ink); border: 1px solid var(--tip-line); opacity: 0; pointer-events: none; box-sizing: border-box; }
-.ch-wrap.active .ch-tip { opacity: 1; }
+  background: var(--tip-bg); color: var(--tip-ink); border: 1px solid var(--tip-line); visibility: hidden; box-sizing: border-box; }
+.ch-wrap.active .ch-tip { visibility: visible; }
+.ch-wrap.tip-above .ch-tip { top: auto; bottom: 100%; }
 .tip-d { color: var(--tip-ink-2); }
 .tip-r { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; }
 .tip-diff { border-top: 1px solid var(--tip-line); margin-top: 2px; padding-top: 2px; }
 .ch-table > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); padding: 6px 0; min-height: 24px; }
 .ch-table table { font-size: 12px; }
 .ch-table .table-wrap.short { max-height: 240px; overflow: auto; }
+.v2 .ch-table tbody th { font-weight: 400; text-align: left; color: var(--ink); background: none; white-space: nowrap; }
 
 /* 長條：由零線長出來；滑過時其他變暗 */
 .bar { transform-box: fill-box; }
@@ -269,17 +274,17 @@
 .bar.from-bottom { transform-origin: 50% 100%; } .bar.from-top { transform-origin: 50% 0; }
 .bar-cur { fill: color-mix(in srgb, var(--ink) 14%, transparent); display: none; }
 .ch-wrap.bars.active .bar-cur { display: inline; }
-.ch-wrap.bars.active .bar { opacity: .3; }
+.ch-wrap.bars.active .bar { opacity: .55; }
 .ch-wrap.bars.active .bar.on { opacity: 1; }
 
 /* 堆疊條、組成條：各段從 0 展開 1 秒 */
 .stackbar { position: relative; padding-top: 18px; margin: 6px 0 10px; }
 .stackbar .bar { display: flex; gap: 2px; height: 16px; border-radius: 8px; overflow: hidden; }
-.stackbar .bar span { display: block; transform-origin: left; }
+.stackbar .bar span { display: block; }
 .stackbar .target { position: absolute; top: 0; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
 .stackbar .target span { position: absolute; top: -2px; right: 6px; font-size: 11px; white-space: nowrap; color: var(--ink-2); }
 .compbar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 8px; }
-.compbar span { display: block; transform-origin: left; }
+.compbar span { display: block; }
 
 /* 進度環 */
 .ring-box { position: relative; width: 74px; height: 74px; flex: none; }
@@ -558,7 +563,7 @@
   :root.v2:not(.motion-off) .ch-wrap.play .ch-line.dashed, :root.v2:not(.motion-off) .ch-wrap.play .ch-enddot { animation: fadein 400ms ease-out 600ms both; }
   :root.v2:not(.motion-off) .ch-wrap.play .ch-area { animation: fadein 700ms ease-out 300ms both; }
   :root.v2:not(.motion-off) .ch-wrap.play .bar { animation: grow 560ms var(--ease-out) both; animation-delay: calc(var(--k) * 15ms); }
-  :root.v2:not(.motion-off) .stackbar.play .bar span, :root.v2:not(.motion-off) .compbar.play span { animation: spread var(--dur-count) var(--ease-out) both; }
+  :root.v2:not(.motion-off) .stackbar.play .bar, :root.v2:not(.motion-off) .compbar.play { animation: wipe var(--dur-count) var(--ease-out) both; }
   :root.v2:not(.motion-off) .ring-box.play .ring-seg { animation: ringfill 850ms var(--ease-out) both; animation-delay: calc(var(--k) * 150ms); }
   :root.v2:not(.motion-off) .gauge-box.play .g-needle { animation: needle var(--dur-count) var(--ease-out) both; }
   :root.v2:not(.motion-off) .ch-svgbox.redraw .ch-svg { animation: fadein 300ms ease-out; }
@@ -596,7 +601,7 @@
 @keyframes numflash { 0%, 40% { opacity: .08; } 100% { opacity: 0; } }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@keyframes spread { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes ringfill { from { stroke-dasharray: 0 100; } }
 @keyframes needle { from { transform: rotate(0deg); } to { transform: rotate(var(--angle)); } }
 @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
