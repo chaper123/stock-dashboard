@@ -28,13 +28,18 @@
   <symbol id="i-reports" viewBox="0 0 24 24"><path d="M7 4h7l4 4v12H7zM14 4v4h4M10 13h5M10 16.5h5"/></symbol>
   <symbol id="i-calc" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 8h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-motion" viewBox="0 0 24 24"><circle cx="15.5" cy="12" r="4.5"/><path d="M3 8h6M2.5 12h5M3 16h6"/></symbol>
+  <symbol id="i-motion-off" viewBox="0 0 24 24"><circle cx="15.5" cy="12" r="4.5"/><path d="M3 8h6M2.5 12h5M3 16h6M5 20 20 4"/></symbol>
+  <symbol id="i-theme-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
+  <symbol id="i-theme-dark" viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></symbol>
+  <symbol id="i-theme-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></symbol>
   <symbol id="i-data" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
 </svg>
 
-<div class="bgfx" aria-hidden="true"><div class="grid-lines"></div><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
+<div class="bgfx" aria-hidden="true"><div class="grid-lines"></div><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i><i class="glow g4"></i><i class="glow g5"></i></div>
 
 <aside class="side">
-  <a class="brand-mark" href="index.html#/overview"><span class="logo" aria-hidden="true">股</span><span class="t">股票儀表板</span></a>
+  <a class="brand-mark" href="index.html#/overview" aria-label="股票儀表板 總覽"><span class="logo" aria-hidden="true">股</span></a>
   <nav class="side-nav" data-nav aria-label="主要導覽">
     <i class="nav-ink" aria-hidden="true"></i>
     <a href="index.html#/overview" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg><span class="t">總覽</span></a>
@@ -47,7 +52,13 @@
     <a href="index.html#/reports"><svg class="ico" aria-hidden="true"><use href="#i-reports"/></svg><span class="t">報告</span></a>
     <a href="index.html#/calc"><svg class="ico" aria-hidden="true"><use href="#i-calc"/></svg><span class="t">試算</span></a>
   </nav>
-  <p class="side-foot">改版示意頁<br>導覽連到正式頁</p>
+  <div class="side-end">
+    <p class="side-foot">改版示意頁<br>導覽連到正式頁</p>
+    <div class="side-tools" role="group" aria-label="顯示設定">
+      <button type="button" class="side-tool" data-act="motion"><svg class="ico" aria-hidden="true"><use href="#i-motion"/></svg><span class="lbl">動態：開</span></button>
+      <button type="button" class="side-tool" data-act="theme"><svg class="ico" aria-hidden="true"><use href="#i-theme-auto"/></svg><span class="lbl">跟系統</span></button>
+    </div>
+  </div>
 </aside>
 
 <div class="col">
@@ -57,9 +68,8 @@
     <div class="tb-actions">
       <span id="reloaded" class="reloaded"></span>
       <span id="announce" class="sr-only" role="status"></span>
-      <button id="refresh" class="icon-btn" type="button" aria-label="重新讀取所有資料"><span class="spin-ico" aria-hidden="true">↻</span><span class="lbl"> 重新讀取</span></button>
-      <button id="motion" class="icon-btn" type="button" data-act="motion">動態：開</button>
-      <button id="theme" class="icon-btn" type="button" data-act="theme">◐ <span class="lbl">跟系統</span></button>
+      <span id="read-at" class="sr-only"></span>
+      <button id="refresh" class="icon-btn" type="button" aria-label="重新讀取所有資料" aria-describedby="read-at"><span class="spin-ico" aria-hidden="true">↻</span></button>
     </div>
   </header>
   <div id="banner" class="banner" role="status" hidden></div>
@@ -94,7 +104,7 @@
   <hr class="sheet-sep">
   <button type="button" class="sheet-data" data-open="data-status"><svg class="ico" aria-hidden="true"><use href="#i-data"/></svg>資料狀態<span id="more-status" class="stat s-disabled">讀取中</span></button>
   <div class="sheet-settings" role="group" aria-label="顯示設定">
-    <button type="button" data-act="motion">動態：開</button>
+    <button type="button" data-act="motion"><span class="lbl">動態：開</span></button>
     <button type="button" data-act="theme">◐ <span class="lbl">跟系統</span></button>
   </div>
   <button type="button" class="sheet-close">✕ 關閉</button>

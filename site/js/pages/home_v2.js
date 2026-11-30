@@ -847,7 +847,7 @@ const FOLDS = [
   { id: "data-status", title: "資料狀態", summary: async () => dataPill(await statusKind), build: async () => {
     const node = await healthCard();
     node.open = true;
-    return node;
+    return [el("p", { class: "tiny read-at-line" }, readAt), node];
   } },
 ];
 
@@ -997,13 +997,23 @@ function refreshStatus() {
   });
 }
 
-function stamp(text, { flash = false, done = false, at = new Date() } = {}) {
+// 「讀取於 hh:mm」平常不占頂列：放在 ↻ 的 title、說明文字，以及資料狀態面板
+let readAt = "";
+const clock = (at) => taipeiTime(at.toISOString()).slice(6);
+function setReadAt(at) {
+  readAt = `讀取於 ${clock(at)}`;
+  document.getElementById("refresh").title = readAt;
+  document.getElementById("read-at").textContent = readAt;
+  for (const n of document.querySelectorAll(".read-at-line")) n.textContent = readAt;
+}
+
+// ↻ 旁邊只有重讀途中與剛完成時才有字（空字串＝收掉）
+function stamp(text, { flash = false, at = null } = {}) {
   const r = document.getElementById("reloaded");
-  r.textContent = at ? `${text} ${taipeiTime(at.toISOString()).slice(6)}` : text;
-  r.classList.toggle("done", done);
-  // 手機頂列沒有位置另放一行：剛重讀時暫時蓋掉收盤日期那行（CSS 讀 --stamp）
+  r.textContent = at ? `${text} ${clock(at)}` : text;
+  // 手機頂列沒有位置另放一行：暫時蓋掉收盤日期那行（CSS 讀 --stamp）
   const box = document.getElementById("tb-status");
-  box.toggleAttribute("data-stamp", done);
+  box.toggleAttribute("data-stamp", !!text);
   box.style.setProperty("--stamp", JSON.stringify(r.textContent));
   r.classList.remove("flash");
   if (flash) {
@@ -1025,7 +1035,7 @@ async function reloadAll() {
     btn.setAttribute("aria-busy", "true");
     btn.setAttribute("aria-disabled", "true");
     clearTimeout(stampTimer);
-    stamp("重新讀取中…", { done: true, at: null });
+    stamp("重新讀取中…");
     const started = performance.now();
     markReloaded(); // 重新讀取不重播進場
     clearCache();
@@ -1053,8 +1063,9 @@ async function reloadAll() {
   const failed = [...home.querySelectorAll(".notice, .stat.s-fail, .st-fail, .hero-facts .muted")]
     .some((n) => !n.closest(".a-states") && (n.matches(".err, .s-fail, .st-fail") || n.textContent.includes("讀不到")));
   const partly = broke || !finished || failed || offlineSources().length > 0;
-  stamp(!finished && !broke ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, done: true, at });
-  stampTimer = setTimeout(() => stamp("讀取於", { at }), 2200);
+  setReadAt(at);
+  stamp(!finished && !broke ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, at });
+  stampTimer = setTimeout(() => stamp(""), 2200);
   const total = document.querySelector('[data-check="total"] .sr-only')?.textContent;
   say.textContent = !total ? "重新讀取完成，投資帳戶讀不到。" : `${partly ? "部分資料讀不到。" : "已更新："}投資帳戶 ${total}`;
 }
@@ -1065,5 +1076,5 @@ window.addEventListener("online", updateOffline);
 window.addEventListener("offline", updateOffline);
 hello();
 render();
-stamp("讀取於");
+setReadAt(new Date());
 if (location.hash === "#data-status") setTimeout(openDataStatus, 0);

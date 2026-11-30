@@ -40,6 +40,10 @@
   --glow-1: rgba(139, 124, 255, .14); --glow-2: rgba(91, 108, 255, .11); --grid-line: rgba(16, 19, 26, .04);
   --tip-bg: var(--p-gray-950); --tip-ink: var(--p-ink-dark); --tip-ink-2: var(--p-gray-300); --tip-line: var(--p-gray-700);
   --glass: rgba(245, 246, 250, .86); --nav-bg: rgba(255, 255, 255, .9); --nav-ring: var(--p-white);
+  /* 卡片玻璃：半透明底、亮邊、頂端內側高光、柔和陰影；--pill-fill 是切換鈕的滑動底色 */
+  --card-glass: rgba(255, 255, 255, .62); --silver-glass: linear-gradient(160deg, rgba(241, 242, 246, .9) 0%, rgba(255, 255, 255, .82) 100%);
+  --glass-edge: rgba(16, 19, 26, .1); --glass-hi: inset 0 1px 0 rgba(255, 255, 255, .95); --card-shadow: 0 8px 24px rgba(31, 35, 60, .07);
+  --pill-fill: #d9d3f8;
   --skel-a: #eceef4; --skel-b: #f7f8fb;
   --hover-glow: 0 8px 28px rgba(84, 66, 208, .12);
 }
@@ -63,6 +67,9 @@
     --glow-1: rgba(139, 124, 255, .28); --glow-2: rgba(91, 108, 255, .22); --grid-line: rgba(244, 246, 251, .035);
     --tip-bg: var(--p-gray-800); --tip-ink: var(--p-ink-dark); --tip-ink-2: var(--p-gray-300); --tip-line: var(--p-gray-700);
     --glass: rgba(11, 13, 18, .82); --nav-bg: rgba(20, 24, 34, .9); --nav-ring: var(--p-gray-900);
+    --card-glass: rgba(20, 24, 34, .62); --silver-glass: linear-gradient(160deg, rgba(30, 35, 45, .8) 0%, rgba(19, 23, 31, .74) 100%);
+    --glass-edge: rgba(244, 246, 251, .13); --glass-hi: inset 0 1px 0 rgba(244, 246, 251, .12); --card-shadow: 0 10px 28px rgba(0, 0, 0, .28);
+    --pill-fill: #373369;
     --skel-a: #1a1f2b; --skel-b: #232a3a;
     --hover-glow: 0 10px 30px rgba(139, 124, 255, .14);
   }
@@ -86,6 +93,9 @@
     --glow-1: rgba(139, 124, 255, .28); --glow-2: rgba(91, 108, 255, .22); --grid-line: rgba(244, 246, 251, .035);
     --tip-bg: var(--p-gray-800); --tip-ink: var(--p-ink-dark); --tip-ink-2: var(--p-gray-300); --tip-line: var(--p-gray-700);
     --glass: rgba(11, 13, 18, .82); --nav-bg: rgba(20, 24, 34, .9); --nav-ring: var(--p-gray-900);
+    --card-glass: rgba(20, 24, 34, .62); --silver-glass: linear-gradient(160deg, rgba(30, 35, 45, .8) 0%, rgba(19, 23, 31, .74) 100%);
+    --glass-edge: rgba(244, 246, 251, .13); --glass-hi: inset 0 1px 0 rgba(244, 246, 251, .12); --card-shadow: 0 10px 28px rgba(0, 0, 0, .28);
+    --pill-fill: #373369;
     --skel-a: #1a1f2b; --skel-b: #232a3a;
     --hover-glow: 0 10px 30px rgba(139, 124, 255, .14);
 }
@@ -109,9 +119,10 @@
   --fab-bg: linear-gradient(160deg, #9d90ff, #5b6cff); --fab-ink: #0b0d12; --fab-shadow: 0 8px 22px rgba(139, 124, 255, .55);
   --scrim: rgba(5, 6, 10, .55);
   --dur-fast: 160ms; --dur-base: 250ms; --dur-slow: 600ms; --dur-count: 1000ms;
-  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1); /* motion.js 的 easeOut 是同一條曲線 */
+  --blur-card: 18px;
   --side: 0px;
 }
-@media (max-width: 767px) { :root.v2:root { --fs-hero: 34px; } }
+@media (max-width: 767px) { :root.v2:root { --fs-hero: 34px; --blur-card: 10px; } }
 @media (min-width: 768px) { :root.v2:root { --gap-card: 16px; --hero-pad: 24px; --side: var(--rail-w); } }
 @media (min-width: 1200px) { :root.v2:root { --gap-card: 18px; --card-pad: 20px; --side: var(--side-w); } }

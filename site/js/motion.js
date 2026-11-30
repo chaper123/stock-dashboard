@@ -35,6 +35,19 @@ const today = new Date().toDateString();
 const firstToday = store("session", "home-counted") !== today;
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+// tokens.css 的 --ease-out：cubic-bezier(0.32, 0.72, 0, 1)。切換期間時數字和曲線走同一條，才會同時到位
+export function easeOut(t) {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const curve = (p1, p2, s) => 3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s * s * p2 + s ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (curve(0.32, 0, mid) < t) lo = mid;
+    else hi = mid;
+  }
+  return curve(0.72, 1, (lo + hi) / 2);
+}
 const running = new Set(); // 正在滾的數字：關掉動態時立刻跳到最終值
 // 還沒捲到、先擺在起點的東西（卡片先藏、數字先寫 0、圖先藏）：關掉動態時立刻回到最終樣子
 const waiting = new Set();
@@ -190,25 +203,32 @@ function show(node, values, format) {
   node.textContent = format(values);
 }
 
-function run(node, ms, from, to, format) {
+// 共用補間：每格呼叫 frame(k)（k 已套緩動），最後一定呼叫 frame(1)。同一個 node 再叫一次會取消舊的；
+// 關掉動態、列印前直接到定位
+export function tween(node, ms, frame, ease = easeOut) {
   stop(node);
   const done = () => {
     stop(node);
-    show(node, to, format);
+    frame(1);
   };
   let t0 = null;
   const step = (t) => {
     t0 ??= t;
     const k = Math.min(1, (t - t0) / ms);
     if (k >= 1) return done();
-    show(node, to.map((v, i) => between(from[i], v, easeOutCubic(k))), format);
+    frame(Math.min(ease(k), 0.999999)); // 只有 done 會給 1
     node._raf = requestAnimationFrame(step);
   };
-  show(node, to.map((v, i) => between(from[i], v, 0)), format);
+  frame(0);
   node._finish = done;
   running.add(node);
   node._raf = requestAnimationFrame(step);
   node._timer = setTimeout(done, ms + 100); // 背景分頁不跑 requestAnimationFrame，最後一定停在最終值
+}
+export const cancelTween = (node) => stop(node);
+
+function run(node, ms, from, to, format, ease = easeOutCubic) {
+  tween(node, ms, (k) => show(node, k >= 1 ? to : to.map((v, i) => between(from[i], v, k)), format), ease);
 }
 
 // 回傳 <span>：看得到的部分跑動畫（aria-hidden），讀屏軟體讀到的是旁邊那份最終數字。
@@ -272,25 +292,46 @@ export function roll(wrap, key, values, format, ms = 400) {
     live.textContent = text;
     return;
   }
-  run(live, ms, from, values, format);
+  run(live, ms, from, values, format, easeOut);
 }
 
-// ── 滑動膠囊（期間切換、分頁）：等寬按鈕，底色用 transform 滑過去 ──
+// ── 滑動膠囊（期間切換、分頁）：按鈕照文字寬度，底色滑到新選項時位置和寬度一起變。
+// 只動 transform：底色分三段（左右半圓＋中段 scaleX），圓角才不會被拉扁 ──
 export function segmented(items, current, pick, label) {
   const box = document.createElement("div");
   box.className = "seg";
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", label);
-  box.style.setProperty("--n", items.length);
   const pill = document.createElement("i");
-  pill.className = "seg-pill";
+  pill.className = "seg-pill no-anim";
   pill.setAttribute("aria-hidden", "true");
+  pill.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
   box.append(pill);
   const buttons = new Map();
+  let active = current;
+  // 量選中按鈕的位置與寬度；還沒接上頁面（寬 0）就等 ResizeObserver
+  const place = (animate) => {
+    const b = buttons.get(active);
+    if (!b || !b.offsetWidth) return;
+    const w = b.offsetWidth, h = b.offsetHeight;
+    pill.classList.toggle("no-anim", !animate);
+    for (const [name, value] of [["--x", `${b.offsetLeft}px`], ["--y", `${b.offsetTop}px`], ["--w", `${w}px`], ["--h", `${h}px`],
+      ["--s", String(Math.max(0, w - h + 1) / 100)]]) pill.style.setProperty(name, value);
+    pill.classList.add("on");
+  };
+  let size = "";
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(() => {
+      const next = `${box.offsetWidth}x${box.offsetHeight}`;
+      if (next !== size) place(false);
+      size = next;
+    }).observe(box);
+  }
   const set = (key) => {
-    const i = items.findIndex(([k]) => k === key);
-    box.style.setProperty("--i", Math.max(0, i));
+    const moved = key !== active;
+    active = key;
     for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === key));
+    if (moved) place(pill.classList.contains("on"));
   };
   for (const [key, text] of items) {
     const b = document.createElement("button");
@@ -305,6 +346,7 @@ export function segmented(items, current, pick, label) {
     box.append(b);
   }
   set(current);
+  setTimeout(() => place(false), 0);
   box.set = set;
   // 停用（留在 Tab 順序裡，讀得到原因）；reason 空字串＝恢復。describedBy：寫著原因的元素 id
   box.disable = (key, reason, describedBy) => {
@@ -377,7 +419,7 @@ function settleAll() {
     item.settle();
   }
   // 動到一半的進場與圖表直接回到定位；之後也不重播
-  for (const n of document.querySelectorAll(".rise, .fade-in, .play, .redraw, .flash")) n.classList.remove("rise", "fade-in", "play", "redraw", "flash");
+  for (const n of document.querySelectorAll(".rise, .fade-in, .play, .flash")) n.classList.remove("rise", "fade-in", "play", "flash");
 }
 
 export function setMotion(on) {

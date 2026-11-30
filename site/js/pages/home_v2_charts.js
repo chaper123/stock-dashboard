@@ -2,7 +2,7 @@
 // 規則照 docs/DESIGN.md 5.3：一個 y 軸、2px 線、淡格線、零軸稍深、兩條以上有圖例並在末端標數值、十字線＋深色浮層、
 // 滑鼠／觸控／鍵盤、缺值斷線不內插；每張圖是 role="img" 加一句摘要，另附「看數字」表。
 import { el, isNum, shortDate } from "../fmt.js";
-import { playOnVisible, reduced } from "../motion.js";
+import { playOnVisible, reduced, tween, cancelTween } from "../motion.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...children) => {
@@ -109,9 +109,6 @@ function responsive(wrap, draw) {
   });
   ro.observe(wrap);
   setTimeout(check, 0);
-  return () => {
-    if (width) draw(width);
-  };
 }
 
 // 「看數字」表：有標題列與列標題，橫捲的容器可以用鍵盤捲
@@ -121,6 +118,32 @@ function dataTable(label, columns, rows, cls = "") {
     el("thead", {}, el("tr", {}, columns.map((c, k) => el("th", { scope: "col", class: k ? "r" : "" }, c)))),
     el("tbody", {}, rows.map(([first, ...cells]) => el("tr", {}, el("th", { scope: "row" }, first),
       cells.map((c) => el("td", { class: `r ${c.cls || ""}` }, c.text ?? c)))))));
+}
+
+// ── 曲線變形（DESIGN 5.3「切換時」）────────────────────
+// 一個「畫面狀態」＝ { L, R, ys: 每條線的像素高度陣列（缺值 NaN，等距分布在繪圖區）, ends: 末端點與標籤 }
+const MORPH_MS = 400;
+// 把等距陣列重新取樣成 n 點；任一側缺值就維持缺值（不內插過缺口）
+function resample(ys, n) {
+  const out = new Array(n);
+  for (let j = 0; j < n; j++) {
+    const f = ys.length > 1 ? (j / (n - 1)) * (ys.length - 1) : 0;
+    const i = Math.floor(f), t = f - i;
+    const a = ys[i], b = t > 1e-9 ? ys[i + 1] : a;
+    out[j] = isNum(a) && isNum(b) ? a + (b - a) * t : NaN;
+  }
+  return out;
+}
+const lerp = (a, b, k) => (isNum(a) && isNum(b) ? a + (b - a) * k : b);
+function mixFrame(a, b, k) {
+  return {
+    L: lerp(a.L, b.L, k), R: lerp(a.R, b.R, k),
+    ys: b.ys.map((ys, s) => ys.map((y, j) => (isNum(y) ? lerp(a.ys[s]?.[j], y, k) : NaN))),
+    ends: b.ends.map((e, s) => {
+      const from = a.ends[s];
+      return e && from ? { x: lerp(from.x, e.x, k), y: lerp(from.y, e.y, k), v: lerp(from.v, e.v, k), ly: lerp(from.ly, e.ly, k) } : e;
+    }),
+  };
 }
 
 // ── 折線／面積圖 ───────────────────────────────────────
@@ -141,6 +164,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
   const id = `ch${++uid}`;
   const endFmt = fmt.end || fmt.axis;
   let data = get(), geo = null, tipLeft = null;
+  let width = 0, frame = null, parts = null; // frame：畫面上正在顯示的形狀；連按時下一次從這裡變
 
   const draw = (W) => {
     const { points, series } = data;
@@ -148,7 +172,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     const vals = points.flatMap((p) => p.values).filter(isNum);
     if (!vals.length) {
       holder.replaceChildren(el("div", { class: "empty" }, "這段期間沒有資料。"));
-      geo = null;
+      geo = frame = parts = null;
       return;
     }
     // 兩條以上的線，右邊留位置標末端數值
@@ -170,17 +194,21 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     const y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
     geo = { x, y, W, L, R };
     const root = svg("svg", { class: "ch-svg", viewBox: `0 0 ${W} ${H}`, width: W, height: H, "aria-hidden": "true" });
+    const made = { W, H, B, series, root, lines: [], areas: [], dots: [], labels: [], gain: null };
+    // 座標軸（格線、刻度字、日期、零軸）自成一組：切換期間時新舊交叉淡入
+    const axis = svg("g", { class: "ch-axis" });
+    root.append(axis);
     if (!compact) {
       for (let k = 0; k <= Math.round((hi - lo) / step); k++) {
         const v = lo + k * step;
-        root.append(svg("line", { class: "ch-grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
-        root.append(text({ class: "ch-axis-t", x: L - 8, y: y(v) + 4, "text-anchor": "end" }, fmt.axis(v, step)));
+        axis.append(svg("line", { class: "ch-grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+        axis.append(text({ class: "ch-axis-t", x: L - 8, y: y(v) + 4, "text-anchor": "end" }, fmt.axis(v, step)));
       }
       for (const i of [...new Set([0, Math.round((n - 1) / 2), n - 1])]) {
-        root.append(text({ class: "ch-axis-t", x: x(i), y: H - 5, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, shortDate(points[i].date)));
+        axis.append(text({ class: "ch-axis-t", x: x(i), y: H - 5, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, shortDate(points[i].date)));
       }
     }
-    if (lo < 0 && hi > 0) root.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
+    if (lo < 0 && hi > 0) axis.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
     // 缺值不內插：遇到沒有值就斷開
     const path = (k) => points.map((p, i) => (isNum(p.values[k]) ? `${i && isNum(points[i - 1].values[k]) ? "L" : "M"}${x(i).toFixed(1)},${y(p.values[k]).toFixed(1)}` : "")).join("");
     // 兩線之間的面積：資產線在投入成本上面填漲色（賺）、下面填跌色（賠），不填整條線下面
@@ -191,10 +219,11 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
         const shape = `M${both.map((i) => pt(i, 0)).join("L")}L${both.slice().reverse().map((i) => pt(i, 1)).join("L")}Z`;
         const edge = `${both.map((i) => `L${pt(i, 1)}`).join("")}`;
         const x0 = x(both[0]).toFixed(1), x1 = x(both.at(-1)).toFixed(1);
-        root.append(svg("defs", {},
-          svg("clipPath", { id: `${id}-gain` }, svg("path", { d: `M${x0},0${edge}L${x1},0Z` })),
-          svg("clipPath", { id: `${id}-loss` }, svg("path", { d: `M${x0},${H}${edge}L${x1},${H}Z` }))));
-        for (const side of ["gain", "loss"]) root.append(svg("path", { class: `ch-area ch-${side}`, d: shape, "clip-path": `url(#${id}-${side})` }));
+        const clipGain = svg("path", { d: `M${x0},0${edge}L${x1},0Z` }), clipLoss = svg("path", { d: `M${x0},${H}${edge}L${x1},${H}Z` });
+        root.append(svg("defs", {}, svg("clipPath", { id: `${id}-gain` }, clipGain), svg("clipPath", { id: `${id}-loss` }, clipLoss)));
+        const fills = ["gain", "loss"].map((side) => svg("path", { class: `ch-area ch-${side}`, d: shape, "clip-path": `url(#${id}-${side})` }));
+        root.append(...fills);
+        made.gain = { clipGain, clipLoss, fills };
       }
     }
     series.forEach((s, k) => {
@@ -205,28 +234,107 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
         svg("stop", { offset: "0", style: `stop-color:${s.color};stop-opacity:.32` }),
         svg("stop", { offset: "1", style: `stop-color:${s.color};stop-opacity:0` }));
       root.append(svg("defs", {}, grad));
-      root.append(svg("path", { class: "ch-area", fill: `url(#${id}-g${k})`,
-        d: `M${x(idx[0]).toFixed(1)},${H - B}${path(k).replace(/M/g, "L")}L${x(idx.at(-1)).toFixed(1)},${H - B}Z` }));
+      made.areas[k] = svg("path", { class: "ch-area", fill: `url(#${id}-g${k})`,
+        d: `M${x(idx[0]).toFixed(1)},${H - B}${path(k).replace(/M/g, "L")}L${x(idx.at(-1)).toFixed(1)},${H - B}Z` });
+      root.append(made.areas[k]);
     });
     series.slice().reverse().forEach((s) => {
       const k = series.indexOf(s);
-      root.append(svg("path", { class: `ch-line${s.dashed ? " dashed" : ""}`, d: path(k), pathLength: s.dashed ? null : 1, style: `stroke:${s.color}` }));
+      made.lines[k] = svg("path", { class: `ch-line${s.dashed ? " dashed" : ""}`, d: path(k), pathLength: s.dashed ? null : 1, style: `stroke:${s.color}` });
+      root.append(made.lines[k]);
     });
-    for (const e of ends) if (!e.dashed) root.append(svg("circle", { class: "ch-dot ch-enddot", cx: x(e.i), cy: y(e.v), r: 4, style: `fill:${series[e.k].color}` }));
+    const tips = series.map(() => null); // 每條線的末端：{ x, y, v, ly }
+    for (const e of ends) {
+      tips[e.k] = { x: x(e.i), y: y(e.v), v: e.v, ly: y(e.v) + 4 };
+      if (e.dashed) continue;
+      made.dots[e.k] = svg("circle", { class: "ch-dot ch-enddot", cx: x(e.i), cy: y(e.v), r: 4, style: `fill:${series[e.k].color}` });
+      root.append(made.dots[e.k]);
+    }
     if (labelled) {
       // 由上到下排，兩個標籤至少隔 13px
       const placed = ends.map((e) => ({ ...e, ly: y(e.v) + 4 })).sort((a, b) => a.ly - b.ly);
       for (let i = 1; i < placed.length; i++) placed[i].ly = Math.max(placed[i].ly, placed[i - 1].ly + 13);
       const over = (placed.at(-1)?.ly ?? 0) - (H - 2);
       if (over > 0) for (const p of placed) p.ly -= over;
-      for (const p of placed) root.append(text({ class: `ch-end-t${p.dashed ? " dashed" : ""}`, x: x(p.i) + 8, y: p.ly }, p.text));
+      for (const p of placed) {
+        tips[p.k].ly = p.ly;
+        made.labels[p.k] = text({ class: `ch-end-t${p.dashed ? " dashed" : ""}`, x: x(p.i) + 8, y: p.ly }, p.text);
+        root.append(made.labels[p.k]);
+      }
     }
     root.append(svg("line", { class: "ch-cross", x1: -10, x2: -10, y1: T, y2: H - B }));
     for (const s of series) root.append(svg("circle", { class: "ch-dot ch-hov", r: 4, cx: -20, cy: -20, style: `fill:${s.color}` }));
     holder.replaceChildren(root);
+    parts = made;
+    frame = { L, R, ys: series.map((_, k) => points.map((p) => (isNum(p.values[k]) ? y(p.values[k]) : NaN))), ends: tips };
   };
 
-  const redraw = responsive(wrap, draw);
+  // 把畫面狀態寫回 SVG（變形途中用；到位後整張重畫成精確的資料點）
+  const paint = (f) => {
+    const { W, H, B, lines, areas, dots, labels, gain } = parts;
+    const count = f.ys[0].length;
+    const X = (j) => f.L + (count > 1 ? (j / (count - 1)) * (W - f.L - f.R) : (W - f.L - f.R) / 2);
+    const pt = (s, j) => `${X(j).toFixed(1)},${f.ys[s][j].toFixed(1)}`;
+    const line = (s) => f.ys[s].map((v, j) => (isNum(v) ? `${j && isNum(f.ys[s][j - 1]) ? "L" : "M"}${pt(s, j)}` : "")).join("");
+    const filled = (s) => f.ys[s].map((v, j) => (isNum(v) ? j : -1)).filter((j) => j >= 0);
+    f.ys.forEach((_, s) => {
+      lines[s]?.setAttribute("d", line(s));
+      const idx = areas[s] ? filled(s) : [];
+      if (idx.length > 1) areas[s].setAttribute("d", `M${X(idx[0]).toFixed(1)},${H - B}${line(s).replace(/M/g, "L")}L${X(idx.at(-1)).toFixed(1)},${H - B}Z`);
+      const e = f.ends[s];
+      if (!e) return;
+      dots[s]?.setAttribute("cx", e.x);
+      dots[s]?.setAttribute("cy", e.y);
+      if (labels[s]) {
+        labels[s].setAttribute("x", e.x + 8);
+        labels[s].setAttribute("y", e.ly);
+        labels[s].textContent = endFmt(e.v);
+      }
+    });
+    const both = gain ? filled(0).filter((j) => isNum(f.ys[1][j])) : [];
+    if (both.length > 1) {
+      const edge = both.map((j) => `L${pt(1, j)}`).join("");
+      const x0 = X(both[0]).toFixed(1), x1 = X(both.at(-1)).toFixed(1);
+      gain.clipGain.setAttribute("d", `M${x0},0${edge}L${x1},0Z`);
+      gain.clipLoss.setAttribute("d", `M${x0},${H}${edge}L${x1},${H}Z`);
+      const shape = `M${both.map((j) => pt(0, j)).join("L")}L${both.slice().reverse().map((j) => pt(1, j)).join("L")}Z`;
+      for (const n of gain.fills) n.setAttribute("d", shape);
+    }
+  };
+
+  // 期間或模式換了：曲線從畫面上正在顯示的形狀變到新形狀（400ms、--ease-out），座標軸交叉淡入
+  const morph = () => {
+    cancelTween(holder);
+    const from = frame;
+    const oldAxis = parts?.root.querySelector(".ch-axis:not(.ch-axis-old)");
+    const seen = oldAxis?.style.opacity ? Number(oldAxis.style.opacity) : 1;
+    if (!width) return;
+    draw(width);
+    if (reduced() || !from || !frame) return;
+    const to = frame;
+    const count = Math.min(300, Math.max(120, from.ys[0].length, to.ys[0].length));
+    const even = (f) => ({ ...f, ys: f.ys.map((ys) => resample(ys, count)) });
+    const a = even(from), b = even(to);
+    const newAxis = parts.root.querySelector(".ch-axis");
+    if (oldAxis) {
+      oldAxis.classList.add("ch-axis-old");
+      newAxis.before(oldAxis);
+    }
+    tween(holder, MORPH_MS, (k) => {
+      if (k >= 1) return draw(width);
+      frame = mixFrame(a, b, k);
+      paint(frame);
+      newAxis.style.opacity = k;
+      if (oldAxis) oldAxis.style.opacity = seen * (1 - k);
+      return undefined;
+    });
+  };
+
+  responsive(wrap, (W) => {
+    cancelTween(holder);
+    width = W;
+    draw(W);
+  });
   const valueText = (v) => (isNum(v) ? fmt.value(v) : "沒有資料");
 
   const show = (i) => {
@@ -294,17 +402,13 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     node: box,
     legend,
     table,
-    // 期間或模式換了：重畫（300ms 淡入，不做曲線變形）
+    // 期間或模式換了：曲線變形（動態關掉時直接換成新圖）
     update() {
       data = get();
       ctl.off();
       wrap.classList.remove("play");
-      redraw();
+      morph();
       meta();
-      if (reduced()) return;
-      holder.classList.remove("redraw");
-      void holder.offsetWidth;
-      holder.classList.add("redraw");
     },
   };
 }

@@ -17,13 +17,15 @@ function store(k, v) {
 const THEMES = ["auto", "dark", "light"], THEME_LABEL = { auto: "跟系統", dark: "深色", light: "淺色" };
 function initTheme() {
   let theme = THEMES.includes(store("theme")) ? store("theme") : "auto";
-  // 頂列一顆，手機「更多」底部的設定列也有一顆
+  // 側欄最底下一顆（桌面、平板），手機「更多」底部的設定列也有一顆
   const buttons = [...document.querySelectorAll('[data-act="theme"]')];
   const apply = () => {
     if (theme === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
     for (const btn of buttons) {
       btn.querySelector(".lbl").textContent = THEME_LABEL[theme];
+      btn.querySelector("use")?.setAttribute("href", `#i-theme-${theme}`);
+      btn.title = `配色：${THEME_LABEL[theme]}`;
       btn.setAttribute("aria-label", `配色：${THEME_LABEL[theme]}（點一下切換）`);
     }
   };
@@ -44,8 +46,9 @@ function initMotion() {
   const apply = () => {
     const lock = motionLock();
     for (const btn of buttons) {
-      btn.textContent = `動態：${reduced() ? "關" : "開"}`;
-      btn.title = lock ? `${lock}，這裡不能打開` : "背景光暈、跳數字、圖表與轉場";
+      btn.querySelector(".lbl").textContent = `動態：${reduced() ? "關" : "開"}`;
+      btn.querySelector("use")?.setAttribute("href", reduced() ? "#i-motion-off" : "#i-motion");
+      btn.title = lock ? `${lock}，這裡不能打開` : `動態：${reduced() ? "關" : "開"}（背景光暈、跳數字、圖表與轉場）`;
       btn.setAttribute("aria-label", `動態效果：${reduced() ? "關" : "開"}${lock ? `（${lock}）` : "（點一下切換）"}`);
       if (lock) btn.setAttribute("aria-disabled", "true");
       else btn.removeAttribute("aria-disabled");

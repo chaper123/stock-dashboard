@@ -24,17 +24,20 @@
 .icons { position: absolute; width: 0; height: 0; overflow: hidden; }
 .ico { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ── 頁首背景：光暈慢呼吸＋極淡網格（資料卡是實底，疊在上面） ── */
-.bgfx { position: absolute; inset: 0 0 auto 0; height: 480px; overflow: hidden; pointer-events: none; z-index: 0; }
+/* ── 背景：固定在視窗的光暈慢呼吸＋極淡網格。頁首兩三團，中段、下段各一團淡的，玻璃卡後面才有東西 ── */
+.bgfx { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
 .bgfx .glow { position: absolute; border-radius: 50%; }
 .bgfx .g1 { width: 560px; height: 560px; top: -300px; right: -80px; background: radial-gradient(closest-side, var(--glow-1), transparent); }
 .bgfx .g2 { width: 480px; height: 480px; top: -220px; left: 6%; background: radial-gradient(closest-side, var(--glow-2), transparent); animation-delay: -4s; }
 .bgfx .g3 { width: 420px; height: 420px; top: -40px; left: 48%; background: radial-gradient(closest-side, var(--glow-2), transparent); animation-delay: -7.5s; }
+.bgfx .g4 { width: 520px; height: 520px; top: calc(55% - 260px); left: -200px; background: radial-gradient(closest-side, var(--glow-2), transparent); }
+.bgfx .g5 { width: 560px; height: 560px; bottom: -240px; right: -140px; background: radial-gradient(closest-side, var(--glow-2), transparent); }
+@media (min-width: 768px) { .bgfx .g4 { left: calc(var(--side) - 140px); } }
 .bgfx .grid-lines {
   position: absolute; inset: 0;
   background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size: 32px 32px;
-  -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent);
+  -webkit-mask-image: linear-gradient(#000 30%, rgba(0, 0, 0, .45)); mask-image: linear-gradient(#000 30%, rgba(0, 0, 0, .45));
 }
 
 .skip { position: fixed; left: 8px; top: 8px; z-index: 60; padding: 10px 14px; border-radius: var(--r-ctl); background: var(--brand-solid); font-weight: 700;
@@ -56,8 +59,7 @@
 .brand-mark { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; min-height: 36px; }
 .v2 a.brand-mark { color: var(--ink); }
 .logo { width: 32px; height: 32px; flex: none; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--on-solid); font-size: 15px; background: var(--logo-bg); }
-.brand-mark .t { display: none; }
-@media (min-width: 1200px) { .brand-mark { justify-content: flex-start; padding: 0 6px; } .brand-mark .t { display: inline; } }
+@media (min-width: 1200px) { .brand-mark { align-self: flex-start; padding: 0 6px; } }
 
 .side-nav { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .nav-ink { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 12px; opacity: 0; pointer-events: none;
@@ -73,15 +75,25 @@
 .v2 .side-nav a:hover .t, .v2 .side-nav a:focus-visible .t { opacity: 1; }
 /* 記帳：品牌色圓鈕（平板）／實心膠囊（桌面） */
 .v2 .side-nav a.rec { color: var(--on-solid); background: var(--brand-solid); border-radius: var(--r-pill); width: 44px; align-self: center; padding: 0; margin: 2px 0; font-weight: 700; }
-.side-foot { margin-top: auto; display: none; font-size: 12px; color: var(--muted-ink); line-height: 1.6; padding: 0 8px; }
+.side-end { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.side-foot { margin: 0; display: none; font-size: 12px; color: var(--muted-ink); line-height: 1.6; padding: 0 8px; }
+.side-tools { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.v2 .side-tool { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0; border-radius: var(--r-ctl);
+  border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.v2 .side-tool[aria-disabled="true"] { cursor: not-allowed; }
+.side-tool .ico { width: 20px; height: 20px; }
+.side-tool .lbl { display: none; }
 @media (min-width: 1200px) {
   .v2 .side-nav a { justify-content: flex-start; padding: 0 12px; }
   .v2 .side-nav a .t, .v2 .side-nav a:hover .t { position: static; transform: none; opacity: 1; background: none; border: 0; padding: 0; color: inherit; font-size: 15px; pointer-events: auto; }
   .v2 .side-nav a.rec { width: auto; align-self: stretch; justify-content: center; margin: 4px 0; color: var(--on-solid); }
   .side-foot { display: block; }
+  .side-tools { flex-direction: row; }
+  .v2 .side-tool { flex: 1 1 0; min-width: 0; }
+  .side-tool .lbl { display: inline; }
 }
 
-/* 頂列（毛玻璃只用在頂列、底部導覽、「更多」） */
+/* 頂列（跟底部導覽一樣是毛玻璃） */
 .topbar {
   position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
   padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top));
@@ -96,8 +108,7 @@
 .tb-item b { color: var(--ink); font-weight: 600; }
 .tb-item.opt { display: none; }
 .reloaded { font-size: 12px; color: var(--muted-ink); white-space: nowrap; }
-.icon-btn { min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); cursor: pointer; font-size: 14px; }
-.icon-btn .lbl { display: none; }
+.icon-btn { min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); cursor: pointer; font-size: 18px; line-height: 1; }
 .spin-ico { display: inline-block; }
 .v2 .icon-btn[aria-busy="true"] { cursor: progress; }
 @media (min-width: 768px) {
@@ -106,7 +117,7 @@
   .tb-item.opt { display: inline; }
 }
 /* 狀態列到桌面寬度才跟標題同一排；平板放第二排，不會擠成三行 */
-@media (min-width: 1200px) { .topbar { padding: 12px 28px; flex-wrap: nowrap; } .icon-btn .lbl { display: inline; } .tb-status { order: 0; flex: 1 1 0; } }
+@media (min-width: 1200px) { .topbar { padding: 12px 28px; flex-wrap: nowrap; } .tb-status { order: 0; flex: 1 1 0; } }
 
 .banner { margin: 12px 14px 0; max-width: none; padding: 8px 12px; border-radius: 12px; font-size: 13px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
   background: color-mix(in srgb, var(--warn) 14%, var(--card)); color: var(--ink); }
@@ -198,6 +209,11 @@
 
 /* ── 卡片層次 ─────────────────────────────────────────── */
 .v2 .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--card-pad); margin: 0; min-width: 0; }
+/* 玻璃卡：不支援 backdrop-filter 的瀏覽器停在上面的實底 */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .v2 .card { background: var(--card-glass); border-color: var(--glass-edge); box-shadow: var(--glass-hi), var(--card-shadow);
+    -webkit-backdrop-filter: blur(var(--blur-card)) saturate(1.4); backdrop-filter: blur(var(--blur-card)) saturate(1.4); }
+}
 .v2 .card > h2, .k-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 650; }
 .v2 .card > h2 { margin-bottom: 10px; }
 .v2 .card h3 { font-size: 14px; font-weight: 650; margin: 14px 0 6px; }
@@ -209,7 +225,9 @@
 .v2 .btn { border-radius: var(--r-ctl); }
 
 /* L1 主角卡：藍紫漸層、兩團光暈、上緣一條漸層亮邊 */
-.v2 .card.hero { border-radius: var(--r-1); padding: var(--hero-pad); border-color: color-mix(in srgb, var(--brand) 35%, transparent); background: var(--hero-bg); overflow: hidden; isolation: isolate; }
+/* 漸層本身不透明，不用再模糊後面；亮邊與頂端高光跟其他玻璃卡同一套 */
+.v2 .card.hero { border-radius: var(--r-1); padding: var(--hero-pad); border-color: color-mix(in srgb, var(--brand) 35%, transparent); background: var(--hero-bg); overflow: hidden; isolation: isolate;
+  box-shadow: var(--glass-hi), var(--card-shadow); -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* 主角卡上的文字只用 --ink、--ink-2（弱文字色與失敗色在漸層上對比不夠）；漲跌照常用 --up、--down */
 .v2 .card.hero { --muted-ink: var(--ink-2); --muted: var(--ink-2); }
 /* 光暈只放右上角與圖表後方，文字底下 ≤ 10%（深色）／5%（淺色）；兩團不重疊 */
@@ -219,7 +237,17 @@
   .card.hero::before { background: radial-gradient(260px 170px at 100% 0%, var(--hero-glow-a), transparent 70%), radial-gradient(60% 180px at 45% 100%, var(--hero-glow-b), transparent 70%); }
 }
 .card.hero::after { content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 1px; background: var(--hero-edge); }
-.v2 .card.silver { background: var(--silver-bg); --muted-ink: var(--ink-2); --muted: var(--ink-2); } /* 弱文字色在銀灰深端只有 4.34:1 */
+.v2 .card.silver { --muted-ink: var(--ink-2); --muted: var(--ink-2); } /* 弱文字色在銀灰深端只有 4.34:1 */
+.v2 .card.silver { background-image: var(--silver-bg); }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) { .v2 .card.silver { background: var(--silver-glass); } }
+/* 系統開了「減少透明度」：回實底 */
+@media (prefers-reduced-transparency: reduce) {
+  .v2 .card:not(.hero) { background: var(--card); border-color: var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .v2 .card.silver:not(.hero) { background: var(--silver-bg); }
+  /* 兩條導覽的玻璃規則寫在後面，這裡要多一層 .v2 才蓋得過 */
+  .v2 .topbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .v2 .bnav { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 .v2 .card.hero .tiny, .v2 .card.hero .fn { color: var(--ink-2); }
 
 .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
@@ -252,12 +280,18 @@
 .n::after { content: ""; position: absolute; inset: -2px -6px; border-radius: var(--r-xs); background: var(--brand); opacity: 0; pointer-events: none; }
 
 /* ── 滑動膠囊 ─────────────────────────────────────────── */
-.seg { --n: 2; --i: 0; position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: var(--r-pill);
+.seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: auto; padding: 3px; border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--ink) 7%, transparent); border: 1px solid var(--control-line); max-width: 100%; align-self: flex-start; }
-.seg-pill { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n)); border-radius: var(--r-pill);
-  background: var(--card); border: 1px solid var(--line-2); transform: translateX(calc(var(--i) * 100%)); }
-.v2 .seg button { position: relative; border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 0 12px; min-height: 36px; font-size: 13px; white-space: nowrap; border-radius: var(--r-pill); }
-.v2 .seg button[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
+/* 滑動底色：左半圓、中段、右半圓，位置與寬度由 motion.js 量好寫成 --x --y --w --h --s */
+.seg-pill { position: absolute; left: 0; top: var(--y, 0); height: var(--h, 0); width: 0; visibility: hidden; pointer-events: none; }
+.seg-pill.on { visibility: visible; }
+.seg-pill i { position: absolute; left: 0; top: 0; height: var(--h); box-sizing: border-box; background: var(--pill-fill); border: 0 solid var(--brand); transform-origin: 0 50%; }
+.seg-pill i:nth-child(1) { width: calc(var(--h) / 2); border-width: 1.5px 0 1.5px 1.5px; border-radius: var(--h) 0 0 var(--h); transform: translateX(var(--x)); }
+.seg-pill i:nth-child(2) { width: 100px; border-width: 1.5px 0; transform: translateX(calc(var(--x) + var(--h) / 2 - .5px)) scaleX(var(--s)); }
+.seg-pill i:nth-child(3) { width: calc(var(--h) / 2); border-width: 1.5px 1.5px 1.5px 0; border-radius: 0 var(--h) var(--h) 0; transform: translateX(calc(var(--x) + var(--w) - var(--h) / 2)); }
+/* 字重固定：選中只換字色和底色，寬度不會跳 */
+.v2 .seg button { position: relative; border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 0 12px; min-width: 44px; min-height: 36px; font-size: 13px; font-weight: 600; white-space: nowrap; border-radius: var(--r-pill); }
+.v2 .seg button[aria-pressed="true"] { color: var(--ink); }
 .v2 .seg button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .v2 .seg-hint { margin: 4px 0 0; }
 
@@ -452,7 +486,7 @@
 .a-links { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--ink-2); }
 .v2 .a-links a.go { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 8px; }
 .fold-body { padding: 0 10px 10px; min-width: 0; }
-.fold-body > .card { border: 0; padding: 6px; background: none; }
+.v2 .fold-body > .card { border: 0; padding: 6px; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .fold-body > .card + .card { margin-top: 8px; }
 .fold-body details.card > summary { display: none; }
 /* 收合列已經寫了標題，裡面卡片的同名標題只留給讀屏軟體 */
@@ -517,9 +551,10 @@
 
 /* ── hover 的顏色變化（不含位移）：只在滑鼠裝置 ──────── */
 @media (hover: hover) {
-  .v2 .card.hov:hover, .v2 .card.hero:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); box-shadow: var(--hover-glow); }
+  .v2 .card.hov:hover, .v2 .card.hero:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); box-shadow: var(--glass-hi), var(--hover-glow); }
   .v2 a.hold-row:hover, .act:hover, .tabs-card .health li:hover { background: color-mix(in srgb, var(--brand) 12%, transparent); }
   .fold > summary:hover, .v2 .side-nav a:not(.rec):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .v2 .side-tool:hover { border-color: var(--brand); color: var(--ink); }
   .v2 .side-nav a.rec:hover { box-shadow: var(--fab-shadow); }
   .icon-btn:hover, .v2 a.pill-link:hover { border-color: var(--brand); color: var(--ink); }
   .v2 .seg button:hover { color: var(--ink); }
@@ -535,7 +570,7 @@
   .v2 #dca, .v2 #news { scroll-margin-top: 0; }
   .topbar { gap: 4px 10px; padding-bottom: 8px; padding-top: calc(8px + env(safe-area-inset-top)); }
   .icon-btn { min-height: 40px; }
-  /* 手機頂列一排：狀態膠囊、收盤日期與 ↻；頁名只給讀屏軟體（底部導覽看得到在哪一頁），動態、深淺色在「更多」底部 */
+  /* 手機頂列一排：狀態膠囊、收盤日期與 ↻；頁名只給讀屏軟體（底部導覽看得到在哪一頁） */
   .topbar { flex-wrap: nowrap; }
   .tb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tb-status { order: 0; flex: 1 1 0; min-height: 44px; row-gap: 0; align-content: center; }
@@ -544,7 +579,6 @@
   /* 重讀時結果暫時取代收盤日期那行，不另外浮出、不改版面高度 */
   .tb-status[data-stamp] .tb-item { visibility: hidden; position: relative; }
   .tb-status[data-stamp] .tb-state + .tb-item::after { content: var(--stamp); visibility: visible; position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 600; color: var(--ink); }
-  .topbar #motion, .topbar #theme { display: none; }
   .bento { padding: 10px 12px 16px; }
   .v2 .card { padding: 14px; }
   .v2 .card.hero { padding: var(--hero-pad) 14px; }
@@ -674,11 +708,10 @@
   :root.v2:not(.motion-off) .stackbar.play .bar, :root.v2:not(.motion-off) .compbar.play { animation: wipe var(--dur-count) var(--ease-out) both; }
   :root.v2:not(.motion-off) .ring-box.play .ring-seg { animation: ringfill 850ms var(--ease-out) both; animation-delay: calc(var(--k) * 150ms); }
   :root.v2:not(.motion-off) .gauge-box.play .g-needle { animation: needle var(--dur-count) var(--ease-out) both; }
-  :root.v2:not(.motion-off) .ch-svgbox.redraw .ch-svg { animation: fadein 300ms ease-out; }
   :root.v2:not(.motion-off) .bar { transition: opacity var(--dur-fast); }
 
   /* 滑動膠囊、導覽指示器、側欄名稱、「更多」選單 */
-  :root.v2:not(.motion-off) .seg-pill { transition: transform var(--dur-base) var(--ease-out); }
+  :root.v2:not(.motion-off) .seg-pill:not(.no-anim) i { transition: transform 300ms var(--ease-out); }
   :root.v2:not(.motion-off) .nav-ink { transition: transform var(--dur-base) var(--ease-out), width var(--dur-base) var(--ease-out), height var(--dur-base) var(--ease-out); }
   :root.v2:not(.motion-off) .nav-ink.no-anim { transition: none; }
   :root.v2:not(.motion-off) .side-nav a .t, :root.v2:not(.motion-off) .scrim { transition: opacity var(--dur-fast); }
@@ -695,6 +728,8 @@
 
   /* 點擊回饋 */
   :root.v2:not(.motion-off) :is(button, .pill-link, .side-nav a, .bnav > a, .sheet a, .fab) { transition: transform 100ms; }
+  /* 切換鈕的字色在底色滑到一半時換，不先跳 */
+  :root.v2:not(.motion-off) .seg button { transition: color 180ms linear 60ms, transform 100ms; }
   :root.v2:not(.motion-off) :is(button, .pill-link, .side-nav a, .sheet a):active { transform: scale(.97); }
   :root.v2:not(.motion-off) .bnav > a.rec:active .fab { transform: scale(.94); }
 }
@@ -718,6 +753,8 @@
 
 /* 列印：跳數字看得到的那份可能還停在起點，改印讀屏那份最終值（進場先藏的樣式本來就只用在螢幕） */
 @media print {
+  .bgfx { display: none; }
+  .v2 .card:not(.hero) { background: var(--card); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .v2 .n .n-live { display: none; }
   .v2 .n .sr-only { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: inherit; }
 }
