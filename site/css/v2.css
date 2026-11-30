@@ -628,7 +628,7 @@
 
   /* 進場（位移＋淡入）與換頁回來（只淡入） */
   /* 還沒捲到、還沒開始播的東西先藏起來，才不會先閃一下完成的樣子 */
-  :root.v2:not(.motion-off) .pre, :root.v2:not(.motion-off) .pre-play { opacity: 0; }
+  @media screen { :root.v2:not(.motion-off) .pre, :root.v2:not(.motion-off) .pre-play { opacity: 0; } }
   :root.v2:not(.motion-off) .icon-btn[aria-busy="true"] .spin-ico { animation: spin .8s linear infinite; }
   :root.v2:not(.motion-off) .rise { animation: rise var(--rise-dur, var(--dur-slow)) var(--ease-out) var(--delay, 0ms) both; }
   :root.v2:not(.motion-off) .fade-in { animation: fadein 200ms ease-out both; }
