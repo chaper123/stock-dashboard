@@ -81,7 +81,7 @@ function indicator(nav) {
 }
 
 // 手機「更多」選單是模態的：打開時焦點進選單、Tab 只在裡面循環、背景 inert；
-// 關閉（Esc、點外面、再按「更多」、選一項）後焦點回到「更多」。關著的時候用 hidden，Tab 不會停到看不見的項目
+// 關閉（Esc、點外面、選單裡的「關閉」、選一項）後焦點回到「更多」。關著的時候用 hidden，Tab 不會停到看不見的項目
 let closeMore = () => {};
 function initMore(inks) {
   const btn = document.getElementById("more-btn");
@@ -118,7 +118,7 @@ function initMore(inks) {
     set(!open);
   });
   document.addEventListener("click", (e) => open && !sheet.contains(e.target) && set(false));
-  sheet.addEventListener("click", (e) => e.target.closest("a") && set(false));
+  sheet.addEventListener("click", (e) => e.target.closest("a, .sheet-close") && set(false));
   document.addEventListener("keydown", (e) => {
     if (!open) return;
     if (e.key === "Escape") {

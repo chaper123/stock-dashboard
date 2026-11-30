@@ -39,12 +39,38 @@ const running = new Set(); // 正在滾的數字：關掉動態時立刻跳到�
 // 還沒捲到、先擺在起點的東西（卡片先藏、數字先寫 0、圖先藏）：關掉動態時立刻回到最終樣子
 const waiting = new Set();
 // 起始狀態要在放進頁面之前就設好，不然會先閃一下最後的樣子。回傳的函式在開始播（或關掉動態）時收掉起始狀態
-function hold(settle) {
-  waiting.add(settle);
+function hold(node, settle) {
+  const item = { node, settle };
+  waiting.add(item);
+  watchdog(item, 3);
   return () => {
-    waiting.delete(settle);
+    waiting.delete(item);
     settle();
   };
+}
+// 保底（DESIGN 5.2）：不能只靠 IntersectionObserver／requestAnimationFrame 才出現。
+// 放進頁面約 2 秒還沒播、又已經在畫面裡的，直接顯示最終狀態（之後也不再重播）
+const FALLBACK_MS = 2000;
+function onScreen(node) {
+  const r = node.getBoundingClientRect();
+  return r.width + r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+}
+function watchdog(item, tries) {
+  setTimeout(() => {
+    if (!waiting.has(item)) return;
+    if (!item.node.isConnected) {
+      if (tries > 1) watchdog(item, tries - 1);
+      return;
+    }
+    if (!onScreen(item.node)) return;
+    io?.unobserve(item.node);
+    pending.delete(item.node);
+    for (const other of [...waiting]) {
+      if (other.node !== item.node) continue;
+      waiting.delete(other);
+      other.settle();
+    }
+  }, FALLBACK_MS);
 }
 const canObserve = () => !reduced() && "IntersectionObserver" in window;
 
@@ -90,7 +116,7 @@ function once(node, cls) {
 export function reveal(node) {
   if (!entrance || !canObserve()) return;
   node.classList.add("pre");
-  const show = hold(() => node.classList.remove("pre"));
+  const show = hold(node, () => node.classList.remove("pre"));
   onVisible(node, (order) => {
     show();
     if (switched) return once(node, "fade-in");
@@ -105,7 +131,7 @@ export function reveal(node) {
 export function playOnVisible(node) {
   if (!entrance || switched || !canObserve()) return;
   node.classList.add("pre-play");
-  const show = hold(() => node.classList.remove("pre-play"));
+  const show = hold(node, () => node.classList.remove("pre-play"));
   onVisible(node, () => {
     show();
     node.classList.add("play");
@@ -138,21 +164,27 @@ function stop(node) {
   running.delete(node);
 }
 
+// node._now：畫面上正在顯示的那組數字。下一次滾動從這裡起，連續切換不會先跳回上一段的終點
+function show(node, values, format) {
+  node._now = values;
+  node.textContent = format(values);
+}
+
 function run(node, ms, from, to, format) {
   stop(node);
   const done = () => {
     stop(node);
-    node.textContent = format(to);
+    show(node, to, format);
   };
   let t0 = null;
   const step = (t) => {
     t0 ??= t;
     const k = Math.min(1, (t - t0) / ms);
     if (k >= 1) return done();
-    node.textContent = format(to.map((v, i) => between(from[i], v, easeOutCubic(k))));
+    show(node, to.map((v, i) => between(from[i], v, easeOutCubic(k))), format);
     node._raf = requestAnimationFrame(step);
   };
-  node.textContent = format(to.map((v, i) => between(from[i], v, 0)));
+  show(node, to.map((v, i) => between(from[i], v, 0)), format);
   node._finish = done;
   running.add(node);
   node._raf = requestAnimationFrame(step);
@@ -173,6 +205,7 @@ export function number(key, values, format, { ms = 1000, className = "", still =
   wrap.append(live, sr);
   const text = format(values);
   live.textContent = text;
+  live._now = values;
   sr.textContent = text;
   wrap.dataset.value = text;
 
@@ -187,9 +220,11 @@ export function number(key, values, format, { ms = 1000, className = "", still =
   }
   if (still || !entrance || !firstToday || switched || !canObserve()) return wrap;
   const zeros = values.map(() => 0);
-  live.textContent = format(values.map((v) => between(0, v, 0)));
-  const settle = hold(() => {
-    if (!wrap._rolled && !running.has(live)) live.textContent = wrap.dataset.value;
+  show(live, values.map((v) => between(0, v, 0)), format);
+  const settle = hold(wrap, () => {
+    if (wrap._rolled || running.has(live)) return;
+    live._now = values;
+    live.textContent = wrap.dataset.value;
   });
   // 還沒捲到之前期間就換過的格子不再從 0 跳（不然會蓋回舊值）
   onVisible(wrap, () => {
@@ -202,21 +237,22 @@ export function number(key, values, format, { ms = 1000, className = "", still =
   return wrap;
 }
 
-// 期間切換：同一格從現在的值滾到新值（400ms，跟圖表淡入同一個節奏）
+// 期間切換：同一格從畫面上現在的值滾到新值（400ms，跟圖表淡入同一個節奏）
 export function roll(wrap, key, values, format, ms = 400) {
   const live = wrap.querySelector(".n-live"), sr = wrap.querySelector(".sr-only");
-  const prev = memory.get(key);
+  const from = live._now;
   const text = format(values);
   memory.set(key, { values, text });
   wrap._rolled = true;
   sr.textContent = text;
   wrap.dataset.value = text;
-  if (reduced() || !prev || prev.text === text) {
+  if (reduced() || !from || (format(from) === text && !running.has(live))) {
     stop(live);
+    live._now = values;
     live.textContent = text;
     return;
   }
-  run(live, ms, prev.values, values, format);
+  run(live, ms, from, values, format);
 }
 
 // ── 滑動膠囊（期間切換、分頁）：等寬按鈕，底色用 transform 滑過去 ──
@@ -250,16 +286,18 @@ export function segmented(items, current, pick, label) {
   }
   set(current);
   box.set = set;
-  // 停用（留在 Tab 順序裡，讀得到原因）；reason 空字串＝恢復
-  box.disable = (key, reason) => {
+  // 停用（留在 Tab 順序裡，讀得到原因）；reason 空字串＝恢復。describedBy：寫著原因的元素 id
+  box.disable = (key, reason, describedBy) => {
     const b = buttons.get(key);
     if (!b) return;
     if (reason) {
       b.setAttribute("aria-disabled", "true");
       b.title = reason;
+      if (describedBy) b.setAttribute("aria-describedby", describedBy);
     } else {
       b.removeAttribute("aria-disabled");
       b.removeAttribute("title");
+      b.removeAttribute("aria-describedby");
     }
   };
   return box;
@@ -304,19 +342,22 @@ export const onMotionChange = (fn) => listeners.add(fn);
 function sync() {
   const off = reduced();
   root.classList.toggle("motion-off", off);
-  if (off) {
-    io?.disconnect();
-    io = null;
-    pending = new WeakMap();
-    for (const node of [...running]) node._finish?.();
-    for (const settle of [...waiting]) {
-      waiting.delete(settle);
-      settle();
-    }
-    // 動到一半的進場與圖表直接回到定位；再打開也不重播
-    for (const n of document.querySelectorAll(".rise, .fade-in, .play, .redraw, .flash")) n.classList.remove("rise", "fade-in", "play", "redraw", "flash");
-  }
+  if (off) settleAll();
   for (const fn of listeners) fn();
+}
+
+// 全部直接到定位：關掉動態、列印前
+function settleAll() {
+  io?.disconnect();
+  io = null;
+  pending = new WeakMap();
+  for (const node of [...running]) node._finish?.();
+  for (const item of [...waiting]) {
+    waiting.delete(item);
+    item.settle();
+  }
+  // 動到一半的進場與圖表直接回到定位；之後也不重播
+  for (const n of document.querySelectorAll(".rise, .fade-in, .play, .redraw, .flash")) n.classList.remove("rise", "fade-in", "play", "redraw", "flash");
 }
 
 export function setMotion(on) {
@@ -327,6 +368,7 @@ export function setMotion(on) {
 
 sync();
 mq.addEventListener?.("change", sync);
+window.addEventListener("beforeprint", settleAll);
 // 分頁切到背景時暫停背景呼吸（CSS 看 .paused）
 const pause = () => root.classList.toggle("paused", document.hidden);
 pause();

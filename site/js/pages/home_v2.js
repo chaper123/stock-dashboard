@@ -23,7 +23,7 @@ import { DISCIPLINE as D, NAMES, IS_DEV } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, markReloaded } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
 import { initShell } from "./home_v2_shell.js";
-import { noAction, actionable } from "../todo.js";
+import { noAction, actionable, tally } from "../todo.js";
 
 const home = document.getElementById("home");
 // 分類色的固定順序：顏色跟著標的走，不跟排名；其他標的用灰
@@ -51,6 +51,14 @@ const fixLinks = (node) => {
   for (const a of node.querySelectorAll('a[href^="#/"]')) a.setAttribute("href", `index.html${q}${a.getAttribute("href")}`);
 };
 
+// 失敗框的「重試」：讀屏要聽得出是重試哪一塊
+const nameOf = (label) => label.replace(/^(讀取|計算)/, "").replace(/…$/, "");
+function retryBox(e, retry, what) {
+  const box = errorBox(e, retry);
+  box.querySelector("button")?.setAttribute("aria-label", `重試：${what}`);
+  return box;
+}
+
 // ── 區塊：第一次先放骨架（跟完成後差不多高），完成換內容；重新讀取時舊內容留到新的算好；失敗只影響這一塊 ──
 const skeleton = (lines, label, cls = "") => el("div", { class: `skel ${cls}`, role: "status", "aria-label": label },
   el("i"), el("i", { class: "big" }), Array.from({ length: lines }, (_, k) => el("i", { class: k % 2 ? "short" : "" })),
@@ -66,9 +74,10 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
     if (!loaded) box.replaceChildren(skeleton(lines, label, `${bare ? "" : "card "}sk-${area}`));
     else box.setAttribute("aria-busy", "true");
     try {
-      const node = await build();
-      if (token !== seq) return;
-      box.replaceChildren(...[node].flat().filter(Boolean));
+      const made = [await build()].flat().filter(Boolean);
+      if (token !== seq) return made.forEach(retire); // 比較舊的結果晚回來：丟掉，不能蓋掉新的
+      for (const old of box.children) retire(old);
+      box.replaceChildren(...made);
       if (!loaded) for (const card of box.children) reveal(card);
       loaded = true;
       fixLinks(box);
@@ -77,7 +86,7 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
       if (token !== seq) return;
       if (!(e instanceof DataError)) console.error(e);
       loaded = false;
-      box.replaceChildren(el("section", { class: "card" }, errorBox(e, run)));
+      box.replaceChildren(el("section", { class: "card" }, retryBox(e, run, nameOf(label))));
     } finally {
       if (token === seq) {
         box.removeAttribute("aria-busy");
@@ -99,10 +108,10 @@ function part(build, { lines = 3, label = "讀取中…", cls = "" } = {}) {
       box.replaceChildren(...[node].flat().filter(Boolean));
     } catch (e) {
       if (!(e instanceof DataError)) console.error(e);
-      box.replaceChildren(errorBox(e, () => {
+      box.replaceChildren(retryBox(e, () => {
         box.replaceChildren(skeleton(lines, label));
         run();
-      }));
+      }, nameOf(label)));
     }
   };
   box.ready = run(); // run 自己接住錯誤，ready 不會 reject
@@ -117,17 +126,26 @@ const stat = (kind, label, attrs = {}) => el(attrs.href ? "a" : "span", { class:
 const PERIOD_KEYS = [["1m", "1 個月"], ["3m", "3 個月"], ["1y", "1 年"], ["all", "全部"]];
 const periodName = (k) => PERIOD_KEYS.find(([x]) => x === k)?.[1] ?? PERIODS.find(([x]) => x === k)?.[1];
 let period = "3m";
+// { at: 掛監聽的元素, fn }。重新讀取時舊圖的監聽要留到新圖換上才拿掉，途中按期間才有反應
 const listeners = new Set();
+const onPeriod = (at, fn) => listeners.add({ at, fn });
+// 卡片要丟掉時拿掉它掛的監聽。走勢圖會在主角卡與手機卡之間搬家，只跟著它自己一起拿掉
+function retire(root) {
+  for (const l of listeners) {
+    if (root !== trendNode && trendNode?.contains(l.at)) continue;
+    if (root.contains(l.at)) listeners.delete(l);
+  }
+}
 // 每個膠囊列都跟著同一個期間走
 function periodSeg() {
   const seg = segmented(PERIOD_KEYS, period, setPeriod, "期間");
-  listeners.add(() => seg.set(period));
+  onPeriod(seg, () => seg.set(period));
   return seg;
 }
 function setPeriod(k) {
   if (k === period) return;
   period = k;
-  for (const fn of listeners) fn();
+  for (const { fn } of listeners) fn();
 }
 
 // ── 頂列：問候縮成小字；全站資料狀態（最差的一項＋資料時間） ──
@@ -140,7 +158,9 @@ function hello() {
 
 const WORST_LABEL = { ok: "資料正常", closed: "休市正常", disabled: "資料正常", stale: "有資料沿用", missing: "有資料缺失", fail: "有資料讀不到" };
 
+let topSeq = 0;
 async function topStatus() {
+  const token = ++topSeq;
   const box = document.getElementById("tb-status");
   const [S, pfR, newsR, setR] = await Promise.all([loadStatus(),
     ...[loadPortfolio(), loadNewsView(), loadSettings()].map((p) => p.then((x) => ({ x }), (e) => ({ e })))]);
@@ -163,6 +183,7 @@ async function topStatus() {
   kinds.push(setR.x ? "ok" : "fail");
   if (!setR.x) items.push(el("span", { class: "tb-item" }, "帳本 ", el("b", {}, "讀不到")));
   const k = worst(kinds.filter(Boolean));
+  if (token !== topSeq) return k; // 舊的一次晚回來
   box.replaceChildren(el("button", { type: "button", class: "tb-state", "data-open": "data-status", "aria-label": `資料狀態：${WORST_LABEL[k]}，點一下看每一項`, title: "看每一項資料的時間與狀態" },
     stat(k, WORST_LABEL[k])), ...items);
   markData(k);
@@ -204,12 +225,14 @@ function eventsLead(v, S) {
   const w = newsWhen(v), kind = newsKind(S, v);
   if (!w || kind === "missing" || kind === "fail") return ["missing", "還沒有晨報"];
   if (kind === "stale") return ["stale", `晨報停在 ${w.day}`];
-  const items = v.highlights.items; // 首頁只列前三則，但判斷要看全部
-  const n = items.filter(actionable).length + (v.flagged || []).filter((e) => !items.some((h) => h.eventId === e.eventId)).length;
+  const items = v.highlights.all; // 首頁只列前三則，但判斷要看全部
+  const { n, blank, labelled } = tally(items, v.flagged);
   const when = w.fresh ? "今天" : `${w.day} 晨報：`;
   if (n) return ["todo", `${when}有 ${n} 件事要看`];
   // 舊格式的重點沒有「要做什麼」，不能替它說沒事
-  if (items.length && !items.some((h) => h.parts?.todo)) return ["disabled", "晨報沒有標要不要動作"];
+  if (items.length && !labelled) return ["disabled", "晨報沒有標要不要動作"];
+  // 有幾則缺「要做什麼」：同樣不能說沒事
+  if (blank) return ["stale", `${w.fresh ? "" : when}${blank} 則晨報沒標要不要動作`];
   return ["done", `${when}沒有要做的事`];
 }
 
@@ -234,8 +257,11 @@ async function leadRow() {
 // ── 主角卡：投資帳戶、最近交易日變動、三種損益、總資產走勢 ──
 let trendNode = null; // 桌面、平板放在主角卡裡；手機自成一張卡
 let heroRest = Promise.resolve(); // 主角卡裡比數字晚到的部分（重新讀取要等它們才算完成）
+let heroSeq = 0;
 async function heroCard() {
+  const token = ++heroSeq;
   const [pf, st] = await Promise.all([loadPortfolio(), loadSettings().catch((e) => e)]);
+  if (token !== heroSeq) return []; // 舊的一次晚回來：block 也會丟掉，這裡不能動到走勢圖
   const pool = st instanceof Error ? null : st.pool;
   const t = pf.totals;
   const missing = [...pf.missing, ...(pool == null ? ["可用資金（帳本讀不到）"] : [])];
@@ -278,12 +304,15 @@ async function heroCard() {
   // 走勢圖另外讀，圖自己留骨架；重新讀取時舊圖留著，新的算好才換上
   const next = part(trendPart, { lines: 4, label: "讀取總資產走勢…", cls: "trend" });
   if (!trendNode) trendNode = next;
-  else {
-    next.ready.then(() => {
+  next.ready.then(() => {
+    if (token !== heroSeq) {
+      if (trendNode !== next) retire(next);
+    } else if (trendNode !== next) {
+      retire(trendNode);
       trendNode.replaceWith(next);
       trendNode = next;
-    });
-  }
+    }
+  });
   heroRest = Promise.all([statusReady, realizedReady, next.ready]);
 
   return el("section", { class: "card hero" },
@@ -331,6 +360,7 @@ function placeTrend() {
 // 總資產：總資產線＋cash.js 的 line（基準日的資產＋之後入金，不是投入成本）；基準日才有資料，起點更早的期間停用。
 // 右上角的期間損益跟資產頁「累計損益與每日損益」同一期間完全相同（periodStart＋periodPnl），兩種模式都用它
 let trendMode = "hold"; // 重新讀取後停在原本的算法
+let hintSeq = 0; // 重新讀取途中新舊兩張圖同時在，id 不能重複
 async function trendPart() {
   const [perf, trend] = await Promise.all([loadPerformance(), loadAssetTrend()]);
   const a = trend.a;
@@ -374,7 +404,10 @@ async function trendPart() {
   const gainFmt = ([g, p]) => (isNum(g) ? `${sTwd(g)}${isNum(p) ? `（${pct(p)}）` : ""}` : "—");
   const first = table[period].gain;
   const gapNum = number("trend.gap", first, gainFmt, { className: tone(first[0]) });
-  const hint = el("p", { class: "tiny seg-hint", id: "trend-hint", hidden: true }, totalOk ? `總資產從 ${base} 起才有資料` : "");
+  const hintId = `trend-hint-${++hintSeq}`;
+  const hint = el("p", { class: "tiny seg-hint", id: hintId, hidden: true }, totalOk ? `總資產從 ${base} 起才有資料` : "");
+  const lack = !totalOk && notice("info", `總資產先不畫：${why}。缺的資料不補 0。`);
+  if (lack) lack.id = `${hintId}-lack`;
   const text = () => {
     note.textContent = [
       shown() === "total" ? `實線是持倉市值＋可用資金；虛線是 ${base} 的總資產加上之後的入金，不是投入成本。`
@@ -401,7 +434,7 @@ async function trendPart() {
     for (const [k] of PERIOD_KEYS) {
       const off = on && early(k);
       any ||= off;
-      seg.disable(k, off ? `總資產從 ${base} 起才有資料` : "");
+      seg.disable(k, off ? `總資產從 ${base} 起才有資料` : "", hintId);
     }
     hint.hidden = !any;
   };
@@ -416,12 +449,12 @@ async function trendPart() {
   }, "走勢的算法");
   // 沒有任何期間可看（基準日太近）或缺資料：總資產按鈕停用
   if (!totalOk || PERIOD_KEYS.every(([k]) => early(k))) {
-    modeSeg.disable("total", totalOk ? `總資產從 ${base} 起才有資料` : "缺資料，總資產先不算");
+    modeSeg.disable("total", totalOk ? `總資產從 ${base} 起才有資料` : "缺資料，總資產先不算", totalOk ? hintId : lack.id);
   }
   gate();
   text();
   // 別的卡片（組合對大盤）選了總資產沒有資料的期間：退回持倉市值，保留使用者選的期間
-  listeners.add(() => {
+  onPeriod(seg, () => {
     if (mode === "total" && early(period)) {
       mode = trendMode = "hold";
       modeSeg.set(mode);
@@ -436,7 +469,7 @@ async function trendPart() {
       el("div", { class: "chart-ctl" }, modeSeg, seg),
       el("div", { class: "chart-title" }, el("span", {}, "期間損益"), el("b", { "data-check": "period-pnl" }, gapNum))),
     hint,
-    !totalOk && notice("info", `總資產先不畫：${why}。缺的資料不補 0。`),
+    lack,
     chart.legend, chart.node, withNote(chart.table, note),
   ];
 }
@@ -615,7 +648,7 @@ async function vsTile() {
     chart.update();
   };
   const seg = periodSeg();
-  listeners.add(apply);
+  onPeriod(seg, apply);
 
   const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}。` : "");
   return el("section", { class: "card kpi hov" },
@@ -673,10 +706,14 @@ async function eventsCard() {
   const w = newsWhen(v);
   const kind = newsKind(S, v);
   const held = v.ctx?.held ?? new Set(CAT);
-  const items = v.highlights.items.slice(0, 3);
-  const rest = v.highlights.items.slice(3).filter(actionable).length;
+  const all = v.highlights.all;
+  const items = v.highlights.items;
+  const { labelled } = tally(all);
+  const unmarked = (h) => labelled && !h.parts?.todo && !actionable(h);
+  // 首頁沒列出來的第 4 則以後：要做事的、沒標的各寫一句
+  const rest = all.slice(items.length).filter(actionable).length;
+  const restBlank = all.slice(items.length).filter(unmarked).length;
   // 全部都標了「要做什麼」而且都是不用動作：卡片第一行直接說，各則那一行收起來
-  const all = v.highlights.items;
   const quiet = all.length > 0 && all.every((h) => h.parts?.todo && !actionable(h)) && !(v.flagged?.length);
   const flagText = (f) => (f === "block" ? "⛔ block" : `▲ ${f}`);
   // 收起時最多三行：標題（兩行截斷）、對你、要做什麼；要動作的那則把「▲ 要做什麼」放最前面，並預設展開
@@ -694,6 +731,7 @@ async function eventsCard() {
             h.flag !== "none" && stat("stale", h.flag)),
           el("span", { class: "ev-text" }, h.text)),
         h.parts?.forYou && line("對你", h.parts.forYou, "one"),
+        unmarked(h) && line("要做什麼", "晨報沒有標", "one"),
         after && line("後續", after)),
       todo && !act && line("要做什麼", todo, "full"),
       why ? line("為什麼", why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。")));
@@ -702,6 +740,7 @@ async function eventsCard() {
     head(w && !w.fresh ? `${w.name}的重點` : "今天的重點", more("#/news", "全部新聞")),
     quiet && el("p", { class: "ev-lead ev-quiet" }, `${w && !w.fresh ? `${w.name} ` : "今天 "}${all.length} 則都不用動作`),
     rest > 0 && el("p", { class: "ev-lead" }, `另有 ${rest} 則要做事，在新聞頁`),
+    restBlank > 0 && el("p", { class: "ev-lead" }, `另有 ${restBlank} 則沒標要不要動作，在新聞頁`),
     v.todayLine && el("p", { class: "ev-lead" }, w && !w.fresh ? `${w.name}的一句：${v.todayLine}` : v.todayLine),
     statusLine([{ kind, what: "新聞晨報", when: w ? `${w.name}，${w.at} 產生` : null,
       note: kind === "stale" ? "還沒有最新一份" : kind === "missing" ? "還沒有資料" : null }], { closed: false }),
@@ -716,9 +755,9 @@ async function eventsCard() {
 // ── 行事曆與近期除權息：用總覽頁的兩張卡，合成一張分兩個分頁 ──
 let calKey = "cal", calOpen = false; // 重新讀取後停在原本的分頁
 async function calendarTabs() {
-  const grab = (fn) => fn().then((node) => [...node.children].filter((c) => c.tagName !== "H2"),
-    (e) => [errorBox(e, () => reloadAll())]);
-  const [cal, div] = await Promise.all([grab(calendarCard), grab(dividendEventsCard)]);
+  const grab = (fn, what) => fn().then((node) => [...node.children].filter((c) => c.tagName !== "H2"),
+    (e) => [retryBox(e, () => reloadAll(), what)]);
+  const [cal, div] = await Promise.all([grab(calendarCard, "行事曆"), grab(dividendEventsCard, "近期除權息")]);
   const panels = { cal: el("div", { class: "tab-panel", role: "tabpanel", "aria-label": "行事曆（60 天內）", hidden: calKey !== "cal" }, cal),
     div: el("div", { class: "tab-panel", role: "tabpanel", "aria-label": "近期除權息（60 天內）", hidden: calKey !== "div" }, div) };
   const body = el("div", { class: "tab-body" }, panels.cal, panels.div);
@@ -750,6 +789,13 @@ async function calendarTabs() {
 async function macroCard() {
   const node = await usMacroCard();
   node.classList.add("hov", "macro");
+  // 總覽頁的兩張表沒有表頭：在這裡補給讀屏軟體（畫面排成格子，不顯示）
+  const heads = [["指數、殖利率與匯率", "名稱", "收盤", "漲跌"], ["美股持股與追蹤", "代號", "收盤", "漲跌"]];
+  node.querySelectorAll("table").forEach((table, i) => {
+    const [caption, ...cols] = heads[i] ?? heads[1];
+    table.prepend(el("caption", { class: "sr-only" }, caption),
+      el("thead", { class: "sr-only" }, el("tr", {}, cols.map((c) => el("th", { scope: "col" }, c)))));
+  });
   return node;
 }
 
@@ -793,27 +839,35 @@ function moreBlock() {
     if (kinds.size < FOLDS.length) return;
     const all = [...kinds.values()];
     const bad = all.filter((k) => ["stale", "missing", "fail"].includes(k)).length;
+    // 圖示：✕ 讀不到、▲ 有要看的或燈號沒評估完、✓ 都正常（刻意停用的資料不算異常）
     sum.replaceChildren(bad ? stat(all.includes("fail") ? "fail" : "stale", `${bad} 項要看`)
-      : all.includes("disabled") ? stat("disabled", "有項目沒評估完") : stat("ok", "都正常"));
+      : kinds.get("risk") === "disabled" ? stat("stale", "有項目沒評估完") : stat("done", "都正常"));
   };
   const folds = FOLDS.map(({ id, title, build, summary, page }) => {
     const body = el("div", { class: "fold-body" });
     const pill = el("span", { class: "fold-pill" });
     const d = el("details", { class: "fold", id }, el("summary", {}, el("span", {}, title), pill), body);
-    let state = "";
+    let state = "", seq = 0, briefSeq = 0;
     const load = async () => {
       if (!d.open || state) return;
       state = "loading";
-      body.replaceChildren(skeleton(2, `讀取${title}…`));
+      const token = ++seq;
+      // 重新讀取時舊內容留著，新的算好才換；第一次（或上次失敗）才放骨架
+      if (body.firstChild && !body.querySelector(":scope > .notice.err")) body.setAttribute("aria-busy", "true");
+      else body.replaceChildren(skeleton(2, `讀取${title}…`));
       try {
-        body.replaceChildren(...[await build()].flat().filter(Boolean),
-          page ? el("p", { class: "fold-go" }, more(`#/${page}`, `前往${PAGE[page]}頁`)) : "");
+        const made = [await build()].flat().filter(Boolean);
+        if (token !== seq) return;
+        body.replaceChildren(...made, page ? el("p", { class: "fold-go" }, more(`#/${page}`, `前往${PAGE[page]}頁`)) : "");
         fixLinks(body);
         state = "done";
       } catch (e) {
+        if (token !== seq) return;
         if (!(e instanceof DataError)) console.error(e);
         state = "";
-        body.replaceChildren(errorBox(e, load));
+        body.replaceChildren(retryBox(e, load, title));
+      } finally {
+        if (token === seq) body.removeAttribute("aria-busy");
       }
     };
     d.addEventListener("toggle", load);
@@ -821,6 +875,7 @@ function moreBlock() {
     let touched = false;
     d.querySelector("summary").addEventListener("click", () => { touched = true; });
     const brief = async () => {
+      const token = ++briefSeq;
       let result;
       try {
         result = await summary();
@@ -828,6 +883,7 @@ function moreBlock() {
         if (!(e instanceof DataError)) console.error(e);
         result = ["fail", "讀不到"];
       }
+      if (token !== briefSeq) return;
       pill.replaceChildren(stat(...result));
       overall(id, result[0]);
       if (!touched && ["stale", "missing", "fail"].includes(result[0])) d.open = true;
@@ -910,9 +966,12 @@ function render() {
 }
 
 function refreshStatus() {
-  statusKind = topStatus().catch((e) => {
-    document.getElementById("tb-status").replaceChildren(stat("fail", `資料狀態讀不到：${e.message}`));
-    markData("fail");
+  const running = topStatus(), token = topSeq;
+  statusKind = running.catch((e) => {
+    if (token === topSeq) {
+      document.getElementById("tb-status").replaceChildren(stat("fail", `資料狀態讀不到：${e.message}`));
+      markData("fail");
+    }
     return "fail";
   });
 }
@@ -950,25 +1009,31 @@ async function reloadAll() {
   clearFugle();
   clearPrivate();
   clearPerformance();
-  listeners.clear();
   const say = document.getElementById("announce");
   say.textContent = "";
-  refreshStatus(); // 先算狀態，結論列要用
-  const runs = blocks.map((run) => run());
-  const finished = await Promise.race([
-    Promise.allSettled([statusKind, ...runs]).then(() => heroRest).then(() => true),
-    wait(20000).then(() => false),
-  ]);
-  await wait(Math.max(0, 600 - (performance.now() - started)));
-  btn.removeAttribute("aria-busy");
-  btn.removeAttribute("aria-disabled");
-  reloading = false;
+  let finished = false, broke = false;
+  try {
+    refreshStatus(); // 先算狀態，結論列要用
+    const runs = blocks.map((run) => run());
+    finished = await Promise.race([
+      Promise.allSettled([statusKind, ...runs]).then(() => heroRest).then(() => true),
+      wait(20000).then(() => false),
+    ]);
+    await wait(Math.max(0, 600 - (performance.now() - started)));
+  } catch (e) {
+    broke = true;
+    console.error(e);
+  } finally {
+    btn.removeAttribute("aria-busy");
+    btn.removeAttribute("aria-disabled");
+    reloading = false;
+  }
   const at = new Date();
   // 讀不到不一定是整塊錯誤框：卡片裡的失敗膠囊、提示、已實現的「讀不到」也算
   const failed = [...home.querySelectorAll(".notice, .stat.s-fail, .st-fail, .hero-facts .muted")]
     .some((n) => !n.closest(".a-states") && (n.matches(".err, .s-fail, .st-fail") || n.textContent.includes("讀不到")));
-  const partly = !finished || failed || offlineSources().length > 0;
-  stamp(!finished ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, done: true, at });
+  const partly = broke || !finished || failed || offlineSources().length > 0;
+  stamp(!finished && !broke ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, done: true, at });
   stampTimer = setTimeout(() => stamp("讀取於", { at }), 2200);
   const total = document.querySelector('[data-check="total"] .sr-only')?.textContent;
   say.textContent = !total ? "重新讀取完成，投資帳戶讀不到。" : `${partly ? "部分資料讀不到。" : "已更新："}投資帳戶 ${total}`;

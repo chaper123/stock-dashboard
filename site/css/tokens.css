@@ -28,7 +28,7 @@
   --ink: var(--p-gray-950); --ink-2: var(--p-gray-650); --muted-ink: var(--p-gray-600);
   --brand: var(--p-violet-700); --brand-ink: var(--p-violet-700); --brand-solid: var(--p-violet-700); --brand-2: var(--p-blue-700);
   --focus: var(--p-violet-700); --on-solid: var(--p-white);
-  --up: var(--p-red-700); --down: var(--p-green-700); --ok: var(--p-green-700);
+  --up: var(--p-red-700); --down: var(--p-green-700);
   --warn: var(--p-amber-400); --warn-ink: var(--p-amber-800); --crit: var(--p-crimson-700);
   /* 分類色：只用在圖形標記（堆疊段、圖例方塊、點、左緣色條），不用在文字 */
   --c-009816: var(--p-violet-600); --c-00981A: var(--p-cat-teal-l); --c-VOO: var(--p-cat-orange-l); --c-GOOGL: var(--p-cat-blue-l); --c-other: var(--p-gray-650);
@@ -53,7 +53,7 @@
     --ink: var(--p-ink-dark); --ink-2: var(--p-gray-300); --muted-ink: var(--p-gray-400);
     --brand: var(--p-violet-400); --brand-ink: var(--p-violet-300); --brand-solid: var(--p-violet-500); --brand-2: var(--p-blue-400);
     --focus: var(--p-violet-300); --on-solid: var(--p-white);
-    --up: var(--p-red-400); --down: var(--p-green-400); --ok: var(--p-green-400);
+    --up: var(--p-red-400); --down: var(--p-green-400);
     --warn: var(--p-amber-400); --warn-ink: var(--p-amber-400); --crit: var(--p-crimson-400);
     --c-009816: var(--p-violet-400); --c-00981A: var(--p-cat-teal-d); --c-VOO: var(--p-cat-orange-d); --c-GOOGL: var(--p-cat-blue-d); --c-other: var(--p-gray-300);
     --hero-bg: linear-gradient(160deg, #241f58 0%, #1c2230 55%, #151a2b 100%);
@@ -76,7 +76,7 @@
     --ink: var(--p-ink-dark); --ink-2: var(--p-gray-300); --muted-ink: var(--p-gray-400);
     --brand: var(--p-violet-400); --brand-ink: var(--p-violet-300); --brand-solid: var(--p-violet-500); --brand-2: var(--p-blue-400);
     --focus: var(--p-violet-300); --on-solid: var(--p-white);
-    --up: var(--p-red-400); --down: var(--p-green-400); --ok: var(--p-green-400);
+    --up: var(--p-red-400); --down: var(--p-green-400);
     --warn: var(--p-amber-400); --warn-ink: var(--p-amber-400); --crit: var(--p-crimson-400);
     --c-009816: var(--p-violet-400); --c-00981A: var(--p-cat-teal-d); --c-VOO: var(--p-cat-orange-d); --c-GOOGL: var(--p-cat-blue-d); --c-other: var(--p-gray-300);
     --hero-bg: linear-gradient(160deg, #241f58 0%, #1c2230 55%, #151a2b 100%);
@@ -96,7 +96,7 @@
   --series-mine: var(--ink); --series-bench: var(--ink-2);
   --plane: var(--bg); --surface: var(--card); --surface-2: var(--raised);
   --muted: var(--muted-ink); --axis: var(--line-2); --ring: var(--line);
-  --accent: var(--brand-ink); --good: var(--ok);
+  --accent: var(--brand-ink); --good: var(--ink-2); /* 「正常」是中性色：綠色在台股代表跌 */
 
   --fs-hero: 44px; --fs-stat: 26px; --fs-lead: 18px; --fs-title: 15px; --fs-body: 15px; --fs-sub: 13px; --fs-axis: 12px;
   --r-1: 28px; --r-2: 22px; --r-3: 14px; --r-ctl: 12px; --r-xs: 6px; --r-pill: 999px;

@@ -28,7 +28,7 @@ test("深色兩段一字不差", () => eq(lines(systemDark), lines(manualDark)))
 test("淺色段定義的名字，深色段都有", () => eq(Object.keys(light).filter((k) => !(k in decls(manualDark))), []));
 test("語意色與分類色最後都是 #rrggbb（淺色、深色）", () => {
   const names = ["--bg", "--card", "--raised", "--line", "--line-2", "--control-line", "--ink", "--ink-2", "--muted-ink",
-    "--brand", "--brand-ink", "--brand-solid", "--brand-2", "--focus", "--up", "--down", "--ok", "--warn", "--warn-ink", "--crit",
+    "--brand", "--brand-ink", "--brand-solid", "--brand-2", "--focus", "--up", "--down", "--warn", "--warn-ink", "--crit",
     "--c-009816", "--c-00981A", "--c-VOO", "--c-GOOGL", "--c-other", "--hero-line"];
   for (const [theme, set] of [["淺色", light], ["深色", decls(manualDark)]]) {
     for (const n of names) {

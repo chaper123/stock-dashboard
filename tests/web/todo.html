@@ -2,39 +2,130 @@
 <html lang="zh-Hant">
 <head><meta charset="utf-8"><title>要做什麼的判斷</title></head>
 <body>
-<h1>晨報重點「要做什麼」的判斷（site/js/todo.js 的 noAction、actionable）</h1>
-<p>docs/DESIGN.md 7.2：有一個子句（用 ，；：。 切開）以「不用／不需／不必動作」開頭，而且全句沒有「但／不過／除非」才算沒事；建議旗標不是 none 的一律要看。</p>
+<h1>晨報重點「要做什麼」的判斷（site/js/todo.js，docs/DESIGN.md 7.2）</h1>
+<p>寧可多跳一件，也不能把該看的事藏起來。四項都符合才算沒事：有子句以「不用／不需／不需要／不必動作」開頭（後面不接「的」「嗎」）、
+沒有轉折或條件字、去掉那個片語後沒有要使用者做事的字、建議旗標是 none。晨報出現新寫法時把例句補在這裡。</p>
+<h2>例句結果</h2>
+<table border="1" cellpadding="4"><thead><tr><th>句子</th><th>期望</th><th>判斷</th></tr></thead><tbody id="samples"></tbody></table>
 <script type="module">
 import { test, eq, report } from "./harness.js";
-import { noAction, actionable } from "/site/js/todo.js";
+import { noAction, actionable, tally } from "/site/js/todo.js";
+import { splitWhy, pickHighlights } from "/site/js/news.js";
 
-const quiet = (list) => list.forEach((t) => eq(noAction(t), true, t));
-const act = (list) => list.forEach((t) => eq(noAction(t), false, t));
-const item = (todo, flag = "none") => ({ flag, parts: todo === undefined ? null : { todo } });
-
-test("沒事：第一個子句就是不用動作", () => quiet([
-  "不用動作", "不用動作，本月已投入完成；規則不因單日漲跌改變", "不需動作。", "不必動作；規則不變", " 不用動作"]));
-test("沒事：後面的子句以不用動作開頭", () => quiet([
+const QUIET = [
+  "不用動作",
+  "不用動作，本月已投入完成；規則不因單日漲跌改變",
+  "不用動作，本月已投入完成；規則不因外資買賣改變",
   "換股由 ETF 自己調整，不用動作，本月已投入完成",
+  "這次不必動作；6 日照 80／20 投入",
+  "不用動作：GOOGL、VOO 原本就不再加碼，本月台股計畫不變",
+  "不需要動作。",
+  "不需動作。",
+  "不必動作；規則不變",
+  " 不用動作",
+  "不用動作（本月已投入完成）",
+  "指數調整是基金自己的事：不需動作",
+  "不用動作, 本月已投入完成",
+  "目前不用動作，這是基金主要持股的調整",
   "不用動作：規則不因單日漲跌改變。這一段離高點 −8%，還沒到 −10%",
-  "指數調整是基金自己的事：不需動作"]));
-test("要看：全句有但、不過、除非", () => act([
-  "不用動作，但月底前要確認入金", "不用動作，不過要看匯率", "不需動作，除非跌破門檻", "但書很多，不用動作"]));
-test("要看：沒有任何子句以不用動作開頭", () => act([
-  "原本不用動作，現在要處理", "本月投入前先看這則，要不要暫停由你決定", "12/06 前入金", "這則不用動作"]));
-test("頓號不切子句", () => act(["換股、不用動作"]));
-test("空字串不算沒事", () => act([""]));
+  "不用動作：規則不因單日漲跌改變。這一段離高點 −8%，還沒到 −10%；歷史上跌到這裡之後的統計與三種做法看網站機會頁。",
+];
+const ACT = [
+  // 第五輪核對抓到、舊規則會判成沒事的
+  "不用動作，明天要補入金",
+  "不用動作；12/06 前請確認入金",
+  "要不要暫停由你決定，不用動作的話就照計畫",
+  "不用動作，若跌破 −10% 就暫停定投",
+  "不用動作，可是要留意匯率",
+  "不用動作，只是 12/06 要記得入金",
+  "不用動作的理由已不成立，請檢查配置",
+  "月底前確認 12/06 入金；不用動作",
+  // 轉折或條件
+  "不用動作，但月底前要確認入金",
+  "不用動作，不過要看匯率",
+  "不需動作，除非跌破門檻",
+  "但書很多，不用動作",
+  "不用動作，然而 VOO 已接近門檻",
+  "不用動作。如果 12/06 沒入金要補",
+  "不用動作，一旦跌破就賣",
+  "不用動作，萬一停牌再說",
+  // 沒有子句用不用動作開頭
+  "原本不用動作，現在要處理",
+  "本月投入前先看這則，要不要暫停由你決定",
+  "12/06 前入金",
+  "這則不用動作",
+  "不用動作嗎",
+  "換股、不用動作",
+  // 有要做事的字
+  "不用動作，本月入金整筆補 00981A",
+  "不用動作，不需要加碼",
+  "",
+];
 
-test("要看哪幾則：沒事的 todo、旗標 none", () => eq(actionable(item("換股由 ETF 自己調整，不用動作")), false));
-test("要看哪幾則：要處理的 todo", () => eq(actionable(item("原本不用動作，現在要處理")), true));
+const rows = document.getElementById("samples");
+for (const [list, want] of [[QUIET, true], [ACT, false]]) {
+  for (const s of list) {
+    const got = noAction(s);
+    const tr = rows.insertRow();
+    for (const t of [s || "（空字串）", want ? "沒事" : "要看", `${got === want ? "✓" : "✗"} ${got ? "沒事" : "要看"}`]) tr.insertCell().textContent = t;
+  }
+}
+
+const item = (todo, flag = "none", eventId) => ({ flag, eventId, parts: todo === undefined ? { forYou: "持有" } : { forYou: "持有", todo } });
+const old = (flag = "none") => ({ flag, parts: null });
+
+test("例句：沒事", () => QUIET.forEach((s) => eq(noAction(s), true, s)));
+test("例句：要看", () => ACT.forEach((s) => eq(noAction(s), false, s || "空字串")));
+test("沒給字串不丟例外", () => {
+  eq(noAction(undefined), false);
+  eq(noAction(null), false);
+});
+
 test("要看哪幾則：旗標不是 none 一律要看，就算寫不用動作", () => {
   eq(actionable(item("不用動作", "block")), true);
   eq(actionable(item(undefined, "review")), true);
+  eq(actionable(item("不用動作")), false);
+  eq(actionable(item("原本不用動作，現在要處理")), true);
+  eq(actionable(old()), false);
 });
-test("舊格式（空字串或沒有要做什麼）只看旗標", () => {
-  eq(actionable(item("")), false);
-  eq(actionable(item(undefined)), false);
-  eq(actionable({ flag: "none", parts: {} }), false);
+
+test("件數：旗標事件跟要看的重點是同一件時只算一次", () => {
+  eq(tally([item("要補入金", "none", "e1")], [{ eventId: "e1", flag: "review" }]).n, 1);
+});
+test("件數：對應的重點沒算進去時，旗標事件照算（重點旗標 none、寫不用動作）", () => {
+  eq(tally([item("不用動作", "none", "e1")], [{ eventId: "e1", flag: "review" }]).n, 1);
+});
+test("件數：沒有 eventId 不能互相抵掉", () => {
+  eq(tally([item("不用動作")], [{ flag: "review" }]).n, 1);
+  eq(tally([item("要補入金")], [{ flag: "review" }]).n, 2);
+});
+test("件數：缺「要做什麼」的重點算在 blank，不當成沒事", () => {
+  const t = tally([item("不用動作"), item(undefined), old()]);
+  eq(t.n, 0);
+  eq(t.blank, 2);
+  eq(t.labelled, true);
+  eq(tally([old(), old()]).labelled, false);
+  eq(tally([item("不用動作")]).blank, 0);
+});
+
+test("splitWhy：全形｜與半形 | 都能分隔", () => {
+  const want = { forYou: "持有 009816", why: "指數調整", todo: "要暫停定投" };
+  eq(splitWhy("對你：持有 009816｜為什麼：指數調整｜要做什麼：要暫停定投"), want);
+  eq(splitWhy("對你：持有 009816|為什麼：指數調整|要做什麼：要暫停定投"), want);
+  eq(splitWhy("對你：持有 009816 | 為什麼：指數調整 ｜ 要做什麼：要暫停定投"), want);
+});
+test("splitWhy：內文裡的半形 | 不切，舊格式仍回傳 null", () => {
+  eq(splitWhy("對你：持有 A|B 兩檔｜要做什麼：不用動作"), { forYou: "持有 A|B 兩檔", todo: "不用動作" });
+  eq(splitWhy("旗標 review|持有"), null);
+});
+
+test("pickHighlights：items 最多 3 則，all 是晨報全部重點列", () => {
+  const rows = [1, 2, 3, 4, 5].map((k) => ({ category: "重點", eventId: `e${k}`, fact: `事件 ${k}`, symbol: "009816",
+    reason: `對你：持有｜要做什麼：${k === 4 ? "要補入金" : "不用動作"}`, flag: "none" }));
+  const h = pickHighlights(rows, [], { held: new Set() });
+  eq(h.items.length, 3);
+  eq(h.all.length, 5);
+  eq(tally(h.all).n, 1);
 });
 report();
 </script>

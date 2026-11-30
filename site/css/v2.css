@@ -168,7 +168,7 @@
       "dca dca dca dca cash cash cash cash day day day day"
       "hold hold hold hold hold hold hold news news news news news"
       "vs vs vs vs cal cal cal cal macro macro macro macro"
-      "more more more more more more more more more more more more"
+      "more more more more more more more more macro macro macro macro"
       "links links links links links links links links links links links links"
       "states states states states states states states states states states states states"; }
 }
@@ -485,7 +485,7 @@
 .scrim { position: fixed; inset: 0; z-index: 35; background: var(--scrim); opacity: 0; pointer-events: none; }
 .scrim.open { opacity: 1; pointer-events: auto; }
 .sheet { position: fixed; left: 8px; right: 8px; bottom: calc(64px + 26px + env(safe-area-inset-bottom)); z-index: 38; padding: 10px;
-  border-radius: 22px; border: 1px solid var(--line-2); background: var(--nav-bg); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border-radius: 22px; border: 1px solid var(--line-2); background: var(--card);
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; opacity: 0; transform: translateY(14px); }
 .sheet[hidden] { display: none; }
 .sheet.open { opacity: 1; transform: none; }
@@ -495,7 +495,8 @@
 .sheet-sep { grid-column: 1 / -1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line-2); }
 .v2 .sheet .sheet-data { grid-column: 1 / -1; flex-direction: row; gap: 10px; min-height: 48px; }
 .sheet-settings { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.v2 .sheet .sheet-settings button { flex-direction: row; min-height: var(--touch-min); }
+.v2 .sheet .sheet-settings button, .v2 .sheet .sheet-close { flex-direction: row; min-height: var(--touch-min); }
+.v2 .sheet .sheet-close { grid-column: 1 / -1; }
 @media (min-width: 768px) { .bnav, .sheet, .scrim { display: none; } }
 
 /* ── hover 的顏色變化（不含位移）：只在滑鼠裝置 ──────── */
@@ -513,6 +514,9 @@
 
 /* ── 手機：卡片內距與清單收緊（首頁高度要 ≤ 4,500px） ── */
 @media (max-width: 767px) {
+  /* 鍵盤焦點與錨點不能停在頂列、底部導覽（含凸起的記帳鈕）下面（WCAG 2.4.11） */
+  :root.v2 { scroll-padding-top: calc(66px + 8px + env(safe-area-inset-top)); scroll-padding-bottom: calc(var(--nav-h) + var(--fab-lift) + 8px + env(safe-area-inset-bottom)); }
+  .v2 #dca, .v2 #news { scroll-margin-top: 0; }
   .topbar { gap: 4px 10px; padding-bottom: 8px; padding-top: calc(8px + env(safe-area-inset-top)); }
   .icon-btn { min-height: 40px; }
   /* 手機頂列一排：狀態膠囊、收盤日期與 ↻；頁名只給讀屏軟體（底部導覽看得到在哪一頁），動態、深淺色在「更多」底部 */
@@ -695,3 +699,9 @@
 @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 /* 保險：沿用的舊樣式（app.css）裡的動畫在關掉動態時也停住 */
 :root.v2.motion-off *, :root.v2.motion-off *::before, :root.v2.motion-off *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+
+/* 列印：跳數字看得到的那份可能還停在起點，改印讀屏那份最終值（進場先藏的樣式本來就只用在螢幕） */
+@media print {
+  .v2 .n .n-live { display: none; }
+  .v2 .n .sr-only { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: inherit; }
+}
