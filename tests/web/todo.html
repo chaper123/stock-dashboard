@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>要做什麼的判斷</title></head>
+<body>
+<h1>晨報重點「要做什麼」的判斷（site/js/todo.js 的 noAction、actionable）</h1>
+<p>docs/DESIGN.md 7.2：有一個子句（用 ，；：。 切開）以「不用／不需／不必動作」開頭，而且全句沒有「但／不過／除非」才算沒事；建議旗標不是 none 的一律要看。</p>
+<script type="module">
+import { test, eq, report } from "./harness.js";
+import { noAction, actionable } from "/site/js/todo.js";
+
+const quiet = (list) => list.forEach((t) => eq(noAction(t), true, t));
+const act = (list) => list.forEach((t) => eq(noAction(t), false, t));
+const item = (todo, flag = "none") => ({ flag, parts: todo === undefined ? null : { todo } });
+
+test("沒事：第一個子句就是不用動作", () => quiet([
+  "不用動作", "不用動作，本月已投入完成；規則不因單日漲跌改變", "不需動作。", "不必動作；規則不變", " 不用動作"]));
+test("沒事：後面的子句以不用動作開頭", () => quiet([
+  "換股由 ETF 自己調整，不用動作，本月已投入完成",
+  "不用動作：規則不因單日漲跌改變。這一段離高點 −8%，還沒到 −10%",
+  "指數調整是基金自己的事：不需動作"]));
+test("要看：全句有但、不過、除非", () => act([
+  "不用動作，但月底前要確認入金", "不用動作，不過要看匯率", "不需動作，除非跌破門檻", "但書很多，不用動作"]));
+test("要看：沒有任何子句以不用動作開頭", () => act([
+  "原本不用動作，現在要處理", "本月投入前先看這則，要不要暫停由你決定", "12/06 前入金", "這則不用動作"]));
+test("頓號不切子句", () => act(["換股、不用動作"]));
+test("空字串不算沒事", () => act([""]));
+
+test("要看哪幾則：沒事的 todo、旗標 none", () => eq(actionable(item("換股由 ETF 自己調整，不用動作")), false));
+test("要看哪幾則：要處理的 todo", () => eq(actionable(item("原本不用動作，現在要處理")), true));
+test("要看哪幾則：旗標不是 none 一律要看，就算寫不用動作", () => {
+  eq(actionable(item("不用動作", "block")), true);
+  eq(actionable(item(undefined, "review")), true);
+});
+test("舊格式（空字串或沒有要做什麼）只看旗標", () => {
+  eq(actionable(item("")), false);
+  eq(actionable(item(undefined)), false);
+  eq(actionable({ flag: "none", parts: {} }), false);
+});
+report();
+</script>
+</body>
+</html>

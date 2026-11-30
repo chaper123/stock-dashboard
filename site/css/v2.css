@@ -520,9 +520,10 @@
   .tb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tb-status { order: 0; flex: 1 1 0; min-height: 44px; row-gap: 0; align-content: center; }
   .tb-item { white-space: normal; font-size: 12px; line-height: 1.4; }
-  .reloaded:not(.done) { display: none; }
-  /* 重讀結果浮在 ↻ 下面，不推動版面 */
-  .reloaded.done { position: absolute; top: calc(100% + 4px); right: 10px; padding: 4px 10px; border-radius: var(--r-pill); background: var(--card); border: 1px solid var(--line-2); color: var(--ink); }
+  .reloaded { display: none; }
+  /* 重讀時結果暫時取代收盤日期那行，不另外浮出、不改版面高度 */
+  .tb-status[data-stamp] .tb-item { visibility: hidden; position: relative; }
+  .tb-status[data-stamp] .tb-state + .tb-item::after { content: var(--stamp); visibility: visible; position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 600; color: var(--ink); }
   .topbar #motion, .topbar #theme { display: none; }
   .bento { padding: 10px 12px 16px; }
   .v2 .card { padding: 14px; }

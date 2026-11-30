@@ -23,6 +23,7 @@ import { DISCIPLINE as D, NAMES, IS_DEV } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, markReloaded } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
 import { initShell } from "./home_v2_shell.js";
+import { noAction, actionable } from "../todo.js";
 
 const home = document.getElementById("home");
 // 分類色的固定順序：顏色跟著標的走，不跟排名；其他標的用灰
@@ -198,10 +199,6 @@ function updateOffline() {
 let statusKind = Promise.resolve("disabled"); // 頂列算好的「最差的資料狀態」
 const DATA_LEAD = { ok: "資料正常", closed: "資料正常", disabled: "資料正常", stale: "部分資料沿用", missing: "部分資料缺失", fail: "部分資料讀不到" };
 // 重點列的「要做什麼」不是「不用動作」，或帶建議旗標，才算今天要看的事
-// 開頭就是「不用／不需／不必動作」而且後面沒有「但／不過／除非」才算沒事
-const noAction = (todo) => /^\s*(不用|不需|不必)動作/.test(todo) && !/但|不過|除非/.test(todo);
-const actionable = (h) => h.flag !== "none" || !!(h.parts?.todo && !noAction(h.parts.todo));
-
 function eventsLead(v, S) {
   if (!v) return ["fail", "晨報讀不到"];
   const w = newsWhen(v), kind = newsKind(S, v);
@@ -923,7 +920,11 @@ function refreshStatus() {
 function stamp(text, { flash = false, done = false, at = new Date() } = {}) {
   const r = document.getElementById("reloaded");
   r.textContent = at ? `${text} ${taipeiTime(at.toISOString()).slice(6)}` : text;
-  r.classList.toggle("done", done); // 手機頂列只在剛重讀時顯示這行
+  r.classList.toggle("done", done);
+  // 手機頂列沒有位置另放一行：剛重讀時暫時蓋掉收盤日期那行（CSS 讀 --stamp）
+  const box = document.getElementById("tb-status");
+  box.toggleAttribute("data-stamp", done);
+  box.style.setProperty("--stamp", JSON.stringify(r.textContent));
   r.classList.remove("flash");
   if (flash) {
     void r.offsetWidth;
