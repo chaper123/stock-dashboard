@@ -182,7 +182,7 @@ async function disciplineCard() {
 }
 
 // 台股盤中：有富果金鑰而且有今天的報價就用富果（使用者自己的瀏覽器查）；沒有就退回 market-data 前一交易日收盤
-async function twCard() {
+export async function twCard() {
   const [S, f, v, navs, ix, ...bars] = await Promise.all([loadStatus(),
     loadFugle().then((x) => ({ x }), (e) => ({ e })), loadNewsView().catch(() => null), loadNavHistory().catch(() => null),
     loadIndex("TAIEX").catch(() => null), ...TRACK.tw.map((c) => loadDaily("tw", c).catch(() => null))]);
@@ -262,7 +262,7 @@ async function twCard() {
 const MACRO = [["macro/SPX", "S&P 500"], ["macro/IXIC", "Nasdaq"], ["macro/SOX", "費城半導體"], ["macro/VIX", "VIX"],
   ["macro/TNX", "美 10 年債殖利率"], ["macro/DXY", "美元指數"], ["macro/GOLD", "黃金"], ["macro/WTI", "WTI 原油"], ["macro/TSM", "台積電 ADR"]];
 
-async function usMacroCard() {
+export async function usMacroCard() {
   const [meta, fx, holdings] = await Promise.all([loadMeta(), loadFx().catch(() => null), loadHoldings().catch(() => [])]);
   const ds = meta.datasets || {};
   const held = new Set(holdings.map((h) => h.code));
@@ -288,7 +288,7 @@ async function usMacroCard() {
     el("p", { class: "tiny" }, "殖利率的漲跌是百分點差；其他是漲跌幅。"));
 }
 
-async function calendarCard() {
+export async function calendarCard() {
   const [cal, dca] = await Promise.all([loadCalendar(), loadDca().catch(() => null)]);
   const today = taipeiToday();
   const until = new Date(Date.parse(today) + 60 * 86400000).toISOString().slice(0, 10);
@@ -314,7 +314,7 @@ async function calendarCard() {
 
 // 近期除權息（60 天內，docs/AUTO_DIVIDENDS.md 第 8 節）：追蹤的台股與美股，每個事件一列。
 // 台股用官方除權除息預告（沒公告的用過去的間隔推估）、美股一律推估；持有的台股另外列發放日。金額估算在「資產」頁的配息卡，這裡不寫
-async function dividendEventsCard() {
+export async function dividendEventsCard() {
   const today = taipeiToday();
   const [tw, us, holdings] = await Promise.all([loadDividends().catch(() => null), loadUsDividends().catch(() => null), loadHoldings().catch(() => [])]);
   const held = new Set(holdings.map((h) => h.code));
@@ -348,7 +348,7 @@ async function dividendEventsCard() {
 
 const LIGHT = { 紅: ["#d03b3b", "熱絡"], 黃紅: ["#ec835a", "轉向"], 綠: ["#0ca30c", "穩定"], 黃藍: ["#5598e7", "轉向"], 藍: ["#2a78d6", "低迷"] };
 
-async function backgroundCard() {
+export async function backgroundCard() {
   const [meta, fg, v] = await Promise.all([loadMeta().catch(() => null), loadFearGreed().catch(() => null), loadNewsView().catch(() => null)]);
   const ds = meta?.datasets || {};
   const bc = ds["longterm/tw_business_cycle"], bf = ds["longterm/buffett_indicator"];
@@ -377,7 +377,7 @@ const dailyMarket = (k) => (/^(us|macro)\//.test(k) && !/^macro\/(DXY|GOLD|WTI|K
 
 // 資料狀態（R14）：正常、休市正常、沿用、缺失、失敗、刻意停用分開（分類在 status.js，各卡片也就地標示）；
 // 「↻ 更新」只是重讀檔案，資料時間以各檔為準
-async function healthCard() {
+export async function healthCard() {
   const [metaR, newsR, setR, S] = await Promise.allSettled([loadMeta(), loadNewsView(), loadSettings(), loadStatus()]).then((rs) => [...rs.slice(0, 3), rs[3].value]);
   const items = [];
   const li = (kind, name, val) => el("li", {}, el("span", { class: STATUS[kind].cls }, name), el("span", { class: "muted nums" }, val));

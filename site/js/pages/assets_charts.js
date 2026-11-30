@@ -36,7 +36,7 @@ function followCrosshair(chart, last, show) {
 }
 
 // ── 總資產走勢要的資料（算法在 cash.js 的 assetTrend）：交易過、現在還持有的每一檔日線，有美股才讀匯率 ──
-async function loadAssetTrend() {
+export async function loadAssetTrend() {
   try {
     // 其他入帳讀不到＝null：可用資金排不出來，只畫持倉市值（assetTrend 會寫原因）；還沒接上時 loadIncome 回傳 { configured: false }，當 0
     const [settings, trades, holdings, dca, income] = await Promise.all([loadSettings(), loadTrades(), loadHoldings(), loadDca().catch(() => null),
