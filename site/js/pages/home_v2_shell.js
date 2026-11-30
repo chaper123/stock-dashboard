@@ -17,35 +17,46 @@ function store(k, v) {
 const THEMES = ["auto", "dark", "light"], THEME_LABEL = { auto: "跟系統", dark: "深色", light: "淺色" };
 function initTheme() {
   let theme = THEMES.includes(store("theme")) ? store("theme") : "auto";
-  const btn = document.getElementById("theme");
+  // 頂列一顆，手機「更多」底部的設定列也有一顆
+  const buttons = [...document.querySelectorAll('[data-act="theme"]')];
   const apply = () => {
     if (theme === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
-    btn.querySelector(".lbl").textContent = THEME_LABEL[theme];
-    btn.setAttribute("aria-label", `配色：${THEME_LABEL[theme]}（點一下切換）`);
+    for (const btn of buttons) {
+      btn.querySelector(".lbl").textContent = THEME_LABEL[theme];
+      btn.setAttribute("aria-label", `配色：${THEME_LABEL[theme]}（點一下切換）`);
+    }
   };
-  btn.addEventListener("click", () => {
-    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-    store("theme", theme);
-    apply();
-  });
+  for (const btn of buttons) {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+      store("theme", theme);
+      apply();
+    });
+  }
   apply();
 }
 
 // 動態效果開關（WCAG 2.2.2）：背景光暈自動開始又超過 5 秒，所以一定要能關。系統要求減少動態或 ?reduce 時固定是關
 function initMotion() {
-  const btn = document.getElementById("motion");
+  const buttons = [...document.querySelectorAll('[data-act="motion"]')];
   const apply = () => {
     const lock = motionLock();
-    btn.textContent = `動態：${reduced() ? "關" : "開"}`;
-    btn.title = lock ? `${lock}，這裡不能打開` : "背景光暈、跳數字、圖表與轉場";
-    btn.setAttribute("aria-label", `動態效果：${reduced() ? "關" : "開"}${lock ? `（${lock}）` : "（點一下切換）"}`);
-    if (lock) btn.setAttribute("aria-disabled", "true");
-    else btn.removeAttribute("aria-disabled");
+    for (const btn of buttons) {
+      btn.textContent = `動態：${reduced() ? "關" : "開"}`;
+      btn.title = lock ? `${lock}，這裡不能打開` : "背景光暈、跳數字、圖表與轉場";
+      btn.setAttribute("aria-label", `動態效果：${reduced() ? "關" : "開"}${lock ? `（${lock}）` : "（點一下切換）"}`);
+      if (lock) btn.setAttribute("aria-disabled", "true");
+      else btn.removeAttribute("aria-disabled");
+    }
   };
-  btn.addEventListener("click", () => {
-    if (!motionLock()) setMotion(reduced());
-  });
+  for (const btn of buttons) {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!motionLock()) setMotion(reduced());
+    });
+  }
   onMotionChange(apply);
   apply();
 }
@@ -176,7 +187,6 @@ export function initShell({ reload, openDataStatus }) {
     if (!a) return;
     e.preventDefault();
     closeMore();
-    history.replaceState(null, "", "#data-status");
-    openDataStatus();
+    openDataStatus(); // 不改網址：只是打開首頁下方那一塊
   });
 }

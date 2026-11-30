@@ -17,7 +17,7 @@
   --p-ink-dark: #f4f6fb;
   --p-red-400: #ff6b6b; --p-red-700: #c02a27; --p-green-400: #3dd68c; --p-green-700: #0a7a37;
   --p-amber-400: #f5b83d; --p-amber-800: #8a5a00; --p-crimson-400: #ff5470; --p-crimson-700: #b8203a;
-  --p-cat-teal-d: #28abc8; --p-cat-teal-l: #0b88aa; --p-cat-orange-d: #d4742a; --p-cat-orange-l: #c2611a; --p-cat-blue-d: #4a8ef0; --p-cat-blue-l: #2f6fd6;
+  --p-cat-teal-d: #0c9185; --p-cat-teal-l: #1598a1; --p-cat-orange-d: #d4742a; --p-cat-orange-l: #c2611a; --p-cat-blue-d: #4a8ef0; --p-cat-blue-l: #2f6fd6;
 }
 
 /* ── 語意色：淺色 ─────────────────────────────────────── */
@@ -31,7 +31,7 @@
   --up: var(--p-red-700); --down: var(--p-green-700); --ok: var(--p-green-700);
   --warn: var(--p-amber-400); --warn-ink: var(--p-amber-800); --crit: var(--p-crimson-700);
   /* 分類色：只用在圖形標記（堆疊段、圖例方塊、點、左緣色條），不用在文字 */
-  --c-009816: var(--p-violet-600); --c-00981A: var(--p-cat-teal-l); --c-VOO: var(--p-cat-orange-l); --c-GOOGL: var(--p-cat-blue-l); --c-other: var(--p-gray-500);
+  --c-009816: var(--p-violet-600); --c-00981A: var(--p-cat-teal-l); --c-VOO: var(--p-cat-orange-l); --c-GOOGL: var(--p-cat-blue-l); --c-other: var(--p-gray-650);
   /* 元件色 */
   --hero-bg: linear-gradient(160deg, #f1eeff 0%, #ffffff 100%);
   --hero-line: var(--p-violet-700);
@@ -55,7 +55,7 @@
     --focus: var(--p-violet-300); --on-solid: var(--p-white);
     --up: var(--p-red-400); --down: var(--p-green-400); --ok: var(--p-green-400);
     --warn: var(--p-amber-400); --warn-ink: var(--p-amber-400); --crit: var(--p-crimson-400);
-    --c-009816: var(--p-violet-400); --c-00981A: var(--p-cat-teal-d); --c-VOO: var(--p-cat-orange-d); --c-GOOGL: var(--p-cat-blue-d); --c-other: var(--p-gray-450);
+    --c-009816: var(--p-violet-400); --c-00981A: var(--p-cat-teal-d); --c-VOO: var(--p-cat-orange-d); --c-GOOGL: var(--p-cat-blue-d); --c-other: var(--p-gray-300);
     --hero-bg: linear-gradient(160deg, #241f58 0%, #1c2230 55%, #151a2b 100%);
     --hero-line: var(--p-violet-200);
     --hero-glow-a: rgba(139, 124, 255, .1); --hero-glow-b: rgba(91, 108, 255, .1);
@@ -78,7 +78,7 @@
     --focus: var(--p-violet-300); --on-solid: var(--p-white);
     --up: var(--p-red-400); --down: var(--p-green-400); --ok: var(--p-green-400);
     --warn: var(--p-amber-400); --warn-ink: var(--p-amber-400); --crit: var(--p-crimson-400);
-    --c-009816: var(--p-violet-400); --c-00981A: var(--p-cat-teal-d); --c-VOO: var(--p-cat-orange-d); --c-GOOGL: var(--p-cat-blue-d); --c-other: var(--p-gray-450);
+    --c-009816: var(--p-violet-400); --c-00981A: var(--p-cat-teal-d); --c-VOO: var(--p-cat-orange-d); --c-GOOGL: var(--p-cat-blue-d); --c-other: var(--p-gray-300);
     --hero-bg: linear-gradient(160deg, #241f58 0%, #1c2230 55%, #151a2b 100%);
     --hero-line: var(--p-violet-200);
     --hero-glow-a: rgba(139, 124, 255, .1); --hero-glow-b: rgba(91, 108, 255, .1);

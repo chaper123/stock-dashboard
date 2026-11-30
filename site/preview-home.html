@@ -57,9 +57,9 @@
     <div class="tb-actions">
       <span id="reloaded" class="reloaded"></span>
       <span id="announce" class="sr-only" role="status"></span>
-      <button id="refresh" class="icon-btn" type="button" aria-label="重新讀取所有資料">↻<span class="lbl"> 重新讀取</span></button>
-      <button id="motion" class="icon-btn" type="button">動態：開</button>
-      <button id="theme" class="icon-btn" type="button">◐ <span class="lbl">跟系統</span></button>
+      <button id="refresh" class="icon-btn" type="button" aria-label="重新讀取所有資料"><span class="spin-ico" aria-hidden="true">↻</span><span class="lbl"> 重新讀取</span></button>
+      <button id="motion" class="icon-btn" type="button" data-act="motion">動態：開</button>
+      <button id="theme" class="icon-btn" type="button" data-act="theme">◐ <span class="lbl">跟系統</span></button>
     </div>
   </header>
   <div id="banner" class="banner" role="status" hidden></div>
@@ -93,6 +93,10 @@
   <a href="index.html#/calc"><svg class="ico" aria-hidden="true"><use href="#i-calc"/></svg>試算</a>
   <hr class="sheet-sep">
   <button type="button" class="sheet-data" data-open="data-status"><svg class="ico" aria-hidden="true"><use href="#i-data"/></svg>資料狀態<span id="more-status" class="stat s-disabled">讀取中</span></button>
+  <div class="sheet-settings" role="group" aria-label="顯示設定">
+    <button type="button" data-act="motion">動態：開</button>
+    <button type="button" data-act="theme">◐ <span class="lbl">跟系統</span></button>
+  </div>
 </div>
 </body>
 </html>

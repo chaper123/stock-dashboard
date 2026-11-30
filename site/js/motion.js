@@ -36,6 +36,17 @@ const firstToday = store("session", "home-counted") !== today;
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 const running = new Set(); // 正在滾的數字：關掉動態時立刻跳到最終值
+// 還沒捲到、先擺在起點的東西（卡片先藏、數字先寫 0、圖先藏）：關掉動態時立刻回到最終樣子
+const waiting = new Set();
+// 起始狀態要在放進頁面之前就設好，不然會先閃一下最後的樣子。回傳的函式在開始播（或關掉動態）時收掉起始狀態
+function hold(settle) {
+  waiting.add(settle);
+  return () => {
+    waiting.delete(settle);
+    settle();
+  };
+}
+const canObserve = () => !reduced() && "IntersectionObserver" in window;
 
 // ── 捲動觸發：元素第一次進入畫面時呼叫 fn（只一次）。同一批一起進來的，依順序拿到 0、1、2… 給進場延遲用 ──
 let pending = new WeakMap();
@@ -77,8 +88,11 @@ function once(node, cls) {
 
 // 進場：位移 10px→0、透明度 0→1，每張延遲 60ms；手機最多延遲到第 3 張、桌面到第 6 張，800ms 內到定位
 export function reveal(node) {
-  if (!entrance) return;
+  if (!entrance || !canObserve()) return;
+  node.classList.add("pre");
+  const show = hold(() => node.classList.remove("pre"));
   onVisible(node, (order) => {
+    show();
     if (switched) return once(node, "fade-in");
     const delay = Math.min(order, window.matchMedia("(max-width: 767px)").matches ? 2 : 5) * 60;
     node.style.setProperty("--delay", `${delay}ms`);
@@ -89,8 +103,11 @@ export function reveal(node) {
 
 // 圖表動畫：進入畫面時加 .play（CSS 負責畫線、長高、揭開、指針），1.0 秒內到定位
 export function playOnVisible(node) {
-  if (!entrance || switched) return;
+  if (!entrance || switched || !canObserve()) return;
+  node.classList.add("pre-play");
+  const show = hold(() => node.classList.remove("pre-play"));
   onVisible(node, () => {
+    show();
     node.classList.add("play");
     setTimeout(() => node.classList.remove("play"), 1600);
   });
@@ -139,12 +156,13 @@ function run(node, ms, from, to, format) {
   node._finish = done;
   running.add(node);
   node._raf = requestAnimationFrame(step);
-  node._timer = setTimeout(done, ms + 250); // 背景分頁不跑 requestAnimationFrame，最後一定停在最終值
+  node._timer = setTimeout(done, ms + 100); // 背景分頁不跑 requestAnimationFrame，最後一定停在最終值
 }
 
 // 回傳 <span>：看得到的部分跑動畫（aria-hidden），讀屏軟體讀到的是旁邊那份最終數字。
 // values：數字陣列；format(values) → 字串（用正式的格式函式組）；key：跨重讀的識別；ms：當天第一次跑多久
-export function number(key, values, format, { ms = 1000, className = "" } = {}) {
+// still：當天第一次也不跳（收合區裡的數字看不到，先寫 0 反而會讓文字跟靜態版不一樣）
+export function number(key, values, format, { ms = 1000, className = "", still = false } = {}) {
   const live = document.createElement("span");
   live.className = "n-live";
   live.setAttribute("aria-hidden", "true");
@@ -167,11 +185,19 @@ export function number(key, values, format, { ms = 1000, className = "" } = {}) 
     wrap.classList.add("flash");
     return wrap;
   }
-  if (!entrance || !firstToday || switched) return wrap;
+  if (still || !entrance || !firstToday || switched || !canObserve()) return wrap;
+  const zeros = values.map(() => 0);
+  live.textContent = format(values.map((v) => between(0, v, 0)));
+  const settle = hold(() => {
+    if (!wrap._rolled && !running.has(live)) live.textContent = wrap.dataset.value;
+  });
   // 還沒捲到之前期間就換過的格子不再從 0 跳（不然會蓋回舊值）
   onVisible(wrap, () => {
     store("session", "home-counted", today);
-    if (!wrap._rolled) run(live, ms, values.map(() => 0), values, format);
+    if (wrap._rolled) return settle();
+    running.add(live);
+    settle(); // 只把它從等待清單拿掉；正在滾就不寫最終值
+    run(live, ms, zeros, values, format);
   });
   return wrap;
 }
@@ -215,6 +241,7 @@ export function segmented(items, current, pick, label) {
     b.type = "button";
     b.textContent = text;
     b.addEventListener("click", () => {
+      if (b.getAttribute("aria-disabled") === "true") return;
       set(key);
       pick(key);
     });
@@ -223,6 +250,18 @@ export function segmented(items, current, pick, label) {
   }
   set(current);
   box.set = set;
+  // 停用（留在 Tab 順序裡，讀得到原因）；reason 空字串＝恢復
+  box.disable = (key, reason) => {
+    const b = buttons.get(key);
+    if (!b) return;
+    if (reason) {
+      b.setAttribute("aria-disabled", "true");
+      b.title = reason;
+    } else {
+      b.removeAttribute("aria-disabled");
+      b.removeAttribute("title");
+    }
+  };
   return box;
 }
 
@@ -270,6 +309,10 @@ function sync() {
     io = null;
     pending = new WeakMap();
     for (const node of [...running]) node._finish?.();
+    for (const settle of [...waiting]) {
+      waiting.delete(settle);
+      settle();
+    }
     // 動到一半的進場與圖表直接回到定位；再打開也不重播
     for (const n of document.querySelectorAll(".rise, .fade-in, .play, .redraw, .flash")) n.classList.remove("rise", "fade-in", "play", "redraw", "flash");
   }

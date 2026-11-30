@@ -198,7 +198,8 @@ function updateOffline() {
 let statusKind = Promise.resolve("disabled"); // 頂列算好的「最差的資料狀態」
 const DATA_LEAD = { ok: "資料正常", closed: "資料正常", disabled: "資料正常", stale: "部分資料沿用", missing: "部分資料缺失", fail: "部分資料讀不到" };
 // 重點列的「要做什麼」不是「不用動作」，或帶建議旗標，才算今天要看的事
-const noAction = (todo) => /不用動作|不需動作|不必動作/.test(todo);
+// 開頭就是「不用／不需／不必動作」而且後面沒有「但／不過／除非」才算沒事
+const noAction = (todo) => /^\s*(不用|不需|不必)動作/.test(todo) && !/但|不過|除非/.test(todo);
 const actionable = (h) => h.flag !== "none" || !!(h.parts?.todo && !noAction(h.parts.todo));
 
 function eventsLead(v, S) {
@@ -206,7 +207,7 @@ function eventsLead(v, S) {
   const w = newsWhen(v), kind = newsKind(S, v);
   if (!w || kind === "missing" || kind === "fail") return ["missing", "還沒有晨報"];
   if (kind === "stale") return ["stale", `晨報停在 ${w.day}`];
-  const items = v.highlights.items.slice(0, 3);
+  const items = v.highlights.items; // 首頁只列前三則，但判斷要看全部
   const n = items.filter(actionable).length + (v.flagged || []).filter((e) => !items.some((h) => h.eventId === e.eventId)).length;
   const when = w.fresh ? "今天" : `${w.day} 晨報：`;
   if (n) return ["todo", `${when}有 ${n} 件事要看`];
@@ -234,26 +235,39 @@ async function leadRow() {
 }
 
 // ── 主角卡：投資帳戶、最近交易日變動、三種損益、總資產走勢 ──
-let heroShown = false;
 let trendNode = null; // 桌面、平板放在主角卡裡；手機自成一張卡
+let heroRest = Promise.resolve(); // 主角卡裡比數字晚到的部分（重新讀取要等它們才算完成）
 async function heroCard() {
-  const [pf, st, S, rz] = await Promise.all([loadPortfolio(), loadSettings().catch((e) => e), loadStatus(), loadRealized().catch((e) => e)]);
+  const [pf, st] = await Promise.all([loadPortfolio(), loadSettings().catch((e) => e)]);
   const pool = st instanceof Error ? null : st.pool;
   const t = pf.totals;
   const missing = [...pf.missing, ...(pool == null ? ["可用資金（帳本讀不到）"] : [])];
   const partial = missing.length > 0;
   const hasUs = pf.positions.some((p) => p.market === "us");
-  const status = statusLine([marketItem(S, pf.positions, "tw", "台股"), marketItem(S, pf.positions, "us", "美股"),
-    hasUs && (pf.fx ? { kind: S.fx(pf.fx.date), what: "匯率", when: shortDate(pf.fx.date) }
-      : { kind: "fail", what: "匯率", note: "讀不到，美股沒有換算成台幣" }),
-    pool == null && { kind: "fail", what: "可用資金", note: "帳本讀不到" }]);
+  // 狀態列要等資料時間表（meta），到了再放進來
+  const status = el("div", { class: "hero-status" });
+  const statusReady = loadStatus().then((S) => {
+    const list = statusLine([marketItem(S, pf.positions, "tw", "台股"), marketItem(S, pf.positions, "us", "美股"),
+      hasUs && (pf.fx ? { kind: S.fx(pf.fx.date), what: "匯率", when: shortDate(pf.fx.date) }
+        : { kind: "fail", what: "匯率", note: "讀不到，美股沒有換算成台幣" }),
+      pool == null && { kind: "fail", what: "可用資金", note: "帳本讀不到" }]);
+    if (list) status.replaceChildren(closedOnly(list));
+  }).catch((e) => status.replaceChildren(stat("fail", `資料時間讀不到：${e.message}`)));
   const w = t.withFx;
 
-  // 已實現：跟總覽頁同樣的狀態（讀不到、算不出來、沒有賣出）
-  const realized = rz instanceof Error ? el("span", { class: "v muted" }, "讀不到")
-    : rz.errors.length ? el("span", { class: "v muted" }, "算不出來")
-      : !rz.rows.length ? el("span", { class: "v muted" }, "還沒有賣出")
-        : el("span", { class: "v", "data-check": "realized" }, stacked("hero.realized", rz.total, rz.pct));
+  // 已實現：跟總覽頁同樣的狀態（讀不到、算不出來、沒有賣出）。要另外算，先放「讀取中」
+  const realized = el("span", { class: "v muted" }, "讀取中…");
+  const realizedNote = el("p", { class: "tiny" }, "已實現只算已經賣出的部分。");
+  const realizedReady = loadRealized().catch((e) => e).then((rz) => {
+    const bad = rz instanceof Error ? "讀不到" : rz.errors.length ? "算不出來" : !rz.rows.length ? "還沒有賣出" : "";
+    if (bad) realized.textContent = bad;
+    else {
+      realized.className = "v";
+      realized.dataset.check = "realized";
+      realized.replaceChildren(...stacked("hero.realized", rz.total, rz.pct));
+    }
+    if (rz instanceof Error || rz.errors?.length) realizedNote.textContent = "已實現算不出來的原因見持倉頁。";
+  });
   const fact = (k, v) => el("div", { class: "fact" }, el("span", { class: "k" }, k), v);
   const facts = el("div", { class: "hero-facts" },
     fact([el("span", {}, "未實現"), el("span", {}, "（不含匯差）")], el("span", { class: "v", "data-check": "unrealized" }, stacked("hero.unrealized", t.pnlTwd, t.pnlPct))),
@@ -264,11 +278,16 @@ async function heroCard() {
 
   const when = [pf.fx && `匯率 ${price(pf.fx.rate)}（${shortDate(pf.fx.date)}，市場中間價）`,
     w?.complete && `含匯差：${FX_KIND_LABEL[w.kind]}`].filter(Boolean).join("；");
-  const trend = part(trendPart, { lines: 4, label: "讀取總資產走勢…", cls: "trend" });
-  // 重新讀取時等走勢也算好再整張換掉，舊畫面不會先退回骨架
-  if (heroShown) await trend.ready;
-  heroShown = true;
-  trendNode = trend;
+  // 走勢圖另外讀，圖自己留骨架；重新讀取時舊圖留著，新的算好才換上
+  const next = part(trendPart, { lines: 4, label: "讀取總資產走勢…", cls: "trend" });
+  if (!trendNode) trendNode = next;
+  else {
+    next.ready.then(() => {
+      trendNode.replaceWith(next);
+      trendNode = next;
+    });
+  }
+  heroRest = Promise.all([statusReady, realizedReady, next.ready]);
 
   return el("section", { class: "card hero" },
     el("h2", { class: "sr-only" }, "投資帳戶"),
@@ -280,12 +299,12 @@ async function heroCard() {
       el("a", { class: "pill-link", href: "#/holdings" }, "持倉明細", el("span", { "aria-hidden": "true" }, " →"))),
     partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分。`),
     facts,
-    status && closedOnly(status),
+    status,
     el("details", { class: "fold-inline hero-split" }, el("summary", {}, "ⓘ 市值、匯率與口徑"),
       el("p", { class: "tiny" }, `持倉市值 ${twd(t.mvTwd)}（台股 ${twd(t.tw.mvTwd)}・美股 ${twd(t.us.mvTwd)}）・可用資金 ${pool == null ? "讀不到" : twd(pool)}${when ? `。${when}` : ""}。`),
       el("p", { class: "tiny" }, "未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差＝現在的台幣市值 − 當初的台幣成本。"),
-      w?.complete && el("p", { class: "tiny" }, "含匯差裡，匯率的影響 ", delta("hero.fxEffect", w.fxEffect), "。"),
-      el("p", { class: "tiny" }, rz instanceof Error || rz.errors?.length ? "已實現算不出來的原因見持倉頁。" : "已實現只算已經賣出的部分。")));
+      w?.complete && el("p", { class: "tiny" }, "含匯差裡，匯率的影響 ", delta("hero.fxEffect", w.fxEffect, { still: true }), "。"),
+      realizedNote));
 }
 
 // 手機版面
@@ -310,84 +329,116 @@ function placeTrend() {
   trendCell.hidden = !mobile;
 }
 
-// 總資產走勢：資產頁同一份資料（cash.js 的 assetTrend 經 loadAssetTrend），期間起點用 periodStart。
-// 一定同時畫「投入成本」虛線，只填兩線之間：每月入金讓總資產一路往上，只畫資產線會讓虧損看起來像在賺
+// 總資產走勢（DESIGN 7.2）：兩種模式，預設「持倉市值」。
+// 持倉市值：市值線＋真正的投入成本（perf.days 的 invested，跟資產頁的走勢卡同一份），從首筆買進起。
+// 總資產：總資產線＋cash.js 的 line（基準日的資產＋之後入金，不是投入成本）；基準日才有資料，起點更早的期間停用。
+// 右上角的期間損益跟資產頁「累計損益與每日損益」同一期間完全相同（periodStart＋periodPnl），兩種模式都用它
+let trendMode = "hold"; // 重新讀取後停在原本的算法
 async function trendPart() {
   const [perf, trend] = await Promise.all([loadPerformance(), loadAssetTrend()]);
   const a = trend.a;
-  const totalOk = !!a?.ok;
-  let mode = totalOk ? "total" : "hold";
-  const why = totalOk ? "" : trend.error ? `讀取失敗：${trend.error}` : `缺 ${[...trend.unread, ...(a?.missing ?? [])].join("、")}`;
+  const totalOk = !!a?.ok && a.hasCash;
+  const why = totalOk ? "" : trend.error ? `讀取失敗：${trend.error}` : a?.ok ? a.cashReason : `缺 ${[...trend.unread, ...(a?.missing ?? [])].join("、")}`;
+  const base = totalOk ? shortDate(a.first.date) : "";
+  const anchorName = `${base} 資產＋之後入金`;
+  // 這個期間的起點早於基準日：總資產模式沒有那一段資料
+  const early = (k) => !totalOk || periodStart(k, perf.first, perf.last) < a.first.date;
 
-  // 每一天：[資產, 投入成本]。投入成本＝期間第一天的資產＋之後投入的錢，兩線的差就是這段期間的損益
-  const rows = () => {
-    const start = periodStart(period, perf.first, perf.last);
-    if (mode === "total") {
-      const days = a.days.filter((x) => x.date >= (start < a.first.date ? a.first.date : start));
-      const s = days[0];
-      return days.map((x) => ({ date: x.date, values: a.hasCash ? [x.total, s.total + (x.line - s.line)] : [x.total] }));
-    }
-    const cum = new Map(periodPnl(perf.days, start).map((r) => [r.date, r.cum]));
-    return perf.days.filter((x) => x.date >= start)
-      .map((x) => ({ date: x.date, values: [x.value, isNum(cum.get(x.date)) ? x.value - cum.get(x.date) : null] }));
+  // 期間損益：金額＝資產頁同一個算法；百分比＝金額 ÷（期間起點市值＋之後淨買進），全部＝金額 ÷ 累計淨投入
+  const gain = (start) => {
+    const rows = periodPnl(perf.days, start);
+    const cum = rows.at(-1)?.cum;
+    const i0 = perf.days.findIndex((x) => x.date >= start);
+    if (!isNum(cum) || i0 < 0) return [NaN, NaN];
+    const from = perf.days[i0], last = perf.days.at(-1);
+    const cost = i0 === 0 ? last.invested : from.value + (last.invested - from.invested);
+    return [cum, cost > 0 ? (cum / cost) * 100 : NaN];
   };
-  const data = () => ({ points: rows(), period: periodName(period), diffLabel: "投資損益", between: true,
-    series: [{ name: mode === "total" && a.hasCash ? "總資產" : "持倉市值", color: "var(--hero-line)" },
-      ...(mode === "total" && !a.hasCash ? [] : [{ name: "投入成本", color: "var(--ink-2)", dashed: true }])] });
+  // 所有期間在載入時一次算好，按下去不用再算
+  const table = Object.fromEntries(PERIOD_KEYS.map(([k]) => {
+    const start = periodStart(k, perf.first, perf.last);
+    return [k, {
+      gain: gain(start),
+      hold: perf.days.filter((x) => x.date >= start).map((x) => ({ date: x.date, values: [x.value, x.invested] })),
+      total: early(k) ? null : a.days.filter((x) => x.date >= start).map((x) => ({ date: x.date, values: [x.total, x.line] })),
+    }];
+  }));
 
-  const gainWord = (v) => `${v > 0 ? "獲利 " : v < 0 ? "虧損 " : ""}${sTwd(v)}`;
-  const chart = lineChart({ get: data, label: "總資產走勢折線圖", height: narrow() ? 120 : 180, fmt: { axis: axisTwd, value: twd, diff: gainWord } });
+  let mode = trendMode === "total" && totalOk && !early(period) ? "total" : "hold";
+  const rows = () => table[period][mode] ?? table[period].hold;
+  const shown = () => (mode === "total" && table[period].total ? "total" : "hold");
+  const data = () => ({ points: rows(), period: periodName(period), between: true,
+    diffLabel: shown() === "total" ? "兩線差距" : "市值減投入成本",
+    series: [{ name: shown() === "total" ? "總資產" : "持倉市值", color: "var(--hero-line)" },
+      { name: shown() === "total" ? anchorName : "投入成本", color: "var(--ink-2)", dashed: true }] });
+
+  const chart = lineChart({ get: data, label: "總資產走勢折線圖", height: narrow() ? 120 : 180, fmt: { axis: axisTwd, value: twd, diff: sTwd } });
   const note = el("p", { class: "tiny" });
-  // 累計損益＝圖上最後一天兩線的差，百分比＝差 ÷ 那天的投入成本
-  const gap = () => {
-    const last = rows().findLast((r) => isNum(r.values[0]) && isNum(r.values[1]));
-    if (!last) return [NaN, NaN];
-    const g = last.values[0] - last.values[1];
-    return [g, last.values[1] ? (g / last.values[1]) * 100 : NaN];
-  };
-  const gapFmt = ([g, p]) => (isNum(g) ? `${sTwd(g)}（${pct(p)}）` : "—");
-  const gapNum = number("trend.gap", gap(), gapFmt, { className: tone(gap()[0]) });
-  const gapLabel = el("span", {});
+  const gainFmt = ([g, p]) => (isNum(g) ? `${sTwd(g)}${isNum(p) ? `（${pct(p)}）` : ""}` : "—");
+  const first = table[period].gain;
+  const gapNum = number("trend.gap", first, gainFmt, { className: tone(first[0]) });
+  const hint = el("p", { class: "tiny seg-hint", id: "trend-hint", hidden: true }, totalOk ? `總資產從 ${base} 起才有資料` : "");
   const text = () => {
-    const first = rows()[0]?.date;
-    gapLabel.textContent = `累計損益（${shortDate(first)} 起）`;
-    const clipped = mode === "total" && periodStart(period, perf.first, perf.last) < a.first.date;
     note.textContent = [
-      mode === "total" ? (a.hasCash ? "實線是持倉市值＋可用資金；虛線是投入成本＝期間第一天的總資產＋之後的入金。" : `可用資金先不算（${a.cashReason}），這條只有持倉市值，沒有投入成本線。`)
-        : "實線是持倉市值（不含可用資金）；虛線是投入成本＝期間第一天的市值＋之後淨買進。",
-      "兩線之間的淡色：線在虛線上面是賺、在下面是賠。累計損益是最後一天兩線的差，百分比是差除以虛線的值。",
-      clipped ? `總資產從基準日 ${shortDate(a.first.date)} 起算，更早沒有資料。` : "",
+      shown() === "total" ? `實線是持倉市值＋可用資金；虛線是 ${base} 的總資產加上之後的入金，不是投入成本。`
+        : "實線是持倉市值（不含可用資金）；虛線是投入成本（累計買進減賣出的台幣金額）。",
+      "兩線之間的淡色：實線在虛線上面填漲色、在下面填跌色。",
+      "期間損益跟資產頁「累計損益與每日損益」同一期間的數字相同（含已實現與股利，從期間第一個交易日收盤起算），不是兩線的差距；",
+      "百分比是期間損益除以期間起點市值加之後的淨買進（全部期間除以累計淨投入）。",
       `算到 ${ymd(perf.last)} 收盤，跟上面的即時價可能有一點差。`,
     ].join("");
   };
   const apply = () => {
     chart.update();
-    const v = gap();
+    const v = table[period].gain;
     gapNum.className = `n ${tone(v[0])}`;
-    roll(gapNum, "trend.gap", v, gapFmt);
+    roll(gapNum, "trend.gap", v, gainFmt);
     text();
   };
-  text();
-  const modeSeg = segmented([["total", "總資產"], ["hold", "持倉市值"]], mode, (k) => {
-    if (k === "total" && !totalOk) {
-      modeSeg.set(mode);
-      return;
-    }
-    mode = k;
-    apply();
-  }, "走勢的算法");
-  if (!totalOk) {
-    modeSeg.querySelector("button").setAttribute("aria-disabled", "true");
-    modeSeg.querySelector("button").title = "缺資料，總資產先不算";
-  }
+
   const seg = periodSeg();
-  listeners.add(() => chart.node.isConnected && apply());
+  // 總資產模式下，起點早於基準日的期間按鈕變灰
+  const gate = () => {
+    const on = mode === "total";
+    let any = false;
+    for (const [k] of PERIOD_KEYS) {
+      const off = on && early(k);
+      any ||= off;
+      seg.disable(k, off ? `總資產從 ${base} 起才有資料` : "");
+    }
+    hint.hidden = !any;
+  };
+  const modeSeg = segmented([["hold", "持倉市值"], ["total", "總資產"]], mode, (k) => {
+    mode = trendMode = k;
+    // 目前的期間在總資產模式沒有資料：換到還有資料的最長期間
+    const ok = PERIOD_KEYS.map(([x]) => x).filter((x) => !early(x));
+    const jump = k === "total" && early(period) ? ok.at(-1) : null;
+    gate();
+    if (jump) setPeriod(jump);
+    else apply();
+  }, "走勢的算法");
+  // 沒有任何期間可看（基準日太近）或缺資料：總資產按鈕停用
+  if (!totalOk || PERIOD_KEYS.every(([k]) => early(k))) {
+    modeSeg.disable("total", totalOk ? `總資產從 ${base} 起才有資料` : "缺資料，總資產先不算");
+  }
+  gate();
+  text();
+  // 別的卡片（組合對大盤）選了總資產沒有資料的期間：退回持倉市值，保留使用者選的期間
+  listeners.add(() => {
+    if (mode === "total" && early(period)) {
+      mode = trendMode = "hold";
+      modeSeg.set(mode);
+    }
+    gate();
+    apply();
+  });
 
   return [
     el("h3", { class: "sr-only" }, "總資產走勢"),
     el("div", { class: "chart-head" },
       el("div", { class: "chart-ctl" }, modeSeg, seg),
-      el("div", { class: "chart-title" }, gapLabel, el("b", {}, gapNum))),
+      el("div", { class: "chart-title" }, el("span", {}, "期間損益"), el("b", { "data-check": "period-pnl" }, gapNum))),
+    hint,
     !totalOk && notice("info", `總資產先不畫：${why}。缺的資料不補 0。`),
     chart.legend, chart.node, withNote(chart.table, note),
   ];
@@ -537,13 +588,14 @@ async function vsTile() {
   const mine = perf.days.map((x) => x.index);
   const trOk = Array.isArray(tr);
   const bench = trOk ? valuesAt(tr, dates) : null;
-  const calc = () => {
-    const i0 = Math.max(0, dates.findIndex((d) => d >= periodStart(period, perf.first, perf.last)));
+  const table = Object.fromEntries(PERIOD_KEYS.map(([k]) => {
+    const i0 = Math.max(0, dates.findIndex((d) => d >= periodStart(k, perf.first, perf.last)));
     const a = rebase(mine, i0).slice(i0);
     const b = bench ? rebase(bench, i0).slice(i0) : null;
-    return { i0, a, b, points: a.map((v, k) => ({ date: dates[i0 + k], values: b ? [v, b[k]] : [v] })) };
-  };
-  const series = [{ name: "我的組合", color: "var(--brand-ink)" }, ...(trOk ? [{ name: "加權報酬指數", color: "var(--series-bench)" }] : [])];
+    return [k, { a, b, points: a.map((v, i) => ({ date: dates[i0 + i], values: b ? [v, b[i]] : [v] })) }];
+  }));
+  const calc = () => table[period];
+  const series = [{ name: "我的組合", color: "var(--ink)" }, ...(trOk ? [{ name: "加權報酬指數", color: "var(--series-bench)" }] : [])];
   const diffFmt = (v) => `${pp(v, 1)} 個百分點`;
   const chart = lineChart({ get: () => ({ points: calc().points, series, diffLabel: "差距", period: periodName(period) }), label: "組合與加權報酬指數的累積報酬折線圖",
     height: narrow() ? 88 : 104, compact: true, fmt: { axis: (v) => pct(v, 0), value: (v) => pct(v), end: (v) => pct(v), diff: diffFmt } });
@@ -566,7 +618,7 @@ async function vsTile() {
     chart.update();
   };
   const seg = periodSeg();
-  listeners.add(() => chart.node.isConnected && apply());
+  listeners.add(apply);
 
   const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}。` : "");
   return el("section", { class: "card kpi hov" },
@@ -625,6 +677,10 @@ async function eventsCard() {
   const kind = newsKind(S, v);
   const held = v.ctx?.held ?? new Set(CAT);
   const items = v.highlights.items.slice(0, 3);
+  const rest = v.highlights.items.slice(3).filter(actionable).length;
+  // 全部都標了「要做什麼」而且都是不用動作：卡片第一行直接說，各則那一行收起來
+  const all = v.highlights.items;
+  const quiet = all.length > 0 && all.every((h) => h.parts?.todo && !actionable(h)) && !(v.flagged?.length);
   const flagText = (f) => (f === "block" ? "⛔ block" : `▲ ${f}`);
   // 收起時最多三行：標題（兩行截斷）、對你、要做什麼；要動作的那則把「▲ 要做什麼」放最前面，並預設展開
   const item = (h) => {
@@ -641,12 +697,14 @@ async function eventsCard() {
             h.flag !== "none" && stat("stale", h.flag)),
           el("span", { class: "ev-text" }, h.text)),
         h.parts?.forYou && line("對你", h.parts.forYou, "one"),
-        todo && !act && line("要做什麼", todo, "one"),
         after && line("後續", after)),
+      todo && !act && line("要做什麼", todo, "full"),
       why ? line("為什麼", why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。")));
   };
   return el("section", { class: "card hov", id: "news" },
     head(w && !w.fresh ? `${w.name}的重點` : "今天的重點", more("#/news", "全部新聞")),
+    quiet && el("p", { class: "ev-lead ev-quiet" }, `${w && !w.fresh ? `${w.name} ` : "今天 "}${all.length} 則都不用動作`),
+    rest > 0 && el("p", { class: "ev-lead" }, `另有 ${rest} 則要做事，在新聞頁`),
     v.todayLine && el("p", { class: "ev-lead" }, w && !w.fresh ? `${w.name}的一句：${v.todayLine}` : v.todayLine),
     statusLine([{ kind, what: "新聞晨報", when: w ? `${w.name}，${w.at} 產生` : null,
       note: kind === "stale" ? "還沒有最新一份" : kind === "missing" ? "還沒有資料" : null }], { closed: false }),
@@ -730,6 +788,17 @@ const FOLDS = [
 ];
 
 function moreBlock() {
+  // 標題列的總結：全部摘要回來之後才下結論
+  const sum = el("span", { class: "fold-sum" });
+  const kinds = new Map();
+  const overall = (id, kind) => {
+    kinds.set(id, kind);
+    if (kinds.size < FOLDS.length) return;
+    const all = [...kinds.values()];
+    const bad = all.filter((k) => ["stale", "missing", "fail"].includes(k)).length;
+    sum.replaceChildren(bad ? stat(all.includes("fail") ? "fail" : "stale", `${bad} 項要看`)
+      : all.includes("disabled") ? stat("disabled", "有項目沒評估完") : stat("ok", "都正常"));
+  };
   const folds = FOLDS.map(({ id, title, build, summary, page }) => {
     const body = el("div", { class: "fold-body" });
     const pill = el("span", { class: "fold-pill" });
@@ -763,17 +832,17 @@ function moreBlock() {
         result = ["fail", "讀不到"];
       }
       pill.replaceChildren(stat(...result));
+      overall(id, result[0]);
       if (!touched && ["stale", "missing", "fail"].includes(result[0])) d.open = true;
     };
     blocks.push(() => {
       state = "";
-      load();
-      return brief();
+      return Promise.all([load(), brief()]);
     });
     brief();
     return d;
   });
-  const section = el("section", { class: "cell a-more" }, head("其他資訊"), el("div", { class: "fold-list" }, folds));
+  const section = el("section", { class: "cell a-more" }, head("其他資訊", sum), el("div", { class: "fold-list" }, folds));
   const links = el("nav", { class: "cell a-links", "aria-label": "前往其他頁" }, el("span", {}, "前往："),
     [["holdings", "持倉"], ["analysis", "分析"], ["charts", "K 線"]].map(([page, name]) => el("a", { class: "go", href: `#/${page}` }, name)));
   home.append(section, links);
@@ -806,13 +875,15 @@ function statesBlock() {
   home.append(section);
 }
 
-// ── 組起來：手機與寬螢幕的順序不同，DOM 順序照看到的順序排（Tab 才不會跳來跳去） ──
+// ── 組起來：手機、平板、桌面的順序不同，DOM 順序照看到的順序排（Tab 才不會跳來跳去） ──
 const ORDER = {
   narrow: ["lead", "hero", "dca", "trend", "alloc", "news", "day", "hold", "cash", "vs", "cal", "macro", "more", "links", "states"],
-  wide: ["lead", "hero", "alloc", "dca", "cash", "day", "vs", "hold", "news", "cal", "macro", "more", "links", "states"],
+  tablet: ["lead", "hero", "alloc", "dca", "cash", "day", "vs", "hold", "news", "cal", "macro", "more", "links", "states"],
+  desktop: ["lead", "hero", "alloc", "dca", "cash", "day", "hold", "news", "vs", "cal", "macro", "more", "links", "states"],
 };
+const wideQuery = () => window.matchMedia("(min-width: 1200px)");
 function arrange() {
-  for (const k of ORDER[narrow() ? "narrow" : "wide"]) {
+  for (const k of ORDER[narrow() ? "narrow" : wideQuery().matches ? "desktop" : "tablet"]) {
     const cell = home.querySelector(`:scope > .a-${k}`);
     if (cell) home.append(cell);
   }
@@ -838,6 +909,7 @@ function render() {
   if (new URLSearchParams(location.search).has("states")) statesBlock();
   arrange();
   window.matchMedia("(max-width: 767px)").addEventListener?.("change", arrange);
+  wideQuery().addEventListener?.("change", arrange);
 }
 
 function refreshStatus() {
@@ -848,9 +920,10 @@ function refreshStatus() {
   });
 }
 
-function stamp(text, flash) {
+function stamp(text, { flash = false, done = false, at = new Date() } = {}) {
   const r = document.getElementById("reloaded");
-  r.textContent = `${text} ${taipeiTime(new Date().toISOString()).slice(6)}`;
+  r.textContent = at ? `${text} ${taipeiTime(at.toISOString()).slice(6)}` : text;
+  r.classList.toggle("done", done); // 手機頂列只在剛重讀時顯示這行
   r.classList.remove("flash");
   if (flash) {
     void r.offsetWidth;
@@ -858,8 +931,19 @@ function stamp(text, flash) {
   }
 }
 
-// ↻ 重新讀取：清掉快取後各區塊重算；舊畫面留著，新的算好才換上，數字從舊值滾到新值
-function reloadAll() {
+// ↻ 重新讀取：清掉快取後各區塊重算；舊畫面留著，新的算好才換上，數字從舊值滾到新值。
+// 進行中圖示轉動、不能重複按；完成後顯示約 2 秒結果（數字沒變也要看得出按到了）
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let reloading = false, stampTimer = 0;
+async function reloadAll() {
+  if (reloading) return;
+  reloading = true;
+  const btn = document.getElementById("refresh");
+  btn.setAttribute("aria-busy", "true");
+  btn.setAttribute("aria-disabled", "true");
+  clearTimeout(stampTimer);
+  stamp("重新讀取中…", { done: true, at: null });
+  const started = performance.now();
   markReloaded(); // 重新讀取不重播進場
   clearCache();
   clearFugle();
@@ -869,12 +953,21 @@ function reloadAll() {
   const say = document.getElementById("announce");
   say.textContent = "";
   refreshStatus(); // 先算狀態，結論列要用
-  const [, hero] = blocks.map((run) => run()); // 第一個是結論列、第二個是主角卡
-  stamp("已重讀", true);
-  Promise.resolve(hero).then(() => setTimeout(() => {
-    const total = document.querySelector('[data-check="total"] .sr-only')?.textContent;
-    say.textContent = total ? `已更新：投資帳戶 ${total}` : "重新讀取完成，投資帳戶讀不到。";
-  }, reduced() ? 0 : 700));
+  const runs = blocks.map((run) => run());
+  const finished = await Promise.race([
+    Promise.allSettled([statusKind, ...runs]).then(() => heroRest).then(() => true),
+    wait(20000).then(() => false),
+  ]);
+  await wait(Math.max(0, 600 - (performance.now() - started)));
+  btn.removeAttribute("aria-busy");
+  btn.removeAttribute("aria-disabled");
+  reloading = false;
+  const at = new Date();
+  const partly = !finished || !!home.querySelector(".notice.err") || offlineSources().length > 0;
+  stamp(!finished ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, done: true, at });
+  stampTimer = setTimeout(() => stamp("讀取於", { at }), 2200);
+  const total = document.querySelector('[data-check="total"] .sr-only')?.textContent;
+  say.textContent = !total ? "重新讀取完成，投資帳戶讀不到。" : `${partly ? "部分資料讀不到。" : "已更新："}投資帳戶 ${total}`;
 }
 
 initShell({ reload: reloadAll, openDataStatus });
@@ -883,5 +976,5 @@ window.addEventListener("online", updateOffline);
 window.addEventListener("offline", updateOffline);
 hello();
 render();
-stamp("讀取於", false);
+stamp("讀取於");
 if (location.hash === "#data-status") setTimeout(openDataStatus, 0);

@@ -98,6 +98,8 @@
 .reloaded { font-size: 12px; color: var(--muted-ink); white-space: nowrap; }
 .icon-btn { min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); cursor: pointer; font-size: 14px; }
 .icon-btn .lbl { display: none; }
+.spin-ico { display: inline-block; }
+.v2 .icon-btn[aria-busy="true"] { cursor: progress; }
 @media (min-width: 768px) {
   .topbar { padding: 12px 20px; }
   .tb-hello { display: inline; }
@@ -121,7 +123,8 @@
 .v2 a.stat { color: var(--ink); min-height: 28px; cursor: pointer; }
 .v2 .tb-state { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: var(--r-pill); }
 .stat::before { font-size: 11px; }
-.stat.s-ok::before, .stat.s-closed::before { content: "●"; color: var(--ok); }
+.stat.s-ok::before, .stat.s-closed::before { content: "●"; color: var(--ink-2); } /* 不用綠色：綠色在台股代表跌 */
+.v2 .st-ok::before { color: var(--ink-2); }
 .stat.s-stale::before, .stat.s-missing::before { content: "▲"; color: var(--warn-ink); }
 .stat.s-fail::before { content: "✕"; color: var(--crit); }
 .stat.s-disabled::before { content: "◌"; color: var(--muted-ink); }
@@ -132,9 +135,8 @@
 .pill { font-size: 12px; padding: 2px 10px; border-radius: var(--r-pill); background: var(--raised); color: var(--ink-2); white-space: nowrap; }
 
 /* ── Bento 網格 ───────────────────────────────────────── */
-.bento { display: grid; gap: var(--gap-card); grid-template-columns: minmax(0, 1fr); max-width: var(--content-max); margin: 0 auto; padding: 12px 14px 20px; box-sizing: content-box; }
+.bento { display: grid; align-items: start; gap: var(--gap-card); grid-template-columns: minmax(0, 1fr); max-width: var(--content-max); margin: 0 auto; padding: 12px 14px 20px; box-sizing: content-box; }
 .cell { min-width: 0; display: flex; flex-direction: column; }
-.cell > .card { flex: 1; }
 .cell[hidden] { display: none; }
 .cell[aria-busy="true"] { opacity: .75; }
 @media (max-width: 1199px) { .bento { box-sizing: border-box; } }
@@ -145,7 +147,8 @@
       "hero hero hero hero hero hero"
       "alloc alloc alloc dca dca dca"
       "alloc alloc alloc cash cash cash"
-      "day day day vs vs vs"
+      "alloc alloc alloc day day day"
+      "vs vs vs vs vs vs"
       "hold hold hold hold hold hold"
       "news news news news news news"
       "cal cal cal cal cal cal"
@@ -162,9 +165,9 @@
     grid-template-areas:
       "lead lead lead lead lead lead lead lead lead lead lead lead"
       "hero hero hero hero hero hero hero hero alloc alloc alloc alloc"
-      "dca dca dca cash cash cash day day day vs vs vs"
+      "dca dca dca dca cash cash cash cash day day day day"
       "hold hold hold hold hold hold hold news news news news news"
-      "cal cal cal cal cal cal macro macro macro macro macro macro"
+      "vs vs vs vs cal cal cal cal macro macro macro macro"
       "more more more more more more more more more more more more"
       "links links links links links links links links links links links links"
       "states states states states states states states states states states states states"; }
@@ -227,6 +230,7 @@
 .v2 .hero-split p { margin: 0 0 6px; }
 .card.hero .st-line { background: color-mix(in srgb, var(--bg) 45%, transparent); }
 .part.trend { margin-top: 12px; }
+.hero-status:empty { display: none; }
 
 /* ── 數字：跳動時寬度固定；重讀有變的閃一次中性品牌色（主角卡不閃） ── */
 .n { position: relative; display: inline-block; white-space: nowrap; }
@@ -241,6 +245,7 @@
 .v2 .seg button { position: relative; border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 0 12px; min-height: 36px; font-size: 13px; white-space: nowrap; border-radius: var(--r-pill); }
 .v2 .seg button[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
 .v2 .seg button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.v2 .seg-hint { margin: 4px 0 0; }
 
 /* ── 圖表 ─────────────────────────────────────────────── */
 .chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
@@ -489,6 +494,8 @@
 .v2 .sheet [aria-current="page"] { font-weight: 700; outline: 2px solid var(--brand); outline-offset: -2px; }
 .sheet-sep { grid-column: 1 / -1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line-2); }
 .v2 .sheet .sheet-data { grid-column: 1 / -1; flex-direction: row; gap: 10px; min-height: 48px; }
+.sheet-settings { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.v2 .sheet .sheet-settings button { flex-direction: row; min-height: var(--touch-min); }
 @media (min-width: 768px) { .bnav, .sheet, .scrim { display: none; } }
 
 /* ── hover 的顏色變化（不含位移）：只在滑鼠裝置 ──────── */
@@ -508,7 +515,15 @@
 @media (max-width: 767px) {
   .topbar { gap: 4px 10px; padding-bottom: 8px; padding-top: calc(8px + env(safe-area-inset-top)); }
   .icon-btn { min-height: 40px; }
-  .reloaded { display: none; } /* 手機頂列只留狀態膠囊與收盤日期 */
+  /* 手機頂列一排：狀態膠囊、收盤日期與 ↻；頁名只給讀屏軟體（底部導覽看得到在哪一頁），動態、深淺色在「更多」底部 */
+  .topbar { flex-wrap: nowrap; }
+  .tb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tb-status { order: 0; flex: 1 1 0; min-height: 44px; row-gap: 0; align-content: center; }
+  .tb-item { white-space: normal; font-size: 12px; line-height: 1.4; }
+  .reloaded:not(.done) { display: none; }
+  /* 重讀結果浮在 ↻ 下面，不推動版面 */
+  .reloaded.done { position: absolute; top: calc(100% + 4px); right: 10px; padding: 4px 10px; border-radius: var(--r-pill); background: var(--card); border: 1px solid var(--line-2); color: var(--ink); }
+  .topbar #motion, .topbar #theme { display: none; }
   .bento { padding: 10px 12px 16px; }
   .v2 .card { padding: 14px; }
   .v2 .card.hero { padding: var(--hero-pad) 14px; }
@@ -612,6 +627,9 @@
   :root.v2.paused:not(.motion-off) .bgfx .glow { animation-play-state: paused; }
 
   /* 進場（位移＋淡入）與換頁回來（只淡入） */
+  /* 還沒捲到、還沒開始播的東西先藏起來，才不會先閃一下完成的樣子 */
+  :root.v2:not(.motion-off) .pre, :root.v2:not(.motion-off) .pre-play { opacity: 0; }
+  :root.v2:not(.motion-off) .icon-btn[aria-busy="true"] .spin-ico { animation: spin .8s linear infinite; }
   :root.v2:not(.motion-off) .rise { animation: rise var(--rise-dur, var(--dur-slow)) var(--ease-out) var(--delay, 0ms) both; }
   :root.v2:not(.motion-off) .fade-in { animation: fadein 200ms ease-out both; }
   :root.v2:not(.motion-off) .entering { animation: fadein 200ms ease-out; }
@@ -627,7 +645,9 @@
 
   /* 圖表：跟同一張卡的數字同樣 1.0 秒到定位 */
   :root.v2:not(.motion-off) .ch-wrap.play .ch-line:not(.dashed) { animation: draw var(--dur-count) ease-out both; }
-  :root.v2:not(.motion-off) .ch-wrap.play .ch-line.dashed, :root.v2:not(.motion-off) .ch-wrap.play .ch-enddot { animation: fadein 400ms ease-out 600ms both; }
+  :root.v2:not(.motion-off) .ch-wrap.play .ch-line.dashed { animation: fadein 400ms ease-out 600ms both; }
+  /* 末端的點和數值等線畫完再出現 */
+  :root.v2:not(.motion-off) .ch-wrap.play .ch-enddot, :root.v2:not(.motion-off) .ch-wrap.play .ch-end-t { animation: fadein 200ms ease-out var(--dur-count) both; }
   :root.v2:not(.motion-off) .ch-wrap.play .ch-area { animation: fadein 700ms ease-out 300ms both; }
   :root.v2:not(.motion-off) .ch-wrap.play .bar { animation: grow 560ms var(--ease-out) both; animation-delay: calc(var(--k) * 15ms); }
   :root.v2:not(.motion-off) .stackbar.play .bar, :root.v2:not(.motion-off) .compbar.play { animation: wipe var(--dur-count) var(--ease-out) both; }
@@ -657,13 +677,14 @@
   :root.v2:not(.motion-off) :is(button, .pill-link, .side-nav a, .sheet a):active { transform: scale(.97); }
   :root.v2:not(.motion-off) .bnav > a.rec:active .fab { transform: scale(.94); }
 }
+@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes breathe {
   from { transform: translate(-24px, -12px) scale(1); opacity: .7; }
   to { transform: translate(24px, 24px) scale(1.12); opacity: 1; }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
-@keyframes stamp { 0% { color: var(--ok); } 100% { color: var(--muted-ink); } }
+@keyframes stamp { 0% { color: var(--ink); } 100% { color: var(--muted-ink); } }
 @keyframes numflash { 0%, 40% { opacity: .08; } 100% { opacity: 0; } }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
