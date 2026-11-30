@@ -416,15 +416,15 @@ export function gauge({ value, band, range = 10, label }) {
     return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
   };
   const bandDeg = (band / range) * 90;
-  const root = svg("svg", { class: "gauge", viewBox: "0 0 120 74", "aria-hidden": "true" });
+  const root = svg("svg", { class: "gauge", viewBox: "-15 -11 150 83", "aria-hidden": "true" });
   root.append(svg("path", { class: "g-track", d: arc(-90, 90, 48), fill: "none" }));
   root.append(svg("path", { class: "g-band", d: arc(-bandDeg, bandDeg, 48), fill: "none" }));
   for (const [v, txt] of [[-range, `−${range}`], [-band, `−${band}`], [0, "0"], [band, `+${band}`], [range, `+${range}`]]) {
     const deg = (v / range) * 90;
     const [x0, y0] = pt(deg, 42), [x1, y1] = pt(deg, 54);
     root.append(svg("line", { class: "g-tick", x1: x0, y1: y0, x2: x1, y2: y1 }));
-    const [tx, ty] = pt(deg, 32);
-    root.append(text({ class: "g-t", x: tx, y: Math.min(ty + 3, 60), "text-anchor": "middle" }, txt));
+    const [tx, ty] = pt(deg, 62); // 刻度字放在弧外，指針才不會蓋住
+    root.append(text({ class: "g-t", x: tx, y: ty + 3.5, "text-anchor": "middle" }, txt));
   }
   const needle = svg("g", { class: "g-needle" }, svg("line", { x1: 60, y1: 60, x2: 60, y2: 14 }), svg("circle", { cx: 60, cy: 60, r: 4 }));
   needle.style.setProperty("--angle", `${angle}deg`);

@@ -309,12 +309,12 @@
 .ring-center { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
 
 /* 量表指針 */
-.gauge-box { width: 150px; flex: none; }
+.gauge-box { width: 172px; flex: none; }
 .gauge { width: 100%; height: auto; display: block; }
 .g-track { stroke: color-mix(in srgb, var(--ink) 12%, transparent); stroke-width: 8; stroke-linecap: round; }
 .g-band { stroke: color-mix(in srgb, var(--brand) 55%, transparent); stroke-width: 8; }
 .g-tick { stroke: var(--card); stroke-width: 1.5; }
-.g-t { fill: var(--ink-2); font-size: 9.5px; }
+.g-t { fill: var(--ink-2); font-size: 11px; }
 .g-needle { transform: rotate(var(--angle)); transform-origin: 60px 60px; }
 .g-needle line { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
 .g-needle circle { fill: var(--ink); }
@@ -552,7 +552,7 @@
   .k-head { margin-bottom: 8px; }
   .v2 .kv { padding: 2px 0; }
   .alloc-big { font-size: 28px; }
-  .gauge-box { width: 132px; }
+  .gauge-box { width: 150px; }
   .dev { margin: 4px 0 0; }
   .hold-head { display: grid; grid-template-columns: .8fr 1.1fr 1.1fr; gap: 8px; padding: 0 10px 2px; font-size: 11px; color: var(--ink-2); }
   .hold-head span:first-child, .hold-head span:last-child { display: none; }
