@@ -309,6 +309,12 @@
   .seg-pill i { forced-color-adjust: none; background: transparent; border-color: Highlight; }
   .v2 .seg button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
 }
+/* 高對比模式會把底色拿掉：用底色畫的比例條、色塊、圖例保留原色（跟 SVG 圖裡的顏色一致） */
+@media (forced-colors: active) {
+  .stackbar .bar span, .compbar span, .sw, .ch-key, .fg-dot, .more-dot { forced-color-adjust: none; }
+  .stackbar .target { forced-color-adjust: none; background: CanvasText; }
+  .stackbar .target span { forced-color-adjust: auto; }
+}
 
 /* ── 圖表 ─────────────────────────────────────────────── */
 .chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
