@@ -43,7 +43,8 @@ const delta = (key, v, opts) => number(key, [v], ([x]) => sTwd(x), { ...opts, cl
 // 金額和百分比分兩行（金額大、百分比小），整格的文字合起來跟正式總覽的寫法一樣
 const stacked = (key, v, p) => [delta(key, v), el("span", { class: "pct" },
   number(`${key}.pct`, [p], ([y]) => `（${pct(y)}）`, { className: tone(v) }))];
-// 沿用的總覽卡片裡有 #/頁面 的連結：示意頁沒有路由，改指到正式頁
+// 連到正式頁一律先寫成 #/頁面（沿用的總覽卡片也是這樣）：示意頁沒有路由，這裡改指到正式頁。
+// 不能直接寫 index.html#/…：共用的 el() 只收 # 開頭或 http(s) 網址，相對網址會被丟掉
 const fixLinks = (node) => {
   const q = new URLSearchParams(location.search).has("nosw") ? "?nosw" : "";
   for (const a of node.querySelectorAll('a[href^="#/"]')) a.setAttribute("href", `index.html${q}${a.getAttribute("href")}`);
@@ -276,7 +277,7 @@ async function heroCard() {
         el("div", { class: "hero-label" }, partial ? "部分資產：有資料讀不到，這不是完整總額" : "投資帳戶（持倉市值＋可用資金）"),
         el("div", { class: `hero-value${partial ? " partial" : ""}`, "data-check": "total" }, money("hero.total", t.mvTwd + (pool || 0))),
         el("div", { class: "hero-day" }, "最近交易日 ", el("b", {}, delta("hero.day", t.dayChgTwd)))),
-      el("a", { class: "pill-link", href: "index.html#/holdings" }, "持倉明細", el("span", { "aria-hidden": "true" }, " →"))),
+      el("a", { class: "pill-link", href: "#/holdings" }, "持倉明細", el("span", { "aria-hidden": "true" }, " →"))),
     partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分。`),
     facts,
     status && closedOnly(status),
@@ -595,10 +596,10 @@ async function holdCard() {
   playOnVisible(comp);
   const label = (t) => el("span", { class: "k" }, t);
   return el("section", { class: "card hov" },
-    head("持倉", el("a", { class: "more-link", href: "index.html#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " ›"))),
+    head("持倉", el("a", { class: "more-link", href: "#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " ›"))),
     comp,
     list.length ? [el("div", { class: "hold-head", "aria-hidden": "true" }, el("span", {}, "標的"), el("span", {}, "股數"), el("span", {}, "市值（台幣）"), el("span", {}, "未實現損益"), el("span", {}, "價格日期")),
-      list.map((p) => el("a", { class: "hold-row", href: "index.html#/holdings" },
+      list.map((p) => el("a", { class: "hold-row", href: "#/holdings" },
         el("span", { class: "who" }, sw(p.code), el("span", {}, el("b", {}, p.code), el("small", {}, NAMES[p.code] || p.name || ""))),
         el("span", { class: "c" }, label("股數"), `${fmtShares(p.shares)} 股`),
         el("span", { class: "c" }, label("市值"), p.error ? "—" : twd(p.mvTwd), !p.error && el("small", {}, `${share(p)?.toFixed(1)}%`)),
@@ -645,7 +646,7 @@ async function eventsCard() {
       why ? line("為什麼", why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。")));
   };
   return el("section", { class: "card hov", id: "news" },
-    head(w && !w.fresh ? `${w.name}的重點` : "今天的重點", more("index.html#/news", "全部新聞")),
+    head(w && !w.fresh ? `${w.name}的重點` : "今天的重點", more("#/news", "全部新聞")),
     v.todayLine && el("p", { class: "ev-lead" }, w && !w.fresh ? `${w.name}的一句：${v.todayLine}` : v.todayLine),
     statusLine([{ kind, what: "新聞晨報", when: w ? `${w.name}，${w.at} 產生` : null,
       note: kind === "stale" ? "還沒有最新一份" : kind === "missing" ? "還沒有資料" : null }], { closed: false }),
@@ -740,7 +741,7 @@ function moreBlock() {
       body.replaceChildren(skeleton(2, `讀取${title}…`));
       try {
         body.replaceChildren(...[await build()].flat().filter(Boolean),
-          page ? el("p", { class: "fold-go" }, more(`index.html#/${page}`, `前往${PAGE[page]}頁`)) : "");
+          page ? el("p", { class: "fold-go" }, more(`#/${page}`, `前往${PAGE[page]}頁`)) : "");
         fixLinks(body);
         state = "done";
       } catch (e) {
@@ -774,7 +775,7 @@ function moreBlock() {
   });
   const section = el("section", { class: "cell a-more" }, head("其他資訊"), el("div", { class: "fold-list" }, folds));
   const links = el("nav", { class: "cell a-links", "aria-label": "前往其他頁" }, el("span", {}, "前往："),
-    [["holdings", "持倉"], ["analysis", "分析"], ["charts", "K 線"]].map(([page, name]) => el("a", { class: "go", href: `index.html#/${page}` }, name)));
+    [["holdings", "持倉"], ["analysis", "分析"], ["charts", "K 線"]].map(([page, name]) => el("a", { class: "go", href: `#/${page}` }, name)));
   home.append(section, links);
   fixLinks(links);
   reveal(section);
