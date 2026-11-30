@@ -125,6 +125,20 @@
 .stat::before { font-size: 11px; }
 .stat.s-ok::before, .stat.s-closed::before { content: "●"; color: var(--ink-2); } /* 不用綠色：綠色在台股代表跌 */
 .v2 .st-ok::before { color: var(--ink-2); }
+/* 風險燈號（收合區）：app.css 的圓點改成圖示，旁邊配文字 */
+.v2 .risk-list .lt { width: 1.2em; height: auto; margin-top: 0; border-radius: 0; background: none; opacity: 1; text-align: center; color: var(--ink-2); }
+.v2 .risk-list .lt::before { content: "✓"; }
+.v2 .risk-list .lt-partial::before { content: "◐"; }
+.v2 .risk-list .lt-gray { color: var(--muted-ink); }
+.v2 .risk-list .lt-gray::before { content: "◌"; font-size: 1.5em; line-height: 1; } /* 虛線圓在系統字型很小 */
+.v2 .risk-list .lt-info::before { content: "●"; }
+.v2 .risk-list .lt-yellow { color: var(--warn-ink); }
+.v2 .risk-list .lt-yellow::before { content: "▲"; }
+.v2 .risk-list .lt-red { color: var(--crit); }
+.v2 .risk-list .lt-red::before { content: "◆"; }
+.v2 .lt-word { display: inline-block; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 999px; font-size: var(--fs-sub); color: var(--ink-2); white-space: nowrap; }
+.v2 .lt-word-yellow { border-color: var(--warn); }
+.v2 .lt-word-red { border-color: var(--crit); }
 .stat.s-stale::before, .stat.s-missing::before { content: "▲"; color: var(--warn-ink); }
 .stat.s-fail::before { content: "✕"; color: var(--crit); }
 .stat.s-disabled::before { content: "◌"; color: var(--muted-ink); }
@@ -484,8 +498,9 @@
 .fab .ico { width: 28px; height: 28px; stroke-width: 2.4; }
 .scrim { position: fixed; inset: 0; z-index: 35; background: var(--scrim); opacity: 0; pointer-events: none; }
 .scrim.open { opacity: 1; pointer-events: auto; }
-.sheet { position: fixed; left: 8px; right: 8px; bottom: calc(64px + 26px + env(safe-area-inset-bottom)); z-index: 38; padding: 10px;
-  border-radius: 22px; border: 1px solid var(--line-2); background: var(--card);
+/* 選單直接接在底部導覽上面（中間不留縫，壓暗的頁面文字才不會露出來）；下緣內距讓出凸起的記帳鈕 */
+.sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: 38; padding: 10px 10px calc(var(--fab-lift) + 12px);
+  border-radius: 22px 22px 0 0; border: 1px solid var(--line-2); border-bottom: 0; background: var(--card);
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; opacity: 0; transform: translateY(14px); }
 .sheet[hidden] { display: none; }
 .sheet.open { opacity: 1; transform: none; }

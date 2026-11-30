@@ -40,7 +40,7 @@ const running = new Set(); // 正在滾的數字：關掉動態時立刻跳到�
 const waiting = new Set();
 // 起始狀態要在放進頁面之前就設好，不然會先閃一下最後的樣子。回傳的函式在開始播（或關掉動態）時收掉起始狀態
 function hold(node, settle) {
-  const item = { node, settle };
+  const item = { node, settle, timer: 0 };
   waiting.add(item);
   watchdog(item, 3);
   return () => {
@@ -49,12 +49,23 @@ function hold(node, settle) {
   };
 }
 // 保底（DESIGN 5.2）：不能只靠 IntersectionObserver／requestAnimationFrame 才出現。
-// 放進頁面約 2 秒還沒播、又已經在畫面裡的，直接顯示最終狀態（之後也不再重播）
+// 放進頁面約 2 秒還沒播、又在畫面裡的，直接顯示最終狀態（之後也不再重播）；
+// 當時在畫面外的，之後捲進畫面約 2 秒還沒播也一樣
 const FALLBACK_MS = 2000;
 function onScreen(node) {
   const r = node.getBoundingClientRect();
   return r.width + r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
 }
+function expose(node) {
+  io?.unobserve(node);
+  pending.delete(node);
+  for (const item of [...waiting]) {
+    if (item.node !== node) continue;
+    waiting.delete(item);
+    item.settle();
+  }
+}
+// 放進頁面後的第一次檢查（還沒接上頁面就再等，最多 3 次）
 function watchdog(item, tries) {
   setTimeout(() => {
     if (!waiting.has(item)) return;
@@ -62,16 +73,25 @@ function watchdog(item, tries) {
       if (tries > 1) watchdog(item, tries - 1);
       return;
     }
-    if (!onScreen(item.node)) return;
-    io?.unobserve(item.node);
-    pending.delete(item.node);
-    for (const other of [...waiting]) {
-      if (other.node !== item.node) continue;
-      waiting.delete(other);
-      other.settle();
-    }
+    if (onScreen(item.node)) expose(item.node);
   }, FALLBACK_MS);
 }
+// 之後的檢查：捲動、改視窗大小、展開收合區時看有沒有新進畫面的，有就倒數；到時還沒播而且還在畫面裡才直接顯示
+let scanning = 0;
+function scan() {
+  if (!waiting.size || scanning) return;
+  scanning = setTimeout(() => {
+    scanning = 0;
+    for (const item of waiting) {
+      if (item.timer || !onScreen(item.node)) continue;
+      item.timer = setTimeout(() => {
+        item.timer = 0;
+        if (waiting.has(item) && onScreen(item.node)) expose(item.node);
+      }, FALLBACK_MS);
+    }
+  }, 100);
+}
+for (const type of ["scroll", "resize", "toggle"]) window.addEventListener(type, scan, { capture: true, passive: true });
 const canObserve = () => !reduced() && "IntersectionObserver" in window;
 
 // ── 捲動觸發：元素第一次進入畫面時呼叫 fn（只一次）。同一批一起進來的，依順序拿到 0、1、2… 給進場延遲用 ──

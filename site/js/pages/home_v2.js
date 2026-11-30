@@ -86,6 +86,7 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
       if (token !== seq) return;
       if (!(e instanceof DataError)) console.error(e);
       loaded = false;
+      for (const old of box.children) retire(old);
       box.replaceChildren(el("section", { class: "card" }, retryBox(e, run, nameOf(label))));
     } finally {
       if (token === seq) {
@@ -228,7 +229,7 @@ function eventsLead(v, S) {
   const items = v.highlights.all; // 首頁只列前三則，但判斷要看全部
   const { n, blank, labelled } = tally(items, v.flagged);
   const when = w.fresh ? "今天" : `${w.day} 晨報：`;
-  if (n) return ["todo", `${when}有 ${n} 件事要看`];
+  if (n) return ["todo", `${when}有 ${n} 件事要看${blank && labelled ? `，另有 ${blank} 則沒標` : ""}`];
   // 舊格式的重點沒有「要做什麼」，不能替它說沒事
   if (items.length && !labelled) return ["disabled", "晨報沒有標要不要動作"];
   // 有幾則缺「要做什麼」：同樣不能說沒事
@@ -807,6 +808,25 @@ async function twSummary() {
   const [S, ix] = await Promise.all([loadStatus(), loadIndex("TAIEX")]);
   return dataPill(S.tw(ix.at(-1).date));
 }
+// 風險燈號卡：這頁不用綠色（綠色在台股代表跌），圓點只靠顏色會分不出來，改成圖示（CSS）＋文字（正式頁照舊）
+const LIGHT_WORD = { green: "沒觸發", partial: "部分評估", gray: "資料不足", info: "提醒", yellow: "黃燈", red: "紅燈" };
+async function riskFold() {
+  const node = await riskCard();
+  for (const li of node.querySelectorAll(".risk-list li")) {
+    const mark = li.querySelector(".lt");
+    const kind = Object.keys(LIGHT_WORD).find((k) => mark?.classList.contains(`lt-${k}`));
+    if (!kind) continue;
+    // 旁邊有看得到的文字了，圖示不用再念一次
+    mark.removeAttribute("role");
+    mark.removeAttribute("aria-label");
+    mark.setAttribute("aria-hidden", "true");
+    li.querySelector("strong")?.after(" ", el("span", { class: `lt-word lt-word-${kind}` }, LIGHT_WORD[kind]));
+  }
+  const note = node.querySelector(".risk-list + .tiny");
+  if (note) note.textContent = "燈號只代表這幾條自訂條件有沒有觸發：✓ 沒觸發是評估過、沒觸發，不等於沒有風險；"
+    + "◐ 部分評估是沒觸發但只評估了部分條件；◌ 資料不足是資料不夠或讀不到。門檻是預設值，可以再調。";
+  return node;
+}
 async function riskSummary() {
   const risks = await loadRisks(await loadCheckup());
   const lit = risks.filter((r) => r.light === "red" || r.light === "yellow").length;
@@ -819,7 +839,7 @@ async function backgroundSummary() {
   return dataPill(worst(["longterm/tw_business_cycle", "longterm/buffett_indicator"].map((k) => datasetKind(meta, k))));
 }
 const FOLDS = [
-  { id: "risk", title: "風險燈號", build: riskCard, summary: riskSummary, page: "analysis" },
+  { id: "risk", title: "風險燈號", build: riskFold, summary: riskSummary, page: "analysis" },
   { id: "market", title: "市場狀態", build: marketCard, summary: twSummary, page: "analysis" },
   { id: "tw-intraday", title: "台股盤中", build: twCard, summary: twSummary, page: "charts" },
   { id: "background", title: "市場背景（參考）", build: backgroundCard, summary: backgroundSummary, page: "analysis" },
@@ -997,22 +1017,21 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let reloading = false, stampTimer = 0;
 async function reloadAll() {
   if (reloading) return;
-  reloading = true;
-  const btn = document.getElementById("refresh");
-  btn.setAttribute("aria-busy", "true");
-  btn.setAttribute("aria-disabled", "true");
-  clearTimeout(stampTimer);
-  stamp("重新讀取中…", { done: true, at: null });
-  const started = performance.now();
-  markReloaded(); // 重新讀取不重播進場
-  clearCache();
-  clearFugle();
-  clearPrivate();
-  clearPerformance();
-  const say = document.getElementById("announce");
-  say.textContent = "";
+  const btn = document.getElementById("refresh"), say = document.getElementById("announce");
   let finished = false, broke = false;
+  reloading = true;
   try {
+    btn.setAttribute("aria-busy", "true");
+    btn.setAttribute("aria-disabled", "true");
+    clearTimeout(stampTimer);
+    stamp("重新讀取中…", { done: true, at: null });
+    const started = performance.now();
+    markReloaded(); // 重新讀取不重播進場
+    clearCache();
+    clearFugle();
+    clearPrivate();
+    clearPerformance();
+    say.textContent = "";
     refreshStatus(); // 先算狀態，結論列要用
     const runs = blocks.map((run) => run());
     finished = await Promise.race([
