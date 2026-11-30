@@ -3,7 +3,7 @@
 > 新 session 先讀這份（現況、待辦、注意事項）。舊決定與測試細節在 [HISTORY.md](HISTORY.md)，要查時用搜尋找相關段落，不要整份讀。
 > 每次 commit 一起更新。這份保持精簡：做完的事在這裡只留一兩句，細節寫進主題文件（見文件地圖）或接在 HISTORY.md 最後面。程式註解裡的「PROGRESS.md 第 N 項」指 HISTORY.md 的編號。
 
-最後更新：2026-11-26
+最後更新：2026-12-01
 
 ## 網址
 - repo：https://github.com/chaper123/stock-dashboard
@@ -27,6 +27,13 @@
 3. **設計改版重啟**（[DESIGN.md](DESIGN.md)）：使用者 2026-11-30 說功能差不多了就開始做視覺設計。
    - 7 個範本都實際打開了。使用者選了紫藍＋石墨灰、頁首光暈慢呼吸、手機底部「總覽、新聞｜記帳圓鈕｜資產、更多」，第一步先做新首頁示意。
    - 交給網站實作 session 在分支上做，不上線。IMPROVE 的 D01～D08、R15～R18 跟著這次改版做。
+   - **新首頁示意**在本機分支 `claude/design-v2-home`（`5497219`，未 push），經過六輪核對（結果在 `private/tmp/design_v2_home_review*.md`）。數字跟正式網站逐項相同。
+   - 使用者 12/01 看過後的決定已寫進 DESIGN.md 第 0 節：頂列只留 ↻、拿掉左上角字樣與圖示、玻璃卡、切換滑動加曲線變形、其他資訊留原位。這些都做好了。
+   - 給使用者看的固定版本在 `private/tmp/design-preview/site`，用 `py -3.14 -m http.server 8768 --bind 127.0.0.1 --directory private\tmp\design-preview\site` 開，網址 `/preview-home.html?nosw`。
+   - 下一步：
+     - 修矮視窗（844×390、1024×500）時側欄底部開關蓋住導覽尾端（第六輪應修）。
+     - 等使用者對玻璃感和動畫的意見。
+     - 之後推到全站。
    - 第一版方案與舊示意在本機分支 `claude/fervent-merkle-1607ac`（`cacbefe`）與備份分支 `archive/design-preview-2026-11-10`。
 4. **檢查後繼續補足**（PIVOT 第 12 節）與**資金頁「總資產走勢」**（[ASSET_TREND.md](ASSET_TREND.md)）：2026-11-17 上線（`bde1da1`，sw.js `2026-11-17-3`）。補足從 2027-04 的檢查才開始算；晨報的 engine 釘選已隨 v4.2a 換成 0876bf0，會用到這個功能。
 5. **「資產」新頁與「試算」頁整頓**：2026-11-17 上線（`f1ff46d` 合併、`08d91d5` 導覽列，sw.js `2026-11-17-4`），規格與紀錄在 [ASSETS_PAGE.md](ASSETS_PAGE.md)。導覽列照使用者指定：總覽、持倉、資產、K 線、記帳、分析、新聞、報告、試算（記帳在正中間）。
