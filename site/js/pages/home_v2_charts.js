@@ -183,6 +183,20 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     if (lo < 0 && hi > 0) root.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
     // 缺值不內插：遇到沒有值就斷開
     const path = (k) => points.map((p, i) => (isNum(p.values[k]) ? `${i && isNum(points[i - 1].values[k]) ? "L" : "M"}${x(i).toFixed(1)},${y(p.values[k]).toFixed(1)}` : "")).join("");
+    // 兩線之間的面積：資產線在投入成本上面填漲色（賺）、下面填跌色（賠），不填整條線下面
+    if (data.between && series.length > 1) {
+      const both = points.map((p, i) => i).filter((i) => isNum(points[i].values[0]) && isNum(points[i].values[1]));
+      if (both.length > 1) {
+        const pt = (i, k) => `${x(i).toFixed(1)},${y(points[i].values[k]).toFixed(1)}`;
+        const shape = `M${both.map((i) => pt(i, 0)).join("L")}L${both.slice().reverse().map((i) => pt(i, 1)).join("L")}Z`;
+        const edge = `${both.map((i) => `L${pt(i, 1)}`).join("")}`;
+        const x0 = x(both[0]).toFixed(1), x1 = x(both.at(-1)).toFixed(1);
+        root.append(svg("defs", {},
+          svg("clipPath", { id: `${id}-gain` }, svg("path", { d: `M${x0},0${edge}L${x1},0Z` })),
+          svg("clipPath", { id: `${id}-loss` }, svg("path", { d: `M${x0},${H}${edge}L${x1},${H}Z` }))));
+        for (const side of ["gain", "loss"]) root.append(svg("path", { class: `ch-area ch-${side}`, d: shape, "clip-path": `url(#${id}-${side})` }));
+      }
+    }
     series.forEach((s, k) => {
       if (!s.area) return;
       const idx = points.map((p, i) => (isNum(p.values[k]) ? i : -1)).filter((i) => i >= 0);
