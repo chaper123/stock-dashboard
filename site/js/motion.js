@@ -297,10 +297,12 @@ export function roll(wrap, key, values, format, ms = 400) {
 
 // ── 滑動膠囊（期間切換、分頁）：按鈕照文字寬度，底色滑到新選項時位置和寬度一起變。
 // 只動 transform：底色分三段（左右半圓＋中段 scaleX），圓角才不會被拉扁 ──
-export function segmented(items, current, pick, label) {
+export function segmented(items, current, pick, label, { radio = false } = {}) {
   const box = document.createElement("div");
   box.className = "seg";
-  box.setAttribute("role", "group");
+  // radio：給「幾個值選一個」的設定用（radiogroup：Tab 只停在選中的，方向鍵換選項）
+  const state = radio ? "aria-checked" : "aria-pressed";
+  box.setAttribute("role", radio ? "radiogroup" : "group");
   box.setAttribute("aria-label", label);
   const pill = document.createElement("i");
   pill.className = "seg-pill no-anim";
@@ -342,13 +344,17 @@ export function segmented(items, current, pick, label) {
   const set = (key) => {
     const moved = key !== active;
     active = key;
-    for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === key));
+    for (const [k, b] of buttons) {
+      b.setAttribute(state, String(k === key));
+      if (radio) b.tabIndex = k === key ? 0 : -1;
+    }
     if (moved) place(pill.classList.contains("on"));
   };
   for (const [key, text] of items) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = text;
+    if (radio) b.setAttribute("role", "radio");
     b.addEventListener("click", () => {
       if (b.getAttribute("aria-disabled") === "true") return;
       set(key);
@@ -356,6 +362,18 @@ export function segmented(items, current, pick, label) {
     });
     buttons.set(key, b);
     box.append(b);
+  }
+  if (radio) {
+    box.addEventListener("keydown", (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const keys = [...buttons.keys()];
+      const key = keys[(keys.indexOf(active) + step + keys.length) % keys.length];
+      set(key);
+      pick(key);
+      buttons.get(key).focus();
+    });
   }
   set(current);
   setTimeout(() => place(false), 0);

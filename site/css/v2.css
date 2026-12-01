@@ -61,34 +61,27 @@
 .nav-ink { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 12px; opacity: 0; pointer-events: none;
   background: color-mix(in srgb, var(--brand) 18%, transparent); }
 .nav-ink.on { opacity: 1; }
-.v2 .side-nav a {
+/* 九頁導覽和最底下的「設定」同一個樣子 */
+.v2 .side-nav a, .v2 .side-set {
   position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 0 10px; border-radius: 12px;
   color: var(--ink-2); text-decoration: none; font-size: 15px;
 }
+.v2 .side-set { border: 0; background: none; cursor: pointer; }
 .v2 .side-nav a[aria-current="page"] { color: var(--ink); font-weight: 700; }
-.v2 .side-nav a .t { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 4px 10px; border-radius: 8px;
+.v2 .side-nav a .t, .v2 .side-set .t { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 4px 10px; border-radius: 8px;
   background: var(--tip-bg); color: var(--tip-ink); border: 1px solid var(--tip-line); font-size: 13px; opacity: 0; pointer-events: none; z-index: 5; }
-.v2 .side-nav a:hover .t, .v2 .side-nav a:focus-visible .t { opacity: 1; }
+.v2 .side-nav a:hover .t, .v2 .side-nav a:focus-visible .t, .v2 .side-set:hover .t, .v2 .side-set:focus-visible .t { opacity: 1; }
 /* 記帳：品牌色圓鈕（平板）／實心膠囊（桌面） */
 .v2 .side-nav a.rec { color: var(--on-solid); background: var(--brand-solid); border-radius: var(--r-pill); width: 44px; align-self: center; padding: 0; margin: 2px 0; font-weight: 700; }
 .side-end { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .side-foot { margin: 0; display: none; font-size: 12px; color: var(--muted-ink); line-height: 1.6; padding: 0 8px; }
-.side-tools { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.v2 .side-tool { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0; border-radius: var(--r-ctl);
-  border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); font-size: 12px; cursor: pointer; white-space: nowrap; }
-.v2 .side-tool[aria-disabled="true"] { cursor: not-allowed; }
-.side-tool .ico { width: 20px; height: 20px; }
-.side-tool .lbl { display: none; }
 @media (min-width: 1200px) {
-  .v2 .side-nav a { justify-content: flex-start; padding: 0 12px; }
-  .v2 .side-nav a .t, .v2 .side-nav a:hover .t { position: static; transform: none; opacity: 1; background: none; border: 0; padding: 0; color: inherit; font-size: 15px; pointer-events: auto; }
+  .v2 .side-nav a, .v2 .side-set { justify-content: flex-start; padding: 0 12px; }
+  .v2 .side-nav a .t, .v2 .side-nav a:hover .t, .v2 .side-set .t, .v2 .side-set:hover .t { position: static; transform: none; opacity: 1; background: none; border: 0; padding: 0; color: inherit; font-size: 15px; pointer-events: auto; }
   .v2 .side-nav a.rec { width: auto; align-self: stretch; justify-content: center; margin: 4px 0; color: var(--on-solid); }
   .side-foot { display: block; }
-  .side-tools { flex-direction: row; }
-  .v2 .side-tool { flex: 1 1 0; min-width: 0; }
-  .side-tool .lbl { display: inline; }
 }
-/* 矮視窗（九個導覽加兩顆開關放不下）：導覽在自己的區域裡捲，兩顆開關排在它下面、不蓋住導覽（DESIGN 5.1：動態開關一定找得到） */
+/* 矮視窗（九個導覽加「設定」放不下）：導覽在自己的區域裡捲，「設定」固定排在它下面、不跟著捲也不蓋住導覽（DESIGN 5.1：動態開關一定找得到） */
 @media (min-width: 768px) and (max-height: 600px) {
   .side { gap: 4px; padding-block: 4px 0; }
   /* 左右多 4px 內距，焦點框才不會被捲動區裁掉 */
@@ -102,15 +95,13 @@
 /* 平板側欄會捲時，浮出的名稱會被裁掉，改成寫在圖示下面 */
 @media (min-width: 768px) and (max-width: 1199px) and (max-height: 600px) {
   .side { padding-inline: 4px; }
-  .v2 .side-nav a { flex-direction: column; gap: 0; padding: 2px 0; }
-  .v2 .side-nav a .t, .v2 .side-nav a:hover .t { position: static; transform: none; opacity: 1; background: none; border: 0; padding: 0; color: inherit; font-size: 12px; line-height: 1.2; pointer-events: auto; }
+  .v2 .side-nav a, .v2 .side-set { flex-direction: column; gap: 0; padding: 2px 0; }
+  .v2 .side-nav a .t, .v2 .side-nav a:hover .t, .v2 .side-set .t, .v2 .side-set:hover .t { position: static; transform: none; opacity: 1; background: none; border: 0; padding: 0; color: inherit; font-size: 12px; line-height: 1.2; pointer-events: auto; }
   .v2 .side-nav a.rec { width: 52px; border-radius: 16px; }
 }
-/* 更矮（橫放的手機）：兩顆開關改橫排，導覽多露出兩項；側欄要放得下兩顆 44px，加寬到 100px */
+/* 更矮（橫放的手機）：記帳鈕不留上下外距，多露出一點導覽 */
 @media (min-width: 768px) and (max-width: 1199px) and (max-height: 440px) {
-  :root.v2:root { --side: 100px; }
-  .side-tools { flex-direction: row; justify-content: center; gap: 4px; }
-  .v2 .side-nav a.rec { width: 60px; margin-block: 0; }
+  .v2 .side-nav a.rec { margin-block: 0; }
 }
 
 /* 頂列（跟底部導覽一樣是毛玻璃） */
@@ -312,12 +303,12 @@
 .seg-pill i:nth-child(3) { width: calc(var(--h) / 2); border-width: 1.5px 1.5px 1.5px 0; border-radius: 0 var(--h) var(--h) 0; transform: translateX(calc(var(--x) + var(--w) - var(--h) / 2)); }
 /* 字重固定：選中只換字色和底色，寬度不會跳 */
 .v2 .seg button { position: relative; border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 0 12px; min-width: 44px; min-height: 36px; font-size: 13px; font-weight: 600; white-space: nowrap; border-radius: var(--r-pill); }
-.v2 .seg button[aria-pressed="true"] { color: var(--ink); }
+.v2 .seg button[aria-pressed="true"], .v2 .seg button[aria-checked="true"] { color: var(--ink); }
 .v2 .seg button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .v2 .seg-hint { margin: 4px 0 0; }
 @media (forced-colors: active) {
   .seg-pill i { forced-color-adjust: none; background: transparent; border-color: Highlight; }
-  .v2 .seg button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+  .v2 .seg button[aria-pressed="true"], .v2 .seg button[aria-checked="true"] { text-decoration: underline; text-underline-offset: 4px; }
 }
 /* 高對比模式會把底色拿掉：用底色畫的比例條、色塊、圖例保留原色（跟 SVG 圖裡的顏色一致） */
 @media (forced-colors: active) {
@@ -584,12 +575,54 @@
 .v2 .sheet .sheet-close { grid-column: 1 / -1; }
 @media (min-width: 768px) { .bnav, .sheet, .scrim { display: none; } }
 
+/* ── 設定對話框（平板、桌面）：置中、卡片同一套玻璃，底板九成不透明，後面的數字不透出來 ── */
+.dlg-scrim { position: fixed; inset: 0; z-index: 45; background: var(--scrim); opacity: 0; pointer-events: none; }
+.v2 .dlg { position: fixed; inset: 0; z-index: 46; margin: auto; width: min(520px, calc(100vw - 32px)); height: fit-content; max-height: calc(100vh - 32px);
+  overflow: auto; overscroll-behavior: contain; padding: 14px 20px 8px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--card);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .35); opacity: 0; transform: translateY(10px); pointer-events: none; }
+.dlg-scrim.open, .v2 .dlg.open { opacity: 1; pointer-events: auto; }
+.v2 .dlg.open { transform: none; }
+.dlg-scrim[hidden], .v2 .dlg[hidden] { display: none; }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .v2 .dlg { background: var(--nav-bg); border-color: var(--glass-edge); box-shadow: var(--glass-hi), 0 24px 60px rgba(0, 0, 0, .35);
+    -webkit-backdrop-filter: blur(var(--blur-card)) saturate(1.4); backdrop-filter: blur(var(--blur-card)) saturate(1.4); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .v2 .dlg { background: var(--card); border-color: var(--line-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dlg-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.v2 .dlg-close { flex: none; width: var(--touch-min); height: var(--touch-min); margin-right: -8px; padding: 0; border-radius: var(--r-ctl); border: 1px solid var(--control-line); background: none; color: var(--ink-2); cursor: pointer; font-size: 16px; line-height: 1; }
+.v2 .dlg-sub { margin: 12px 0 6px; font-size: 13px; font-weight: 650; color: var(--ink-2); }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 68px; padding: 12px 0; border-top: 1px solid var(--line-2); }
+.set-text { flex: 1 1 200px; min-width: 0; }
+.set-name { display: block; font-weight: 650; }
+.v2 .set-desc, .v2 .set-lock { margin: 2px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.v2 .set-lock { color: var(--ink); }
+.set-row .seg { align-self: center; }
+.v2 .set-row .seg button { min-height: var(--touch-min); padding: 0 16px; font-size: 14px; }
+.v2 .switch { flex: none; display: grid; place-items: center; width: 56px; height: var(--touch-min); padding: 0; border: 0; border-radius: var(--r-pill); background: none; cursor: pointer; }
+.switch-track { position: relative; box-sizing: border-box; width: 52px; height: 30px; border-radius: var(--r-pill); border: 2px solid var(--ink-2); }
+.switch-knob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); }
+.switch[aria-checked="true"] .switch-track { background: var(--brand-solid); border-color: var(--brand-solid); }
+.switch[aria-checked="true"] .switch-knob { background: var(--on-solid); transform: translateX(22px); }
+.v2 .switch[aria-disabled="true"] { cursor: not-allowed; }
+.switch[aria-disabled="true"] .switch-track { opacity: .55; }
+@media (forced-colors: active) {
+  .switch-track, .switch-knob { forced-color-adjust: none; }
+  .switch-track { border-color: CanvasText; }
+  .switch-knob { background: CanvasText; }
+  .switch[aria-checked="true"] .switch-track { background: Highlight; border-color: Highlight; }
+  .switch[aria-checked="true"] .switch-knob { background: HighlightText; }
+}
+@media (max-width: 767px) { .dlg-scrim, .v2 .dlg { display: none; } }
+
 /* ── hover 的顏色變化（不含位移）：只在滑鼠裝置 ──────── */
 @media (hover: hover) {
   .v2 .card.hov:hover, .v2 .card.hero:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); box-shadow: var(--glass-hi), var(--hover-glow); }
   .v2 a.hold-row:hover, .act:hover, .tabs-card .health li:hover { background: color-mix(in srgb, var(--brand) 12%, transparent); }
-  .fold > summary:hover, .v2 .side-nav a:not(.rec):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-  .v2 .side-tool:hover { border-color: var(--brand); color: var(--ink); }
+  .fold > summary:hover, .v2 .side-nav a:not(.rec):hover, .v2 .side-set:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .v2 .dlg-close:hover { border-color: var(--brand); color: var(--ink); }
   .v2 .side-nav a.rec:hover { box-shadow: var(--fab-shadow); }
   .icon-btn:hover, .v2 a.pill-link:hover { border-color: var(--brand); color: var(--ink); }
   .v2 .seg button:hover { color: var(--ink); }
@@ -750,7 +783,11 @@
   :root.v2:not(.motion-off) .seg-pill:not(.no-anim) i { transition: transform 300ms var(--ease-out); }
   :root.v2:not(.motion-off) .nav-ink { transition: transform var(--dur-base) var(--ease-out), width var(--dur-base) var(--ease-out), height var(--dur-base) var(--ease-out); }
   :root.v2:not(.motion-off) .nav-ink.no-anim { transition: none; }
-  :root.v2:not(.motion-off) .side-nav a .t, :root.v2:not(.motion-off) .scrim { transition: opacity var(--dur-fast); }
+  :root.v2:not(.motion-off) .side-nav a .t, :root.v2:not(.motion-off) .side-set .t, :root.v2:not(.motion-off) .scrim { transition: opacity var(--dur-fast); }
+  /* 設定對話框進出場、開關的滑塊 */
+  :root.v2:not(.motion-off) .dlg-scrim { transition: opacity var(--dur-base); }
+  :root.v2:not(.motion-off) .dlg { transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
+  :root.v2:not(.motion-off) .switch-knob { transition: transform var(--dur-base) var(--ease-out); }
   :root.v2:not(.motion-off) .sheet { transition: opacity var(--dur-fast), transform var(--dur-base) var(--ease-out); }
 
   /* 骨架流光 */
@@ -789,7 +826,7 @@
 
 /* 列印：跳數字看得到的那份可能還停在起點，改印讀屏那份最終值（進場先藏的樣式本來就只用在螢幕） */
 @media print {
-  .bgfx { display: none; }
+  .bgfx, .dlg-scrim, .v2 .dlg { display: none; }
   .v2 .card:not(.hero), .v2 .fold { background: var(--card); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .v2 .n .n-live { display: none; }
   .v2 .n .sr-only { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: inherit; }

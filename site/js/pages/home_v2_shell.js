@@ -1,5 +1,5 @@
-// 首頁改版示意的外殼（docs/DESIGN.md 第 6 節）：深淺色、重新讀取、導覽指示器滑動、換頁轉場、手機「更多」選單。
-import { reduced, motionLock, setMotion, onMotionChange, switched } from "../motion.js";
+// 首頁改版示意的外殼（docs/DESIGN.md 第 6 節）：設定（深淺色、動態）、重新讀取、導覽指示器滑動、換頁轉場、手機「更多」選單。
+import { reduced, motionLock, setMotion, onMotionChange, segmented, switched } from "../motion.js";
 
 const params = new URLSearchParams(location.search);
 
@@ -13,28 +13,33 @@ function store(k, v) {
   return null;
 }
 
-// 深淺色：跟系統 → 深色 → 淺色（跟正式網站共用同一個設定）
+// 偏好設定有兩個入口：平板、桌面在側欄「設定」對話框，手機在「更多」底部的設定列。兩邊同一份狀態、馬上生效
+// 深淺色：跟系統／深色／淺色（跟正式網站共用同一個設定）
 const THEMES = ["auto", "dark", "light"], THEME_LABEL = { auto: "跟系統", dark: "深色", light: "淺色" };
 function initTheme() {
   let theme = THEMES.includes(store("theme")) ? store("theme") : "auto";
-  // 側欄最底下一顆（桌面、平板），手機「更多」底部的設定列也有一顆
-  const buttons = [...document.querySelectorAll('[data-act="theme"]')];
+  const cycle = [...document.querySelectorAll('[data-act="theme"]')]; // 手機：點一下換下一個
+  const pick = (next) => {
+    theme = next;
+    store("theme", theme);
+    apply();
+  };
+  const seg = segmented(THEMES.map((k) => [k, THEME_LABEL[k]]), theme, pick, "配色", { radio: true });
+  document.getElementById("set-theme").append(seg);
   const apply = () => {
     if (theme === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
-    for (const btn of buttons) {
+    seg.set(theme);
+    for (const btn of cycle) {
       btn.querySelector(".lbl").textContent = THEME_LABEL[theme];
-      btn.querySelector("use")?.setAttribute("href", `#i-theme-${theme}`);
       btn.title = `配色：${THEME_LABEL[theme]}`;
       btn.setAttribute("aria-label", `配色：${THEME_LABEL[theme]}（點一下切換）`);
     }
   };
-  for (const btn of buttons) {
+  for (const btn of cycle) {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-      store("theme", theme);
-      apply();
+      pick(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]);
     });
   }
   apply();
@@ -42,19 +47,25 @@ function initTheme() {
 
 // 動態效果開關（WCAG 2.2.2）：背景光暈自動開始又超過 5 秒，所以一定要能關。系統要求減少動態或 ?reduce 時固定是關
 function initMotion() {
-  const buttons = [...document.querySelectorAll('[data-act="motion"]')];
+  const sw = document.getElementById("set-motion");
+  const why = document.getElementById("set-motion-lock");
+  const cycle = [...document.querySelectorAll('[data-act="motion"]')];
   const apply = () => {
-    const lock = motionLock();
-    for (const btn of buttons) {
-      btn.querySelector(".lbl").textContent = `動態：${reduced() ? "關" : "開"}`;
-      btn.querySelector("use")?.setAttribute("href", reduced() ? "#i-motion-off" : "#i-motion");
-      btn.title = lock ? `${lock}，這裡不能打開` : `動態：${reduced() ? "關" : "開"}（背景光暈、跳數字、圖表與轉場）`;
-      btn.setAttribute("aria-label", `動態：${reduced() ? "關" : "開"}${lock ? `（${lock}）` : "（點一下切換）"}`);
-      if (lock) btn.setAttribute("aria-disabled", "true");
-      else btn.removeAttribute("aria-disabled");
+    const lock = motionLock(), state = reduced() ? "關" : "開";
+    const mark = (btn) => (lock ? btn.setAttribute("aria-disabled", "true") : btn.removeAttribute("aria-disabled"));
+    sw.setAttribute("aria-checked", String(!reduced()));
+    sw.setAttribute("aria-describedby", lock ? "set-motion-desc set-motion-lock" : "set-motion-desc");
+    why.hidden = !lock;
+    why.textContent = lock ? `${lock}，這裡不能打開。` : "";
+    mark(sw);
+    for (const btn of cycle) {
+      btn.querySelector(".lbl").textContent = `動態：${state}`;
+      btn.title = lock ? `${lock}，這裡不能打開` : `動態：${state}（背景光暈、跳數字、圖表與轉場）`;
+      btn.setAttribute("aria-label", `動態：${state}${lock ? `（${lock}）` : "（點一下切換）"}`);
+      mark(btn);
     }
   };
-  for (const btn of buttons) {
+  for (const btn of [sw, ...cycle]) {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (!motionLock()) setMotion(reduced());
@@ -91,45 +102,45 @@ function scrollHint(nav) {
   mark();
 }
 
-// 手機「更多」選單是模態的：打開時焦點進選單、Tab 只在裡面循環、背景 inert；
-// 關閉（Esc、點外面、選單裡的「關閉」、選一項）後焦點回到「更多」。關著的時候用 hidden，Tab 不會停到看不見的項目
-let closeMore = () => {};
-function initMore(inks) {
-  const btn = document.getElementById("more-btn");
-  const sheet = document.getElementById("more-sheet");
-  const scrim = document.getElementById("more-scrim");
-  const bnav = btn.closest("[data-nav]");
-  const bink = inks[[...document.querySelectorAll("[data-nav]")].indexOf(bnav)];
-  const items = () => [...sheet.querySelectorAll("a[href], button")];
-  const behind = () => [...document.body.children].filter((n) => n !== sheet && n !== scrim && n.tagName !== "SCRIPT");
-  let open = false;
+// 模態面板（手機「更多」、設定對話框共用）：打開時焦點進面板、Tab 只在裡面循環、背景 inert；
+// 關閉（Esc、點外面、面板裡的「關閉」）後焦點回到打開它的按鈕。關著的時候用 hidden，Tab 不會停到看不見的項目。
+// linger：退場淡出的毫秒數（動態關時直接收）
+function modal(btn, panel, scrim, { first, onToggle, linger = 0 } = {}) {
+  const items = () => [...panel.querySelectorAll("a[href], button")].filter((n) => n.tabIndex >= 0);
+  const behind = () => [...document.body.children].filter((n) => n !== panel && n !== scrim && n.tagName !== "SCRIPT");
+  let open = false, timer = 0;
+  const hide = () => {
+    panel.hidden = true;
+    if (linger) scrim.hidden = true;
+  };
   const set = (next, { refocus = true } = {}) => {
     if (next === open) return;
     open = next;
+    clearTimeout(timer);
     btn.setAttribute("aria-expanded", String(open));
     if (open) {
-      sheet.hidden = false;
-      void sheet.offsetWidth; // 讓進場轉場有起點
+      panel.hidden = false;
+      if (linger) scrim.hidden = false;
+      panel.inert = false;
+      void panel.offsetWidth; // 讓進場轉場有起點
     }
-    sheet.classList.toggle("open", open);
+    panel.classList.toggle("open", open);
     scrim.classList.toggle("open", open);
     for (const n of behind()) n.inert = open;
-    if (open) {
-      bink.move(btn);
-      items()[0]?.focus();
-    } else {
-      sheet.hidden = true;
-      bink.move(bnav.querySelector('[aria-current="page"], .has-current'));
+    onToggle?.(open);
+    if (open) (first ?? items()[0])?.focus();
+    else {
+      panel.inert = true; // 退場途中不能再聚焦
+      if (linger && !reduced()) timer = setTimeout(hide, linger);
+      else hide();
       if (refocus) btn.focus();
     }
   };
-  closeMore = () => set(false, { refocus: false });
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     set(!open);
   });
-  document.addEventListener("click", (e) => open && !sheet.contains(e.target) && set(false));
-  sheet.addEventListener("click", (e) => e.target.closest("a, .sheet-close") && set(false));
+  document.addEventListener("click", (e) => open && !panel.contains(e.target) && set(false));
   document.addEventListener("keydown", (e) => {
     if (!open) return;
     if (e.key === "Escape") {
@@ -143,6 +154,20 @@ function initMore(inks) {
       list[next].focus();
     }
   });
+  return set;
+}
+
+let closeMore = () => {};
+function initMore(inks) {
+  const btn = document.getElementById("more-btn");
+  const sheet = document.getElementById("more-sheet");
+  const bnav = btn.closest("[data-nav]");
+  const bink = inks[[...document.querySelectorAll("[data-nav]")].indexOf(bnav)];
+  const set = modal(btn, sheet, document.getElementById("more-scrim"), {
+    onToggle: (open) => bink.move(open ? btn : bnav.querySelector('[aria-current="page"], .has-current')),
+  });
+  closeMore = () => set(false, { refocus: false });
+  sheet.addEventListener("click", (e) => e.target.closest("a, .sheet-close") && set(false));
   // 轉成平板、桌面寬度時選單不顯示，背景要放開
   window.matchMedia("(min-width: 768px)").addEventListener?.("change", (m) => m.matches && set(false, { refocus: false }));
 
@@ -155,6 +180,15 @@ function initMore(inks) {
   };
   new MutationObserver(mark).observe(sheet, { subtree: true, attributes: true, attributeFilter: ["aria-current"] });
   mark();
+}
+
+// 側欄「設定」（平板、桌面）：焦點先放在第一個設定項目；轉成手機寬度時關掉
+function initSettings() {
+  const dlg = document.getElementById("settings-dlg");
+  const set = modal(document.getElementById("settings-btn"), dlg, document.getElementById("settings-scrim"),
+    { first: document.getElementById("set-motion"), linger: 250 }); // 250ms＝tokens 的 --dur-base
+  dlg.querySelector(".dlg-close").addEventListener("click", () => set(false));
+  window.matchMedia("(min-width: 768px)").addEventListener?.("change", (m) => !m.matches && set(false, { refocus: false }));
 }
 
 export function initShell({ reload, openDataStatus }) {
@@ -192,6 +226,7 @@ export function initShell({ reload, openDataStatus }) {
   });
 
   initMore(inks);
+  initSettings();
   scrollHint(document.querySelector(".side-nav"));
   // 資料狀態：頂列膠囊與「更多」裡的按鈕都打開首頁下方那一塊
   document.addEventListener("click", (e) => {
