@@ -411,6 +411,7 @@ export function swap(node, change) {
     const vt = document.startViewTransition(apply);
     // 畫面沒有在繪製時（視窗被蓋住）轉場的回呼會一直等，內容還是要換
     const timer = setTimeout(apply, 300);
+    vt.ready.catch(() => {}); // 轉場中視窗大小改變等情況會放棄轉場，內容照樣會換
     vt.finished.catch(() => {}).finally(() => {
       clearTimeout(timer);
       apply();

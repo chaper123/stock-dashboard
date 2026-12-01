@@ -38,9 +38,9 @@ export function card(title, ...children) {
   return el("section", { class: "card" }, title && el("h2", {}, title), ...children);
 }
 
+// 頁名（h1）在外框頂列（shell.js）；這裡只放各頁的副標與免責行
 export function pageHeader(title, sub) {
   return el("header", { class: "page-head" },
-    el("h1", {}, title),
     sub && el("p", { class: "sub" }, sub),
     el("p", { class: "disclaimer-line" }, "依自訂規則的訊號，不是投資建議。"));
 }

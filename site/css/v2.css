@@ -1,4 +1,4 @@
-/* 設計改版第二版的視覺系統（docs/DESIGN.md）。目前只有 preview-home.html 載入，正式九頁不受影響。
+/* 設計改版第二版的視覺系統（docs/DESIGN.md）。正式網站（index.html）和 preview-home.html 都載入。
    載入順序：tokens.css → app.css → v2.css。色票、字級、圓角、間距、動態時間都在 tokens.css；舊色票名稱（--surface、--ink…）在那裡對到新色票，沿用的卡片（.kv、.notice、.health…）
    不改 class 也跟著換色；這個檔只放新版元件。
    顏色語意：品牌紫只用在選中與主要控制；分類色跟著標的走；漲跌是台股紅漲綠跌、一律帶正負號；狀態一律圖示＋文字。 */
@@ -219,7 +219,9 @@
 #dca, #news { scroll-margin-top: calc(var(--top-h) + var(--sp-6)); }
 
 /* ── 卡片層次 ─────────────────────────────────────────── */
-.v2 .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--card-pad); margin: 0; min-width: 0; }
+.v2 .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--card-pad); min-width: 0; }
+/* 卡片間距：新版格線用 gap，還沒換皮的頁面沿用 app.css 的下外距 */
+.v2 .bento .card { margin: 0; }
 /* 玻璃卡：不支援 backdrop-filter 的瀏覽器停在上面的實底 */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .v2 .card { background: var(--card-glass); border-color: var(--glass-edge); box-shadow: var(--glass-hi), var(--card-shadow);
@@ -292,7 +294,7 @@
 .n::after { content: ""; position: absolute; inset: -2px -6px; border-radius: var(--r-xs); background: var(--brand); opacity: 0; pointer-events: none; }
 
 /* ── 滑動膠囊 ─────────────────────────────────────────── */
-.seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: auto; padding: 3px; border-radius: var(--r-pill);
+.seg:where(:not(fieldset)) { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: auto; padding: 3px; border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--ink) 7%, transparent); border: 1px solid var(--control-line); max-width: 100%; align-self: flex-start; }
 /* 滑動底色：左半圓、中段、右半圓，位置與寬度由 motion.js 量好寫成 --x --y --w --h --s */
 .seg-pill { position: absolute; left: 0; top: var(--y, 0); height: var(--h, 0); width: 0; visibility: hidden; pointer-events: none; }
@@ -407,8 +409,10 @@
 .dev-num { font-size: 22px; font-weight: 700; line-height: 1.3; }
 .verdict { margin: 4px 0 8px; font-size: 14px; color: var(--ink-2); }
 .v2 .kv { font-size: 14px; border-bottom-color: color-mix(in srgb, var(--ink) 10%, transparent); }
-.v2 .kv .k { flex: none; white-space: nowrap; }
-.v2 .kv .v { min-width: 0; text-align: right; }
+/* 首頁的 kv 左邊都是短標籤、不換行；舊版頁面的左邊常帶一整段說明，要能換行 */
+.v2 .bento .kv .k { flex: none; white-space: nowrap; }
+.v2 .bento .kv .v { min-width: 0; }
+.v2 .kv .v { text-align: right; }
 .fold-inline > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); min-height: 32px; display: flex; align-items: center; gap: 6px; }
 .fold-inline > summary::before { content: "＋"; }
 .fold-inline[open] > summary::before { content: "－"; }
@@ -615,7 +619,12 @@
   .switch[aria-checked="true"] .switch-track { background: Highlight; border-color: Highlight; }
   .switch[aria-checked="true"] .switch-knob { background: HighlightText; }
 }
-@media (max-width: 767px) { .dlg-scrim, .v2 .dlg { display: none; } }
+/* 設定對話框只在平板、桌面；手機用「更多」底部的設定列 */
+@media (max-width: 767px) { #settings-scrim, .v2 #settings-dlg { display: none; } }
+/* 資料狀態面板（各寬度）：標題和關閉鈕固定，清單自己捲 */
+#status-read-at { margin: 0 0 4px; }
+@media screen { #status-dlg:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); } }
+#status-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 10px; }
 
 /* ── hover 的顏色變化（不含位移）：只在滑鼠裝置 ──────── */
 @media (hover: hover) {
@@ -738,6 +747,43 @@
   .v2 .ch-table[open] > summary::before { content: "▾"; }
   .v2 .card .linkish { min-height: var(--touch-min); }
 }
+
+/* ── 還沒換皮的舊版頁面（index.html 的 #view）──────────
+   DESIGN 第 10 節分段換皮。這裡只保證舊版內容在新外框下版面和對比正確；某頁換完就刪掉它專用的規則。 */
+/* 焦點與錨點不停在頂列下面（WCAG 2.4.11）。留白掛在內容上、不用 scroll-padding-top：
+   掛在根元素的話，焦點移到頂列自己的按鈕時，頁面會跟著往上捲 */
+:root.v2:has(#view) { scroll-padding-top: 0; }
+.v2 #main:has(> #view), .v2 #view :is(a[href], button, input, select, textarea, summary, [tabindex], .jump-target) { scroll-margin-top: calc(var(--topbar-h, 66px) + 8px); }
+.v2 #view { --view-pad: 12px; max-width: calc(1040px + 2 * var(--view-pad)); margin: 0 auto; padding: 14px var(--view-pad) 20px; }
+.v2 #main:has(> #view) + .foot { max-width: 1080px; }
+@media (min-width: 768px) {
+  .v2 #view { --view-pad: 20px; padding-top: 18px; }
+  .v2 .banner:has(+ #main > #view) { width: min(1040px, 100% - 40px); margin-inline: auto; }
+}
+@media (min-width: 1200px) {
+  .v2 #view { --view-pad: 28px; }
+  .v2 .banner:has(+ #main > #view) { width: min(1040px, 100% - 56px); }
+}
+/* 兩欄格線後面接卡片時中間要有間距（卡片的下外距在格線裡是 0） */
+.v2 #view .route > :is(.grid, .layout, .kpis):not(:last-child) { margin-bottom: 14px; }
+.v2 .page-head { margin: 0 0 14px; }
+.v2 .page-head .sub { margin-top: 0; }
+/* 白字放在實心品牌色上（舊版用 --accent 當底，深色主題下白字對比不夠） */
+.v2 .btn.primary { background: var(--brand-solid); border-color: var(--brand-solid); color: var(--on-solid); }
+.v2 .btn.primary:hover { background: color-mix(in srgb, var(--brand-solid) 85%, #000); }
+.v2 .station:not(.pending)::before, .v2 .hl::before { background: var(--brand-solid); color: var(--on-solid); }
+.v2 .hl.flagged::before { background: var(--crit); color: var(--bg); }
+/* 短標籤（4～5 個字）不要被右邊的長數值擠成一個字一行 */
+.v2 #view .kv .k { min-width: 5em; }
+/* 手機：新版把收合列排成 flex 後原生的 ▸ 會不見；舊版頁面靠它看出可以點開。.ev1、.report-item 本來就沒有箭頭 */
+@media (max-width: 767px) { .v2 #view details:not(.ev-d, .ev1, .report-item) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
+/* 跟新版元件撞名的舊 class：新聞頁的 .n（總經格標題、分頁則數）、.ev-list */
+.v2 .mt .n, .v2 .ftab .n { white-space: normal; }
+.v2 .mt .n::after, .v2 .ftab .n::after { content: none; }
+.v2 #view .ev-list { gap: 0; }
+/* 回到最上面：只在平板、桌面（手機底部已經有導覽和記帳鈕） */
+.v2 .to-top { min-height: var(--touch-min); bottom: 24px; background: var(--card); border-color: var(--control-line); color: var(--ink); }
+@media (max-width: 767px) { .v2 .to-top { display: none; } }
 
 /* ══ 動態（DESIGN 5.1）══
    全部放在這裡：只有系統沒有要求減少動態、而且根元素沒有 .motion-off（頁內開關、?reduce）時才生效。

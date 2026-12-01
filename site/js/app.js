@@ -1,9 +1,6 @@
-// 外殼：分頁切換（#/overview…）、重新整理、深淺色、離線提示、service worker。
-import { clearCache, offlineSources } from "./data.js";
-import { clearFugle } from "./fugle.js";
-import { clearPrivate } from "./private.js";
-import { IS_DEV } from "./config.js";
-import { el, taipeiTime } from "./fmt.js";
+// 路由：分頁切換（#/overview…）、換頁轉場與捲動位置、service worker。外框在 shell.js。
+import { initShell, setPage, transition, focusTitle, updateBanner, openDataStatus } from "./shell.js";
+import { el } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
 
 const ROUTES = {
@@ -14,7 +11,7 @@ const ROUTES = {
   calc: { title: "試算", load: () => import("./pages/calc.js") },
   news: { title: "新聞", load: () => import("./pages/news.js") },
   analysis: { title: "分析", load: () => import("./pages/analysis.js") },
-  // 機會頁不放進上方分頁（九個已滿），從分析頁與首頁市場狀態卡連過來；分頁列亮「分析」
+  // 機會頁不放進導覽（九個已滿），從分析頁與首頁市場狀態卡連過來；導覽亮「分析」
   opportunity: { title: "機會", nav: "analysis", load: () => import("./pages/opportunity.js") },
   reports: { title: "報告歷史", load: () => import("./pages/reports.js") },
   charts: { title: "K 線", load: () => import("./pages/charts.js") },
@@ -23,101 +20,127 @@ const ROUTES = {
 const ALIASES = { funds: "calc" };
 
 const view = document.getElementById("view");
-const banner = document.getElementById("banner");
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let seq = 0;
+let cleanup = null; // 目前頁 render 回傳的收尾函式，換掉前呼叫
 
-async function route() {
+function dispose() {
+  const fn = cleanup;
+  cleanup = null;
+  try {
+    fn?.();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function parse() {
   const [raw, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
   const name = ALIASES[raw] || raw;
   const key = ROUTES[name] ? name : "overview";
-  const arg = decodeURIComponent(rest.join("/"));
-  const navKey = ROUTES[key].nav || key;
-  for (const a of document.querySelectorAll("nav.tabs a")) {
-    if (a.dataset.route === navKey) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  }
-  document.title = `${ROUTES[key].title}｜股票儀表板`;
+  return { raw, key, navKey: ROUTES[key].nav || key, arg: decodeURIComponent(rest.join("/")) };
+}
+
+// 上一頁／下一頁要回到原本捲到的地方：每個瀏覽紀錄記一個編號，離開時存位置（瀏覽器自己的還原關掉，內容是非同步長出來的）
+history.scrollRestoration = "manual";
+const positions = new Map();
+let entry = 0, nextEntry = Date.now();
+function visit() {
+  if (entry) positions.set(entry, { y: scrollY, h: view.offsetHeight });
+  const seen = history.state?.k;
+  entry = seen || ++nextEntry;
+  if (!seen) history.replaceState({ k: entry }, "");
+  return seen ? positions.get(seen) : null;
+}
+
+// 等畫面上的「讀取中」都不見（收合起來看不到的不算）
+const settled = (root) => new Promise((resolve) => {
+  let observer = null;
+  const check = () => {
+    if ([...root.querySelectorAll(".loading")].some((n) => n.getClientRects().length)) return;
+    observer.disconnect();
+    resolve();
+  };
+  observer = new MutationObserver(check);
+  observer.observe(root, { childList: true, subtree: true, attributes: true });
+  setTimeout(check, 0);
+});
+
+// 畫一頁到自己的容器裡：被後來的換頁取代時，舊的結果只會寫進已經拿掉的容器，蓋不到新頁
+async function draw(box, mod, arg, token) {
+  const alive = () => token === seq;
+  box.replaceChildren();
+  const out = await mod.render(box, { arg, alive });
+  if (typeof out !== "function") return;
+  if (alive()) cleanup = out;
+  else out();
+}
+
+const failed = (box, e) => {
+  console.error(e);
+  box.replaceChildren(errorBox(e, () => route({ reload: true })));
+};
+
+async function route({ first = false, reload = false } = {}) {
+  const { raw, key, navKey, arg } = parse();
   const token = ++seq;
-  view.replaceChildren(loading());
-  try {
-    const mod = await ROUTES[key].load();
+  const restore = reload ? null : visit();
+  if (!reload) setPage({ key, navKey, title: ROUTES[key].title, first });
+
+  const box = el("div", { class: "route" });
+  let mod = null, error = null;
+  const load = ROUTES[key].load().then((m) => { mod = m; }, (e) => { error = e; });
+  // 模組多半已經在快取：等得到就不閃「讀取中」
+  await Promise.race([load, wait(first ? 0 : 250)]);
+  if (token !== seq) return;
+  box.append(loading());
+
+  const mount = () => {
     if (token !== seq) return;
-    view.replaceChildren();
-    await mod.render(view, { arg, alive: () => token === seq });
-  } catch (e) {
-    console.error(e);
-    if (token === seq) view.replaceChildren(errorBox(e, route));
-  }
-  updateBanner();
-}
+    dispose();
+    // 重畫與回上一頁：先撐住原本的高度，捲動位置才不會被縮短的頁面拉走
+    view.style.minHeight = reload ? `${view.offsetHeight}px` : restore ? `${restore.h}px` : "";
+    view.replaceChildren(box);
+    if (first || reload) return;
+    scrollTo({ top: restore?.y ?? 0, behavior: "instant" });
+    focusTitle();
+  };
+  if (first || reload) mount();
+  else await transition(mount);
+  if (token !== seq) return;
 
-function updateBanner() {
-  const parts = [];
-  if (IS_DEV) parts.push("本機測試：儀表板資料讀 site/dev-data/（不是線上資料）");
-  if (!navigator.onLine) parts.push("目前離線");
-  const off = offlineSources();
-  if (off.length) {
-    const at = off.map(([, t]) => t).filter(Boolean).sort()[0];
-    parts.push(`顯示上次成功讀取的資料${at ? `（${taipeiTime(at)}）` : ""}：${off.map(([s]) => s).join("、")}`);
-  }
-  banner.hidden = !parts.length;
-  banner.replaceChildren(...parts.map((p) => el("div", {}, p)));
-}
-
-// 深淺色：跟系統 → 深色 → 淺色
-const THEMES = ["auto", "dark", "light"];
-const THEME_LABEL = { auto: "跟系統", dark: "深色", light: "淺色" };
-function store(k, v) {
+  await load;
+  if (token !== seq) return;
   try {
-    if (v === undefined) return localStorage.getItem(k);
-    localStorage.setItem(k, v);
-  } catch {
-    return null;
+    if (error) throw error;
+    await draw(box, mod, arg, token);
+  } catch (e) {
+    if (token === seq) failed(box, e);
   }
+  if (token !== seq) return;
+  updateBanner();
+  const release = () => {
+    if (token === seq) view.style.minHeight = "";
+  };
+  if (reload) {
+    await settled(box);
+    release();
+  } else {
+    // 回上一頁時內容還在長：等讀完（最多 8 秒）再放開高度，並把捲動位置補回去
+    Promise.race([settled(box), wait(8000)]).then(() => {
+      if (token !== seq) return;
+      if (restore && Math.abs(scrollY - restore.y) > 1 && scrollY < restore.y) scrollTo({ top: restore.y, behavior: "instant" });
+      release();
+    });
+  }
+  if (raw === "data-status") openDataStatus();
 }
-function applyTheme(t) {
-  if (t === "auto") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = t;
-  const btn = document.getElementById("theme");
-  btn.textContent = `◐ ${THEME_LABEL[t]}`;
-  btn.setAttribute("aria-label", `配色：${THEME_LABEL[t]}（點一下切換）`);
-  document.dispatchEvent(new Event("themechange"));
-}
-let theme = THEMES.includes(store("theme")) ? store("theme") : "auto";
-applyTheme(theme);
-document.getElementById("theme").addEventListener("click", () => {
-  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-  store("theme", theme);
-  applyTheme(theme);
-});
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => document.dispatchEvent(new Event("themechange")));
 
-function refresh() {
-  clearCache();
-  clearFugle();
-  clearPrivate();
-  route();
-}
-document.getElementById("refresh").addEventListener("click", refresh);
-document.addEventListener("refresh-request", refresh);
-window.addEventListener("hashchange", route);
-window.addEventListener("online", updateBanner);
-window.addEventListener("offline", updateBanner);
-document.addEventListener("data-settled", updateBanner);
-
-// 回到最上面：往下捲超過一個畫面才出現（每一頁都有）
-const toTop = el("button", { class: "to-top", type: "button", "aria-label": "回到最上面", title: "回到最上面", hidden: true }, "↑ 頂端");
-toTop.addEventListener("click", () => {
-  scrollTo({ top: 0 });
-  document.querySelector("main")?.focus({ preventScroll: true });
-});
-document.body.append(toTop);
-const updateToTop = () => { toTop.hidden = scrollY < 400; };
-window.addEventListener("scroll", updateToTop, { passive: true });
-window.addEventListener("hashchange", updateToTop);
+initShell({ rerender: () => route({ reload: true }) });
+window.addEventListener("hashchange", () => route());
 
 if ("serviceWorker" in navigator && !new URLSearchParams(location.search).has("nosw")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
-route();
+route({ first: true });

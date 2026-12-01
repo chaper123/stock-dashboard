@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>全站外框與路由</title></head>
+<body>
+<h1>全站外框與路由（site/js/shell.js、app.js、sw.js，docs/DESIGN.md 第 6、10 節）</h1>
+<p>下面的框是正式網站（<code>/site/index.html?nosw</code>，讀正式資料），要連得上網路。跑的時候不要點框裡的東西；不會送出任何表單。</p>
+<iframe id="site" title="受測網站" style="width:1280px;height:700px;border:1px solid #888"></iframe>
+<script type="module">
+import { results, eq, ok, report } from "./harness.js";
+
+const frame = document.getElementById("site");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const win = () => frame.contentWindow;
+const doc = () => frame.contentDocument;
+const $ = (sel) => doc().querySelector(sel);
+const $$ = (sel) => [...doc().querySelectorAll(sel)];
+
+async function waitFor(pred, what, ms = 25000) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    try {
+      if (pred()) return;
+    } catch { /* 頁面還沒準備好 */ }
+    await sleep(60);
+  }
+  throw new Error(`等不到：${what}`);
+}
+// 目前頁畫完：容器裡有東西、看得到的「讀取中」都不見
+const drawn = () => !!$("#view .route > *") && !$$("#view .loading").some((n) => n.getClientRects().length);
+const settle = async () => {
+  await sleep(200);
+  await waitFor(drawn, `畫完 ${win().location.hash}`);
+};
+const go = async (hash) => {
+  win().location.hash = hash;
+  await sleep(450); // 換頁淡出淡入
+  await settle();
+};
+const load = async (hash, width = 1280) => {
+  frame.style.width = `${width}px`;
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = `/site/index.html?nosw${hash}`;
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "載入網站");
+  await settle();
+};
+const key = (target, k) => target.dispatchEvent(new (win().KeyboardEvent)("keydown", { key: k, bubbles: true, cancelable: true }));
+
+async function atest(name, fn) {
+  try {
+    await fn();
+    results.push([name, true, ""]);
+  } catch (e) {
+    results.push([name, false, e.message]);
+  }
+}
+
+const PAGES = { overview: "總覽", holdings: "持倉", assets: "資產", charts: "K 線", record: "記帳", analysis: "分析", news: "新聞", reports: "報告歷史", calc: "試算" };
+const NAVS = [".side-nav", ".bnav", "#more-sheet"];
+// 三處導覽：有這一頁連結的要剛好標它，沒有的一個都不標
+const currentIn = (sel) => $$(`${sel} [aria-current="page"]`).map((a) => a.dataset.route);
+const expectCurrent = (route) => {
+  for (const sel of NAVS) eq(currentIn(sel), $(`${sel} a[data-route="${route}"]`) ? [route] : [], `${sel} ${route}`);
+};
+
+const kept = ["theme", "motion"].map((k) => [k, localStorage.getItem(k)]);
+
+// ── sw.js 的檔案清單（addAll 有一個抓不到就整個安裝失敗；少列一個，離線就打不開）
+const text = async (path) => {
+  const res = await fetch(path, { cache: "reload" });
+  if (!res.ok) throw new Error(`${path} HTTP ${res.status}`);
+  return res.text();
+};
+const sw = await text("/site/sw.js");
+const SHELL_FILES = [...sw.slice(sw.indexOf("const SHELL_FILES = ["), sw.indexOf("];", sw.indexOf("const SHELL_FILES = ["))).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+const local = (url) => (url.origin === location.origin && url.pathname.startsWith("/site/") ? url.pathname.slice("/site/".length) : null);
+
+async function referenced() {
+  const base = new URL("/site/", location.origin);
+  const found = new Set(), queue = [];
+  const add = (ref, from) => {
+    if (!ref || ref.startsWith("#")) return;
+    const url = new URL(ref, from);
+    url.hash = url.search = "";
+    const path = local(url);
+    if (!path || found.has(path)) return;
+    found.add(path);
+    if (/\.(js|html|webmanifest)$/.test(path)) queue.push(url);
+  };
+  for (const page of ["index.html", "preview-home.html"]) add(page, base);
+  while (queue.length) {
+    const url = queue.shift();
+    const body = await text(url.pathname);
+    if (url.pathname.endsWith(".html")) {
+      const parsed = new DOMParser().parseFromString(body, "text/html");
+      for (const n of parsed.querySelectorAll("link[href], script[src], img[src]")) add(n.getAttribute("href") || n.getAttribute("src"), url);
+    } else if (url.pathname.endsWith(".webmanifest")) {
+      for (const icon of JSON.parse(body).icons) add(icon.src, url);
+    } else {
+      for (const m of body.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) add(m[1], url);
+    }
+  }
+  return [...found].sort();
+}
+
+await atest("SHELL_FILES 涵蓋 index.html、preview-home.html 的引用、import 圖與 manifest 圖示", async () => {
+  const need = await referenced();
+  ok(need.includes("js/shell.js") && need.includes("js/pages/overview.js") && need.includes("icons/maskable-512.png"), `引用圖不完整：${need.length} 個`);
+  eq(need.filter((p) => !SHELL_FILES.includes(p)), [], "清單少了");
+});
+await atest("SHELL_FILES 每個檔案都存在", async () => {
+  const bad = [];
+  for (const p of SHELL_FILES) {
+    const res = await fetch(new URL(p, new URL("/site/", location.origin)), { method: "HEAD", cache: "reload" });
+    if (!res.ok) bad.push(p);
+  }
+  eq(bad, []);
+});
+
+// ── 靜態頁面
+await atest("index.html：沒有示意字樣、函式庫保留 SRI、main 裡放 #view", async () => {
+  const body = await text("/site/index.html");
+  ok(!/proto-note|side-foot|改版示意|preview-home|index\.html#/.test(body), "還有示意用的字或連結");
+  eq((body.match(/integrity="sha384-/g) || []).length, 2, "SRI 數量");
+  ok(/<main id="main" tabindex="-1">\s*<div id="view"><\/div>/.test(body), "main > #view");
+  eq([...body.matchAll(/name="theme-color" content="(#\w+)"/g)].map((m) => m[1]), ["#0b0d12", "#f5f6fa"]);
+  const manifest = JSON.parse(await text("/site/manifest.webmanifest"));
+  eq([manifest.theme_color, manifest.background_color], ["#0b0d12", "#0b0d12"]);
+});
+
+// ── 路由
+await atest("第一次打開：不搶焦點", async () => {
+  await load("#/overview");
+  ok(doc().activeElement === doc().body, `焦點在 ${doc().activeElement.tagName}#${doc().activeElement.id}`);
+});
+
+for (const [route, title] of Object.entries(PAGES)) {
+  await atest(`#/${route}：頂列 h1、分頁標題、三處導覽高亮、整頁一個 h1、焦點`, async () => {
+    const changed = win().location.hash !== `#/${route}`;
+    if (changed) await go(`#/${route}`);
+    eq($("#page-title").textContent, title);
+    eq(doc().title, `${title}｜股票儀表板`);
+    expectCurrent(route);
+    // 報告全文是 Markdown，裡面的標題不算頁面標題
+    eq($$("h1").filter((h) => !h.closest(".md")).map((h) => h.id), ["page-title"]);
+    if (changed) eq([doc().activeElement.id, win().scrollY], ["page-title", 0], "換頁焦點與捲回頂端");
+    eq($$("#view > *").length, 1, "只留一個頁面容器");
+    const inSheet = !!$(`#more-sheet a[data-route="${route}"]`);
+    eq([$("#more-btn").classList.contains("has-current"), $(".more-cur").textContent], [inSheet, inSheet ? title : ""], "「更多」");
+  });
+}
+
+await atest("#/funds 是試算（舊網址）", async () => {
+  await go("#/funds");
+  eq($("#page-title").textContent, "試算");
+  expectCurrent("calc");
+});
+await atest("#/opportunity：標題「機會」，導覽高亮「分析」，「更多」下寫「機會」", async () => {
+  await go("#/opportunity");
+  eq($("#page-title").textContent, "機會");
+  expectCurrent("analysis");
+  eq([$("#more-btn").classList.contains("has-current"), $(".more-cur").textContent], [true, "機會"]);
+});
+await atest("看不懂的網址回總覽", async () => {
+  await go("#/nope");
+  eq($("#page-title").textContent, "總覽");
+  expectCurrent("overview");
+});
+
+await atest("快速連點：舊頁晚到的結果不會蓋掉新頁", async () => {
+  for (const hash of ["#/charts", "#/news", "#/analysis", "#/assets"]) {
+    win().location.hash = hash;
+    await sleep(40);
+  }
+  await sleep(600);
+  await settle();
+  await sleep(3000); // 讓前面幾頁的非同步工作回來
+  eq($("#page-title").textContent, "資產");
+  eq($$("#view > *").length, 1);
+  const subs = $$("#view .page-head .sub").map((n) => n.textContent);
+  eq(subs.length, 1);
+  ok(subs[0].startsWith("帳本裡現金的來去"), subs[0]);
+  expectCurrent("assets");
+});
+
+await atest("換頁捲回頂端；上一頁回到原本的位置", async () => {
+  await go("#/news");
+  await sleep(500);
+  const max = doc().documentElement.scrollHeight - frame.clientHeight;
+  ok(max > 600, `新聞頁太短，測不了（可捲 ${max}）`);
+  win().scrollTo({ top: 500, behavior: "instant" });
+  await sleep(100);
+  await go("#/holdings");
+  eq(win().scrollY, 0, "新的一頁從頂端開始");
+  win().history.back();
+  await sleep(450);
+  await waitFor(() => $("#page-title").textContent === "新聞", "回到新聞");
+  await settle();
+  await waitFor(() => Math.abs(win().scrollY - 500) <= 2, `回到 500，現在 ${win().scrollY}`, 10000);
+});
+
+await atest("跳到主要內容：焦點到 main，網址不變", async () => {
+  await go("#/holdings");
+  $("a.skip").click();
+  await sleep(200);
+  eq([doc().activeElement.id, win().location.hash, $("#page-title").textContent], ["main", "#/holdings", "持倉"]);
+});
+
+await atest("焦點：移到頂列的按鈕和標題不會把頁面往上捲；內容裡的焦點不停在頂列下面", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/news", width);
+    await sleep(500);
+    await waitFor(() => $(".tb-state"), "頂列資料狀態");
+    $("#main").focus(); // 「跳到主要內容」：停在頂端，內容不被頂列蓋住
+    eq(win().scrollY, 0, `${width} 跳到主要內容`);
+    for (const sel of ["#refresh", ".tb-state", "#page-title"]) {
+      win().scrollTo({ top: 500, behavior: "instant" });
+      $(sel).focus();
+      eq(win().scrollY, 500, `${width} ${sel}`);
+    }
+    const bar = $(".topbar").getBoundingClientRect().bottom;
+    const target = $$("#view a[href]").find((a) => a.getBoundingClientRect().top > bar + 200);
+    ok(target, "找不到可測的連結");
+    win().scrollBy({ top: target.getBoundingClientRect().top + 300, behavior: "instant" }); // 捲到連結在畫面上方之外
+    target.focus();
+    await sleep(100);
+    ok(target.getBoundingClientRect().top >= bar - 1, `${width}：焦點在頂列下面（${Math.round(target.getBoundingClientRect().top)} < ${Math.round(bar)}）`);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("↻：aria-busy、整頁重畫、✓ 已更新或 ▲，不改捲動位置", async () => {
+  await go("#/news");
+  await sleep(500);
+  win().scrollTo({ top: 300, behavior: "instant" });
+  const old = $("#view > .route");
+  const btn = $("#refresh");
+  btn.focus({ preventScroll: true });
+  btn.click();
+  eq([btn.getAttribute("aria-busy"), btn.getAttribute("aria-disabled")], ["true", "true"]);
+  eq($("#reloaded").textContent, "重新讀取中…");
+  await waitFor(() => !btn.hasAttribute("aria-busy"), "重讀完成", 30000);
+  ok(/^(✓ 已更新|▲ 部分讀不到) \d\d:\d\d$/.test($("#reloaded").textContent), $("#reloaded").textContent);
+  ok($("#view > .route") !== old && drawn(), "沒有重畫");
+  eq(win().scrollY, 300);
+  ok(doc().activeElement === btn, "焦點留在 ↻");
+});
+
+await atest("refresh-request（金鑰、記帳寫入後）走同一條；重讀途中再要求不會丟掉", async () => {
+  const btn = $("#refresh");
+  const fire = () => doc().dispatchEvent(new (win().CustomEvent)("refresh-request"));
+  const seen = new Set();
+  const watch = new (win().MutationObserver)(() => $("#view > .route") && seen.add($("#view > .route")));
+  watch.observe($("#view"), { childList: true });
+  fire();
+  eq(btn.getAttribute("aria-busy"), "true");
+  await sleep(50);
+  fire();
+  await waitFor(() => !btn.hasAttribute("aria-busy"), "重讀完成", 45000);
+  watch.disconnect();
+  eq(seen.size, 2, "重畫次數");
+});
+
+await atest("資料狀態：頂列膠囊打開面板，焦點進去、背景 inert，Esc 關掉焦點回來，網址不變", async () => {
+  await go("#/holdings");
+  const pill = $(".tb-state");
+  pill.focus();
+  pill.click();
+  const dlg = $("#status-dlg");
+  ok(!dlg.hidden && dlg.classList.contains("open"), "面板沒打開");
+  ok(dlg.contains(doc().activeElement), "焦點沒進面板");
+  eq([$(".col").inert, $(".side").inert], [true, true], "背景 inert");
+  await waitFor(() => dlg.querySelector("ul.health li"), "逐項清單");
+  ok(dlg.textContent.includes("共用帳本"), "少了共用帳本");
+  key(doc(), "Escape");
+  await waitFor(() => dlg.hidden, "面板收掉", 3000);
+  eq([$(".col").inert, doc().activeElement.classList.contains("tb-state"), win().location.hash], [false, true, "#/holdings"]);
+});
+
+await atest("手機寬度「更多」→ 資料狀態：選單收起、面板打開，關掉焦點回「更多」", async () => {
+  await load("#/holdings", 375);
+  $("#more-btn").click();
+  ok(!$("#more-sheet").hidden, "更多沒打開");
+  $(".sheet-data").click();
+  ok($("#more-sheet").hidden && !$("#status-dlg").hidden, "沒有換成資料狀態面板");
+  $("#status-dlg .dlg-close").click();
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  eq(doc().activeElement.id, "more-btn");
+});
+
+await atest("手機「更多」裡換頁：選單收起、焦點到本頁標題", async () => {
+  $("#more-btn").click();
+  $('#more-sheet a[data-route="reports"]').click();
+  await sleep(450);
+  await settle();
+  eq([$("#more-sheet").hidden, $("#page-title").textContent, doc().activeElement.id], [true, "報告歷史", "page-title"]);
+});
+
+await atest("換配色發 themechange（K 線、資產圖靠它換色），K 線色票照紅漲綠跌", async () => {
+  await load("#/holdings");
+  let count = 0;
+  doc().addEventListener("themechange", () => count++);
+  const css = () => win().getComputedStyle(doc().documentElement);
+  const read = () => Object.fromEntries(["--candle-up", "--candle-down", "--up", "--down", "--ma1", "--ma2", "--marker", "--accent", "--surface", "--band"].map((k) => [k, css().getPropertyValue(k).trim()]));
+  $("#settings-btn").click();
+  const seen = [];
+  for (const name of ["深色", "淺色"]) {
+    $$("#set-theme button").find((b) => b.textContent === name).click();
+    const v = read();
+    seen.push(v["--candle-up"]);
+    eq([v["--candle-up"], v["--candle-down"]], [v["--up"], v["--down"]], name);
+    for (const k of ["--candle-up", "--candle-down", "--ma1", "--ma2", "--marker", "--accent", "--surface"]) ok(/^#[0-9a-f]{6}$/i.test(v[k]), `${name} ${k}=${v[k]}`);
+    ok(/^\d+, \d+, \d+$/.test(v["--band"]), `${name} --band=${v["--band"]}`);
+  }
+  eq(seen, ["#ff6b6b", "#c02a27"]);
+  eq(count, 2, "themechange 次數");
+  key(doc(), "Escape");
+});
+
+for (const [k, v] of kept) {
+  if (v === null) localStorage.removeItem(k);
+  else localStorage.setItem(k, v);
+}
+await atest("沒有註冊 service worker（?nosw）", async () => {
+  eq(String(win().navigator.serviceWorker.controller), "null");
+});
+report();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-/* 設計改版第二版的 token（docs/DESIGN.md 第 4、5 節）。目前只有 preview-home.html 載入，正式九頁不受影響。
+/* 設計改版第二版的 token（docs/DESIGN.md 第 4、5 節）。正式網站（index.html）和 preview-home.html 都載入。
    載入順序：tokens.css → app.css → v2.css。選擇器都掛在 :root.v2 上，所以先載入也蓋得過 app.css 的同名變數。
    三層：基礎色 --p-*（只給這個檔自己用）、語意色（CSS 與 JS 只用這層）、元件色（--hero-*、--nav-* 等）。
    深色的兩段（系統深色、手動深色）要一字不差，tests/web/tokens.html 會比對。
@@ -46,6 +46,7 @@
   --pill-fill: #d9d3f8;
   --skel-a: #eceef4; --skel-b: #f7f8fb;
   --hover-glow: 0 8px 28px rgba(84, 66, 208, .12);
+  --band: 84, 66, 208; /* K 線均線帶：品牌色的 R, G, B（charts.js 自己組 rgba） */
 }
 
 /* ── 語意色：系統深色 ─────────────────────────────────── */
@@ -72,6 +73,7 @@
     --pill-fill: #373369;
     --skel-a: #1a1f2b; --skel-b: #232a3a;
     --hover-glow: 0 10px 30px rgba(139, 124, 255, .14);
+    --band: 139, 124, 255;
   }
 }
 
@@ -98,6 +100,7 @@
     --pill-fill: #373369;
     --skel-a: #1a1f2b; --skel-b: #232a3a;
     --hover-glow: 0 10px 30px rgba(139, 124, 255, .14);
+    --band: 139, 124, 255;
 }
 
 /* ── 跟主題無關：線的顏色、舊名對應、字級、圓角、間距、版面、動態 ── */
@@ -107,6 +110,13 @@
   --plane: var(--bg); --surface: var(--card); --surface-2: var(--raised);
   --muted: var(--muted-ink); --axis: var(--line-2); --ring: var(--line);
   --accent: var(--brand-ink); --good: var(--ink-2); /* 「正常」是中性色：綠色在台股代表跌 */
+  /* K 線（紅漲綠跌，同 --up／--down）、均線、成交標記 */
+  --candle-up: var(--up); --candle-down: var(--down); --ma1: var(--c-VOO); --ma2: var(--c-GOOGL); --marker: var(--warn-ink);
+  /* 買點區標籤：品牌紫由淺到實心（舊版是藍色系） */
+  --z1-bg: color-mix(in srgb, var(--brand) 14%, var(--card)); --z1-ink: var(--brand-ink);
+  --z2-bg: color-mix(in srgb, var(--brand) 30%, var(--card)); --z2-ink: var(--ink);
+  --z3-bg: var(--brand-solid); --z3-ink: var(--on-solid);
+  --starter-bg: color-mix(in srgb, var(--brand) 8%, var(--card)); --starter-ink: var(--brand-ink);
 
   --fs-hero: 44px; --fs-stat: 26px; --fs-lead: 18px; --fs-title: 15px; --fs-body: 15px; --fs-sub: 13px; --fs-axis: 12px;
   --r-1: 28px; --r-2: 22px; --r-3: 14px; --r-ctl: 12px; --r-xs: 6px; --r-pill: 999px;
