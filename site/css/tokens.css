@@ -1,4 +1,4 @@
-/* 設計改版第二版的 token（docs/DESIGN.md 第 4、5 節）。正式網站（index.html）和 preview-home.html 都載入。
+/* 設計改版第二版的 token（docs/DESIGN.md 第 4、5 節）。index.html 載入。
    載入順序：tokens.css → app.css → v2.css。選擇器都掛在 :root.v2 上，所以先載入也蓋得過 app.css 的同名變數。
    三層：基礎色 --p-*（只給這個檔自己用）、語意色（CSS 與 JS 只用這層）、元件色（--hero-*、--nav-* 等）。
    深色的兩段（系統深色、手動深色）要一字不差，tests/web/tokens.html 會比對。

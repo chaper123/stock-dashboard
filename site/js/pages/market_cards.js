@@ -1,184 +1,24 @@
-// 總覽：午間一站式（docs/PIVOT.md 第 3 節），由上到下：招呼與今日一句、我的資產、本月紀律、今天的重點、
-// 台股盤中、隔夜美股與總經、行事曆、市場背景，最後是資料狀態。每一塊各自讀資料、各自失敗。
+// 總覽（home_v2.js）沿用的資訊卡：台股盤中、隔夜美股與總經、行事曆、近期除權息、市場背景、資料狀態。
+// 資料狀態卡外框的資料狀態面板（shell.js）也用。每張卡自己讀資料，失敗由呼叫端處理。
 import {
-  loadSettings, loadTrades, loadDca, loadMeta, loadFearGreed, loadNavHistory, loadIndex, loadDaily, loadCalendar, loadFx, loadHoldings, loadDividends, loadUsDividends,
+  loadSettings, loadDca, loadMeta, loadFearGreed, loadNavHistory, loadIndex, loadDaily, loadCalendar, loadFx, loadHoldings, loadDividends, loadUsDividends,
 } from "../data.js";
 import { nearbyDividendEvents } from "../dividends.js";
-import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { marketCard } from "../market.js";
-import { riskCard } from "../checkup.js";
-import { loadFugle, getKey, fugleSettings, fugleUsable, quoteTime, FUGLE_NOTE } from "../fugle.js";
-import { discipline, dcaFor, nextDepositDate, nextCheckDate } from "../discipline.js";
-import { loadNewsView, sentimentParts, newsWhen, laterNsf } from "../news.js";
-import { highlightsCard } from "./news.js";
+import { loadFugle, getKey, fugleUsable, quoteTime, FUGLE_NOTE } from "../fugle.js";
+import { dcaFor, nextDepositDate, nextCheckDate } from "../discipline.js";
+import { loadNewsView, sentimentParts, newsWhen } from "../news.js";
 import { cnnReading, gaugeBlock, pocketBlock } from "../gauge.js";
-import {
-  el, twd, pct, price, int, taipeiTime, shortDate, taipeiToday, daysBetween, tone, signed, isNum,
-} from "../fmt.js";
-import { slot, card, kv, notice } from "../ui.js";
-import { DISCIPLINE as D, NAMES, TRACK, NO_DIVIDEND } from "../config.js";
-import { loadStatus, marketItem, statusLine, datasetKind, newsKind, worst, STATUS } from "../status.js";
+import { el, twd, pct, price, taipeiTime, shortDate, taipeiToday, daysBetween, tone, signed, isNum } from "../fmt.js";
+import { card, kv, notice } from "../ui.js";
+import { NAMES, TRACK, NO_DIVIDEND } from "../config.js";
+import { loadStatus, statusLine, datasetKind, newsKind, worst, STATUS } from "../status.js";
 
-export async function render(root) {
-  slot(root, greetingCard);
-  const grid = el("div", { class: "grid two" });
-  root.append(grid);
-  slot(grid, assetsCard);
-  slot(grid, disciplineCard);
-  slot(root, async () => {
-    const [v, st] = await Promise.all([loadNewsView(), loadStatus()]);
-    return highlightsCard(v, { link: true, later: await laterNsf(v).catch(() => null), st });
-  });
-  const grid2 = el("div", { class: "grid two" });
-  root.append(grid2);
-  slot(grid2, twCard);
-  slot(grid2, usMacroCard);
-  // 左欄：行事曆與近期除權息疊在一起（桌面版行事曆卡下面本來就有空位），右欄市場背景；手機寬度依序是行事曆、近期除權息、市場背景
-  const stack = el("div", { class: "stack" });
-  grid2.append(stack);
-  slot(stack, calendarCard);
-  slot(stack, dividendEventsCard);
-  slot(grid2, backgroundCard);
-  slot(root, marketCard); // 市場狀態（docs/INSIGHTS.md 3.2）
-  slot(root, riskCard); // 風險燈號（3.3）
-  slot(root, healthCard);
-}
-
-const uniq = (xs) => [...new Set(xs.filter(Boolean))];
-
-// 台北時間的小時
-function taipeiHour() {
-  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", hour: "numeric", hourCycle: "h23" }).format(new Date()));
-}
-
-async function greetingCard() {
-  const h = taipeiHour();
-  const hello = h >= 5 && h < 11 ? "早安" : h >= 11 && h < 18 ? "午安" : "晚安";
-  const today = taipeiToday();
-  const wd = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", weekday: "long" }).format(new Date());
-  const v = await loadNewsView().catch(() => null);
-  const line = v?.todayLine;
-  const w = v && newsWhen(v);
-  const old = w && !w.fresh; // R01：不是今天的晨報，標出是哪一天寫的
-  return el("section", { class: "card greet" },
-    el("div", { class: "greet-hello" }, `${hello}！`),
-    el("div", { class: "small muted" }, `${today.replace(/-/g, "/")} ${wd}`),
-    line ? el("p", { class: `greet-line${old ? " muted" : ""}` }, old ? `${w.name}：${line}` : line)
-      : el("p", { class: "greet-line muted" }, "今日一句：新聞晨報 11:30 版上線後顯示。"),
-    el("p", { class: "disclaimer-line" }, "內容是依自訂規則的提醒與資訊整理，不是投資建議。"));
-}
-
-// 我的資產（R07、R09、R14）：缺匯率、價格或可用資金時標「部分資產」，不把缺的當 0；
-// 損益是證券損益折台幣（成本與市值用同一匯率，不含匯差）；資料時間標在卡片上
-async function assetsCard() {
-  const [pf, st, S, rz] = await Promise.all([loadPortfolio(), loadSettings().catch((e) => e), loadStatus(), loadRealized().catch((e) => e)]);
-  const pool = st instanceof Error ? null : st.pool;
-  const t = pf.totals;
-  const total = t.mvTwd + (pool || 0);
-  const today = taipeiToday();
-  const missing = [...pf.missing, ...(pool == null ? ["可用資金（帳本讀不到）"] : [])];
-  const partial = missing.length > 0;
-  const ok = (m) => pf.positions.filter((p) => p.market === m && !p.error);
-  const twAs = uniq(ok("tw").map((p) => p.asOf)), usAs = uniq(ok("us").map((p) => p.asOf));
-  const when = [twAs.length && `台股 ${twAs.join("、")}`, usAs.length && `美股 ${usAs.join("、")}`,
-    pf.fx && `匯率 ${price(pf.fx.rate)}（${shortDate(pf.fx.date)}，市場中間價）`].filter(Boolean).join("；");
-  const hasUs = pf.positions.some((p) => p.market === "us");
-  // R14：價格、匯率、可用資金不是正常時，就地標狀態與資料時間（休市用最近交易日收盤是正常的）
-  const status = statusLine([marketItem(S, pf.positions, "tw", "台股"), marketItem(S, pf.positions, "us", "美股"),
-    hasUs && (pf.fx ? { kind: S.fx(pf.fx.date), what: "匯率", when: shortDate(pf.fx.date) }
-      : { kind: "fail", what: "匯率", note: "讀不到，美股沒有換算成台幣" }),
-    pool == null && { kind: "fail", what: "可用資金", note: "帳本讀不到" }]);
-  return card("我的資產",
-    el("div", { class: "tile" },
-      el("div", { class: "label" }, partial ? "部分資產：有資料讀不到，這不是完整總額" : "總資產（持倉市值＋可用資金）"),
-      el("div", { class: `value${partial ? " muted" : ""}` }, twd(total))),
-    partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分（原因見持倉頁）。`),
-    status,
-    kv(el("span", {}, "最近交易日漲跌", el("div", { class: "tiny" }, "各市場最近一個交易日對前一日，折台幣")),
-      el("span", { class: tone(t.dayChgTwd) }, signed(t.dayChgTwd, twd))),
-    kv(el("span", {}, "未實現損益", el("div", { class: "tiny" }, "證券損益折台幣，不含匯差")),
-      el("span", { class: tone(t.pnlTwd) }, `${signed(t.pnlTwd, twd)}（${pct(t.pnlPct)}）`)),
-    realizedRow(rz),
-    // R09：含匯差＝現在的台幣市值 − 歷史台幣成本；美股成本沒有實際台幣金額就標參考匯率
-    hasUs && fxPnlRow(t.withFx),
-    kv("持倉市值", `${twd(t.mvTwd)}（台股 ${twd(t.tw.mvTwd)}・美股 ${twd(t.us.mvTwd)}）`),
-    kv("可用資金", pool == null ? "讀不到" : twd(pool)),
-    kv("下次入金", st instanceof Error || !st.nextDeposit ? "—" : `${shortDate(st.nextDeposit)}（${daysBetween(today, st.nextDeposit)} 天後）`),
-    el("p", { class: "tiny" }, `資料時間：${when || "—"}。`,
-      "未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差的算法見持倉頁。持股與可用資金來自帳本（Google 試算表發布版，約 5 分鐘延遲）。"));
-}
-
-// 已實現損益（docs/REALIZED_PNL.md）：至少一筆賣出或有錯誤才顯示；交易紀錄讀不到寫「讀不到」，不讓整張卡失敗
-function realizedRow(rz) {
-  const label = el("span", {}, "已實現損益", el("div", { class: "tiny" }, "已賣出的部分，明細在持倉頁"));
-  if (rz instanceof Error) return kv(label, el("span", { class: "muted" }, "讀不到"));
-  if (rz.errors.length) return kv(label, el("span", { class: "muted" }, "算不出來（原因見持倉頁）"));
-  if (!rz.rows.length) return null;
-  return kv(label, el("span", { class: tone(rz.total) }, `${signed(rz.total, twd)}（${pct(rz.pct)}）`));
-}
-
-function fxPnlRow(w) {
-  if (!w?.complete) {
-    return kv(el("span", {}, "含匯差損益", el("div", { class: "tiny" }, "現在的台幣市值 − 當初的台幣成本")),
-      el("span", { class: "muted" }, `缺 ${w?.lack?.map((x) => x.code).join("、") || "資料"} 的台幣成本`));
-  }
-  return kv(el("span", {}, `含匯差損益${w.kind === "actual" ? "" : "（參考）"}`,
-    el("div", { class: "tiny" }, `現在的台幣市值 − 當初的台幣成本；${FX_KIND_LABEL[w.kind]}`)),
-  el("span", {}, el("span", { class: tone(w.pnl) }, `${signed(w.pnl, twd)}（${pct(w.pnlPct)}）`),
-    el("div", { class: "tiny" }, `其中匯率 ${signed(w.fxEffect, twd)}`)));
-}
-
-async function disciplineCard() {
-  const [trades, pf, v, dca, S, ...pairBars] = await Promise.all([loadTrades(), loadPortfolio(), loadNewsView().catch(() => null), loadDca().catch(() => null), loadStatus(),
-    loadDaily("tw", D.core).catch(() => null), loadDaily("tw", D.satellite).catch(() => null)]);
-  const today = taipeiToday();
-  // 檢查後繼續補足要用兩檔的日線算過去的偏離；任一檔讀不到就不判斷
-  const bars = pairBars.every(Boolean) ? { [D.core]: pairBars[0], [D.satellite]: pairBars[1] } : null;
-  const d = discipline({ trades, positions: pf.positions, today, dca, bars });
-  const ratio = Math.min(1, d.invested / d.deposit);
-  const status = !d.depositArrived && !d.invested
-    ? el("span", { class: "muted" }, `本月 ${shortDate(d.depositDate)} 入金後開始`)
-    : d.done ? el("span", { class: "badge b-ok" }, "✓ 本月已投入")
-      : el("span", { class: "badge b-warn" }, `⚠ 還差 ${twd(d.investedMin - d.invested)} 到 9 成（月底前，剩 ${d.daysLeft} 天）`);
-  const w = d.weights;
-  const target = (code) => `${Math.round(D.target[code] * 100)}%`;
-  const planText = d.plan.continued
-    ? `繼續補：${Number(d.plan.since.slice(5))} 月檢查時偏離 ${d.plan.devAtCheck >= 0 ? "+" : "−"}${Math.abs(d.plan.devAtCheck).toFixed(2)} 個百分點，之後還沒回到 ±${D.bandPts} 內：本月入金先補 ${d.plan.items[0][0]}（${twd(d.plan.items[0][1])}）`
-    : d.plan.mode === "rebalance"
-    ? `檢查月偏離超過 ${D.bandPts} 個百分點：本月入金先補 ${d.plan.items[0][0]}（${twd(d.plan.items[0][1])}）`
-    : `本月建議：${d.plan.items.map(([c, a]) => `${c} ${twd(a)}`).join("、")}（照目標比例）`
-      + (d.plan.overBand ? `；偏離已超過 ${D.bandPts} 個百分點，但不在檢查月，下次檢查再補` : "");
-  const bought = Object.entries(d.byCode).sort((a, b) => b[1] - a[1]).map(([c, a]) => `${c} ${twd(a)}`).join("、");
-  // R14：比例用的兩檔價格、定投金額不是正常時標出來
-  const pair = pf.positions.filter((p) => p.code === D.core || p.code === D.satellite);
-  const dataStatus = statusLine([marketItem(S, pair, "tw", "核心與衛星"),
-    !dca && { kind: "fail", what: "帳本「定投金額」", note: `讀不到，先用計畫的 ${twd(D.deposit)}` },
-    !bars && { kind: "missing", what: "核心與衛星的日線", note: "讀不到，檢查後繼續補足先不判斷" },
-    ...d.warnings.map((w) => ({ kind: "missing", what: "之前的偏離", note: w }))], { closed: false });
-  return card(`本月紀律（${Number(d.month.slice(5))} 月）`,
-    dataStatus,
-    el("div", { class: "spread" }, el("span", {}, `已投入 ${twd(d.invested)}／本月定投 ${twd(d.deposit)}`), status),
-    el("div", { class: "progress", role: "img", "aria-label": `已投入 ${Math.round(ratio * 100)}%` },
-      el("span", { style: { width: `${ratio * 100}%` } })),
-    d.extra > 0 && el("div", { class: "small" }, `其中定投 ${twd(d.dcaPart)}、自主加碼 ${twd(d.extra)}`),
-    el("div", { class: "small muted" }, d.done
-      ? `本月已買：${bought}；建議是 ${d.plan.items.map(([c, a]) => `${c} ${twd(a)}`).join("、")}`
-      : planText),
-    // R04：只留一個現在的答案（現在的價格即時算）；門檻用沒有四捨五入的數字判斷，顯示到小數兩位
-    w ? [
-      kv("核心：衛星（市值）", `${(w.core * 100).toFixed(1)}：${(w.sat * 100).toFixed(1)}（目標 ${target(D.core)}：${target(D.satellite)}）`),
-      kv("偏離", el("span", { class: Math.abs(w.devPts) > D.bandPts ? "badge b-warn" : "" },
-        `${w.devPts >= 0 ? "+" : "−"}${Math.abs(w.devPts).toFixed(2)} 個百分點（門檻 ±${D.bandPts}）`)),
-      el("p", { class: "tiny" }, `比例用現在的價格算：${[D.core, D.satellite].map((c) => `${c} ${pf.positions.find((p) => p.code === c)?.asOf || ""}`).join("、")}。`),
-    ] : kv("核心：衛星", "讀不到兩檔的市值"),
-    kv("下次檢查", `${d.nextCheck.replace(/-/g, "/")}（${daysBetween(today, d.nextCheck)} 天後）`),
-    kv("連續投入", `${d.streak} 個月`),
-    // 晨報寫的紀律是它產生當時的價格算的，收成有時間的歷史快照，不跟上面的現在數字並列
-    v?.disciplineRows?.length > 0 && el("details", { class: "more" },
-      el("summary", {}, `新聞晨報當時的紀律快照（${taipeiTime(v.disciplineRows.reduce((m, r) => (r.generatedAt > m ? r.generatedAt : m), ""))}）`),
-      v.disciplineRows.map((r) => el("div", { class: "small" }, r.fact)),
-      el("p", { class: "tiny" }, "這是晨報產生當時的價格算的，比例和偏離會跟上面不同；現在的狀態以上面為準。")),
-    el("p", { class: "tiny" }, `當月台股買進合計（含手續費）達 ${int(d.investedMin)} 元（定投金額 9 成）算已投入，超過定投金額的部分算自主加碼，不影響下個月的定投；檢查月（${D.checkMonths.join("、")} 月）偏離超過 ${D.bandPts} 個百分點時，當月入金整筆補偏低的一檔；之後每個月月底偏離還超過 ${D.bandPts} 個百分點而且偏低的還是同一檔，就繼續整筆補，回到 ±${D.bandPts} 內就停、等下次檢查月；其他情況照目標比例，不賣出。美股不算進比例。`));
+// 富果金鑰在「設定 → 資料連線」填寫（shell.js 處理 data-open="settings"）；卡片上只寫目前有沒有設定
+function fugleLink() {
+  const key = getKey();
+  return el("div", { class: "row fugle-link" },
+    el("span", { class: "tiny" }, `富果金鑰：${key ? `已設定（…${key.slice(-4)}）` : "未設定"}`),
+    el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "fugle", "aria-haspopup": "dialog" }, "到設定填寫"));
 }
 
 // 台股盤中：有富果金鑰而且有今天的報價就用富果（使用者自己的瀏覽器查）；沒有就退回 market-data 前一交易日收盤
@@ -256,7 +96,7 @@ export async function twCard() {
     // 晨報的盤中摘要只在今天的晨報顯示；舊的盤中快照（例如週六看到週五的「今早盤中」）放在新聞頁
     v?.intradayRows?.length > 0 && newsWhen(v)?.fresh && el("div", { class: "small", style: { marginTop: "8px" } },
       el("strong", {}, `新聞晨報（${newsWhen(v).at}）：`), v.intradayRows.map((r) => el("div", {}, r.fact))),
-    fugleSettings());
+    fugleLink());
 }
 
 const MACRO = [["macro/SPX", "S&P 500"], ["macro/IXIC", "Nasdaq"], ["macro/SOX", "費城半導體"], ["macro/VIX", "VIX"],

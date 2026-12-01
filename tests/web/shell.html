@@ -25,8 +25,8 @@ async function waitFor(pred, what, ms = 25000) {
   }
   throw new Error(`等不到：${what}`);
 }
-// 目前頁畫完：容器裡有東西、看得到的「讀取中」都不見
-const drawn = () => !!$("#view .route > *") && !$$("#view .loading").some((n) => n.getClientRects().length);
+// 目前頁畫完：容器裡有東西、看得到的「讀取中」與骨架都不見
+const drawn = () => !!$("#view .route > *") && !$$("#view .loading, #view .skel").some((n) => n.getClientRects().length);
 const settle = async () => {
   await sleep(200);
   await waitFor(drawn, `畫完 ${win().location.hash}`);
@@ -105,7 +105,7 @@ async function referenced() {
 
 await atest("SHELL_FILES 涵蓋 index.html、preview-home.html 的引用、import 圖與 manifest 圖示", async () => {
   const need = await referenced();
-  ok(need.includes("js/shell.js") && need.includes("js/pages/overview.js") && need.includes("icons/maskable-512.png"), `引用圖不完整：${need.length} 個`);
+  ok(["js/shell.js", "js/pages/home_v2.js", "js/pages/market_cards.js", "icons/maskable-512.png"].every((p) => need.includes(p)), `引用圖不完整：${need.length} 個`);
   eq(need.filter((p) => !SHELL_FILES.includes(p)), [], "清單少了");
 });
 await atest("SHELL_FILES 每個檔案都存在", async () => {
@@ -399,6 +399,219 @@ await atest("換配色發 themechange（K 線、資產圖靠它換色），K 線
   $$("#set-theme button").find((b) => b.textContent === "跟系統").click();
   eq(metas(), ["#0b0d12", "#f5f6fa"], "跟系統 theme-color");
   key(doc(), "Escape");
+});
+
+// ── 總覽（#/overview，DESIGN 第 10.2 節第 2 段）
+await atest("總覽掛在外框裡：版面在 #view、整頁一個 h1、問候在頂列；今日結論列的跳轉不改網址", async () => {
+  await load("#/overview");
+  ok($("#view.home .bento .card.hero"), "沒有新首頁版面");
+  eq($$("h1").map((h) => h.id), ["page-title"]);
+  ok(/^(早安|午安|晚安)・\d{4}\/\d\d\/\d\d/.test($("#hello").textContent), $("#hello").textContent);
+  await waitFor(() => $('.lead a[href="#news"]') && $("#news"), "今日結論列");
+  $('.lead a[href="#news"]').click();
+  await sleep(900);
+  eq([win().location.hash, doc().activeElement.id], ["#/overview", "news"]);
+  const top = $("#news").getBoundingClientRect().top, bar = $(".topbar").getBoundingClientRect().bottom;
+  ok(top >= bar - 1, `重點卡停在頂列下面（${Math.round(top)} < ${Math.round(bar)}）`);
+  await go("#/holdings");
+  eq([$("#hello").textContent, $("#view").classList.contains("home")], ["", false], "離開總覽");
+});
+
+// 捲到最底，記下途中加上的進場 class（pre 是還沒播的起始狀態）
+async function entranceClasses(act) {
+  const seen = new Set();
+  const watch = new (win().MutationObserver)((list) => {
+    for (const m of list) for (const c of ["rise", "fade-in", "play"]) if (m.target.classList?.contains(c)) seen.add(c);
+  });
+  watch.observe($("#view"), { subtree: true, attributes: true, attributeFilter: ["class"] });
+  await act();
+  for (let y = 0; y <= doc().documentElement.scrollHeight; y += 400) {
+    win().scrollTo({ top: y, behavior: "instant" });
+    await sleep(120);
+  }
+  await sleep(300);
+  watch.disconnect();
+  win().scrollTo({ top: 0, behavior: "instant" });
+  return [...seen].sort();
+}
+
+await atest("進場：第一次載入有位移進場；從別頁換回來只淡入；↻ 不重播", async () => {
+  localStorage.removeItem("motion");
+  await load("#/overview");
+  const first = await entranceClasses(() => sleep(100));
+  ok(first.includes("rise") && !first.includes("fade-in"), `第一次載入：${first}`);
+  await go("#/holdings");
+  const back = await entranceClasses(() => go("#/overview"));
+  ok(back.includes("fade-in") && !back.includes("rise") && !back.includes("play"), `換回來：${back}`);
+  await go("#/holdings");
+  await go("#/overview");
+  const again = await entranceClasses(async () => {
+    $("#refresh").click();
+    await idle();
+  });
+  // 換回來時還沒捲到的卡片照樣只淡入；重讀本身不能帶來位移進場或圖表動畫
+  ok(!again.includes("rise") && !again.includes("play"), `↻ 之後：${again}`);
+  const total = $('[data-check="total"] .sr-only').textContent;
+  ok($("#announce").textContent.endsWith(`投資帳戶 ${total}`), $("#announce").textContent);
+  eq($$("#view .read-at-line").length <= 1, true);
+});
+
+await atest("?reduce：十條路由執行中的動畫是 0，總覽文字跟開動態時逐字相同", async () => {
+  const wholeText = async () => {
+    for (let y = 0; y <= doc().documentElement.scrollHeight; y += 500) {
+      win().scrollTo({ top: y, behavior: "instant" });
+      await sleep(80);
+    }
+    await sleep(2600); // 跳數字跑完（含保底）
+    win().scrollTo({ top: 0, behavior: "instant" });
+    return $("#view").textContent.replace(/\d+ (秒|分鐘|小時)前/g, "N 前");
+  };
+  await load("#/overview");
+  const animated = await wholeText();
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = "/site/index.html?nosw&reduce#/overview";
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "載入網站");
+  await settle();
+  const still = await wholeText();
+  eq(still === animated ? "相同" : [...still].findIndex((c, i) => c !== animated[i]), "相同", "文字從第幾個字開始不同");
+  const running = () => doc().getAnimations().filter((a) => a.playState === "running").length;
+  for (const route of [...Object.keys(PAGES), "opportunity"]) {
+    if (win().location.hash !== `#/${route}`) await go(`#/${route}`);
+    eq(running(), 0, `#/${route}`);
+  }
+  await go("#/overview");
+  eq(running(), 0, "換回總覽");
+});
+
+// 重入：把 window／document／matchMedia 的監聽、計時器、observer 記下來，來回換頁後不能越積越多
+function instrument() {
+  const w = win(), live = { window: new Set(), document: new Set(), media: new Set(), timeout: new Set(), interval: new Set(), frame: new Set() };
+  const observed = { intersection: new Map(), resize: new Map() };
+  const proto = w.EventTarget.prototype, add = proto.addEventListener, remove = proto.removeEventListener;
+  const ids = new WeakMap();
+  let nextId = 0;
+  const id = (fn) => ids.get(fn) ?? (ids.set(fn, ++nextId), nextId);
+  const key = (target, type, fn, opts) => `${id(target)}|${type}|${id(fn)}|${typeof opts === "boolean" ? opts : !!opts?.capture}`;
+  for (const [name, holder] of [["window", w], ["document", w.document], ["media", w.MediaQueryList.prototype]]) {
+    holder.addEventListener = function (type, fn, opts) {
+      const target = this ?? w;
+      if (fn && !opts?.once && !opts?.signal?.aborted) {
+        const k = key(target, type, fn, opts);
+        live[name].add(k);
+        if (opts?.signal) add.call(opts.signal, "abort", () => live[name].delete(k));
+      }
+      add.call(target, type, fn, opts);
+    };
+    holder.removeEventListener = function (type, fn, opts) {
+      const target = this ?? w;
+      if (fn) live[name].delete(key(target, type, fn, opts));
+      remove.call(target, type, fn, opts);
+    };
+  }
+  const wrapTimer = (set, clear, bag, repeat) => {
+    const realSet = w[set].bind(w), realClear = w[clear].bind(w);
+    w[set] = (fn, ...rest) => {
+      const handle = realSet((...args) => {
+        if (!repeat) live[bag].delete(handle);
+        if (typeof fn === "function") fn(...args);
+      }, ...rest);
+      live[bag].add(handle);
+      return handle;
+    };
+    w[clear] = (handle) => {
+      live[bag].delete(handle);
+      realClear(handle);
+    };
+  };
+  wrapTimer("setTimeout", "clearTimeout", "timeout", false);
+  wrapTimer("setInterval", "clearInterval", "interval", true);
+  wrapTimer("requestAnimationFrame", "cancelAnimationFrame", "frame", false);
+  for (const [name, ctor] of [["intersection", w.IntersectionObserver], ["resize", w.ResizeObserver]]) {
+    const p = ctor.prototype, observe = p.observe, unobserve = p.unobserve, disconnect = p.disconnect;
+    const bag = observed[name];
+    p.observe = function (node, ...rest) {
+      if (!bag.has(this)) bag.set(this, new Set());
+      bag.get(this).add(node);
+      return observe.call(this, node, ...rest);
+    };
+    p.unobserve = function (node) {
+      bag.get(this)?.delete(node);
+      return unobserve.call(this, node);
+    };
+    p.disconnect = function () {
+      bag.delete(this);
+      return disconnect.call(this);
+    };
+  }
+  // 監看清單只算「監看的元素已經不在頁面上」的：留在頁面上的是外框自己的
+  const orphans = (bag) => [...bag.values()].reduce((n, set) => n + [...set].filter((node) => !node.isConnected).length, 0);
+  return () => ({
+    window: live.window.size, document: live.document.size, media: live.media.size, timeout: live.timeout.size, interval: live.interval.size, frame: live.frame.size,
+    intersection: [...observed.intersection.values()].reduce((n, set) => n + set.size, 0),
+    intersectionOrphans: orphans(observed.intersection), resizeOrphans: orphans(observed.resize),
+  });
+}
+
+await atest("總覽 ↔ 其他頁來回 20 次：監聽、計時器、observer 不增加", async () => {
+  localStorage.removeItem("motion");
+  await load("#/holdings");
+  const count = instrument();
+  const round = async () => {
+    await go("#/overview");
+    await go("#/holdings");
+  };
+  await go("#/overview");
+  await sleep(600);
+  const inside = count();
+  await go("#/holdings");
+  await round();
+  await sleep(7000); // 等保底與提示的計時器跑完
+  const before = count();
+  ok(inside.document > 0 && inside.media > 0 && inside.intersection > 0, `計數器沒作用：在總覽 ${JSON.stringify(inside)}、離開後 ${JSON.stringify(before)}`);
+  for (let i = 0; i < 20; i++) await round();
+  await sleep(7000);
+  const after = count();
+  const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+  eq(grown, [], "越積越多的");
+  eq([after.interval, after.intersectionOrphans, after.resizeOrphans], [0, 0, 0], `離開後 ${JSON.stringify(after)}`);
+});
+
+await atest("富果金鑰改在設定填寫：卡片上的連結打開設定並聚焦欄位，關掉焦點回連結（手機也一樣）", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/overview", width);
+    await waitFor(() => $("#tw-intraday"), "收合區");
+    $("#tw-intraday").open = true;
+    await waitFor(() => $(".fugle-link button"), "台股盤中卡");
+    ok(!$("#view input"), "卡片上不該再有輸入欄");
+    const link = $(".fugle-link button");
+    link.focus();
+    link.click();
+    await sleep(350);
+    eq([$("#settings-dlg").hidden, doc().activeElement.id, $("#set-conn").textContent], [false, "fugle-key", "資料連線"], `${width}`);
+    const field = $("#fugle-key").getBoundingClientRect();
+    ok(field.height >= 44 && field.right <= width, `${width} 欄位 ${Math.round(field.width)}×${Math.round(field.height)}`);
+    eq($("#fugle-key").type, "password");
+    key(doc(), "Escape");
+    await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+    ok(doc().activeElement === link, `${width} 焦點沒回連結`);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("preview-home.html 導向總覽，參數照帶；舊的 #data-status 打開面板", async () => {
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = "/site/preview-home.html?nosw&reduce";
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "導向");
+  await settle();
+  eq([win().location.search, win().location.hash], ["?nosw&reduce", "#/overview"]);
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = "/site/preview-home.html?nosw#data-status";
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "導向");
+  await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
+  eq(win().location.hash, "#/data-status");
 });
 
 for (const [k, v] of kept) {

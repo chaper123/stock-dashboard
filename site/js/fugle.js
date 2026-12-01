@@ -100,38 +100,50 @@ const md = (ymd) => ymd.slice(5).replace("-", "/");
 export const quoteTime = (q) => (q.date !== taipeiToday() ? `${md(q.date)} 收盤`
   : q.closed ? `今天收盤 ${hhmm(q.time)}` : `今天 ${hhmm(q.time)}`);
 
-// 設定欄：輸入、更換、清除金鑰（畫面只顯示末四碼）。改了之後發出 refresh-request，外殼會重讀資料
+// 設定欄（「設定 → 資料連線」）：輸入、更換、清除金鑰（畫面只顯示末四碼）。改了之後發出 refresh-request，外框會重讀資料。
+// 元件建一次、之後只改文字：焦點留在框裡，儲存結果（role="status"）讀得到
 export function fugleSettings() {
-  const box = el("details", { class: "fugle-set" });
+  const state = el("p", { class: "set-desc", id: "set-fugle-state" });
+  const input = el("input", { type: "password", id: "fugle-key", autocomplete: "off", spellcheck: "false", placeholder: "貼上富果 API 金鑰",
+    "aria-label": "富果 API 金鑰", "aria-describedby": "set-fugle-state set-fugle-desc" });
+  const save = el("button", { class: "btn", type: "button" });
+  const clear = el("button", { class: "btn", type: "button" }, "清除");
+  const msg = el("p", { class: "set-desc", role: "status" });
   const draw = () => {
     const key = getKey();
-    const input = el("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "貼上富果 API 金鑰", "aria-label": "富果 API 金鑰" });
-    const save = el("button", { class: "btn small", type: "button" }, key ? "更換" : "儲存");
-    const clear = key && el("button", { class: "btn small", type: "button" }, "清除");
-    const msg = el("span", { class: "tiny" });
-    save.addEventListener("click", () => {
-      const v = input.value.trim();
-      if (!v) {
-        msg.textContent = "請先貼上金鑰";
-        return;
-      }
-      msg.textContent = setKey(v) ? "已儲存在這台裝置" : "這個瀏覽器不能儲存（可能是無痕模式）";
-      input.value = "";
-      clearFugle();
-      draw();
-      document.dispatchEvent(new Event("refresh-request"));
-    });
-    clear?.addEventListener("click", () => {
-      setKey(null);
-      clearFugle();
-      draw();
-      document.dispatchEvent(new Event("refresh-request"));
-    });
-    box.replaceChildren(
-      el("summary", {}, `⚙ 富果金鑰：${key ? `已設定（…${key.slice(-4)}）` : "未設定"}`),
-      el("p", { class: "tiny" }, "盤中價用富果行情 API 在你的瀏覽器查。金鑰只存在這台裝置的瀏覽器，只送到富果；清除瀏覽器資料就會不見。"),
-      el("div", { class: "row" }, input, save, clear, msg));
+    state.textContent = `富果金鑰：${key ? `已設定（…${key.slice(-4)}）` : "未設定"}`;
+    save.textContent = key ? "更換" : "儲存";
+    clear.hidden = !key;
   };
+  const changed = (message) => {
+    msg.textContent = message;
+    input.value = "";
+    clearFugle();
+    draw();
+    document.dispatchEvent(new Event("refresh-request"));
+  };
+  save.addEventListener("click", () => {
+    const v = input.value.trim();
+    if (!v) {
+      msg.textContent = "請先貼上金鑰";
+      input.focus();
+      return;
+    }
+    changed(setKey(v) ? "已儲存在這台裝置" : "這個瀏覽器不能儲存（可能是無痕模式）");
+  });
+  clear.addEventListener("click", () => {
+    setKey(null);
+    input.focus(); // 清除鈕等一下會收掉，焦點不能跟著不見
+    changed("已清除");
+  });
   draw();
+  const box = el("div", { class: "fugle-form" }, state,
+    el("p", { class: "set-desc", id: "set-fugle-desc" }, "盤中價用富果行情 API 在你的瀏覽器查。金鑰只存在這台裝置的瀏覽器，只送到富果；清除瀏覽器資料就會不見。"),
+    el("div", { class: "row" }, input, save, clear), msg);
+  box.redraw = () => { // 打開設定時：狀態照現在存的重寫，上次的訊息與打到一半的字收掉
+    msg.textContent = "";
+    input.value = "";
+    draw();
+  };
   return box;
 }

@@ -4,7 +4,7 @@ import { el } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
 
 const ROUTES = {
-  overview: { title: "總覽", load: () => import("./pages/overview.js") },
+  overview: { title: "總覽", load: () => import("./pages/home_v2.js") },
   holdings: { title: "持倉", load: () => import("./pages/holdings.js") },
   record: { title: "記帳", load: () => import("./pages/record.js") },
   assets: { title: "資產", load: () => import("./pages/assets.js") },
@@ -62,7 +62,7 @@ function visit() {
   return seen ? positions.get(seen) : null;
 }
 
-// 等畫面上的「讀取中」都不見（收合起來看不到的不算）。讀完回傳 true，超過 SETTLE_MS 回傳 false
+// 等畫面上的「讀取中」與骨架都不見（收合起來看不到的不算）。讀完回傳 true，超過 SETTLE_MS 回傳 false
 const settled = (root) => new Promise((resolve) => {
   let observer = null, timer = 0;
   const done = (ok) => {
@@ -71,7 +71,7 @@ const settled = (root) => new Promise((resolve) => {
     resolve(ok);
   };
   const check = () => {
-    if (!root.isConnected || ![...root.querySelectorAll(".loading")].some((n) => n.getClientRects().length)) done(true);
+    if (!root.isConnected || ![...root.querySelectorAll(".loading, .skel")].some((n) => n.getClientRects().length)) done(true);
   };
   observer = new MutationObserver(check);
   observer.observe(root, { childList: true, subtree: true, attributes: true });
@@ -79,11 +79,12 @@ const settled = (root) => new Promise((resolve) => {
   setTimeout(check, 0);
 });
 
+// render(root, { arg, alive, first, reload })：first＝這次載入網站直接進這一頁、reload＝整頁重畫。回傳的函式在換頁前呼叫
 // 畫一頁到自己的容器裡：被後來的換頁取代時，舊的結果只會寫進已經拿掉的容器，蓋不到新頁
-async function draw(box, mod, arg, token) {
+async function draw(box, mod, ctx, token) {
   const alive = () => token === seq;
   box.replaceChildren();
-  const out = await mod.render(box, { arg, alive });
+  const out = await mod.render(box, { ...ctx, alive });
   if (typeof out !== "function") return;
   if (alive()) cleanup = out;
   else out();
@@ -113,6 +114,8 @@ async function route({ first = false, reload = false } = {}) {
     if (!reload) setPage({ key, navKey, title: ROUTES[key].title, first });
     // 重畫與回上一頁：先撐住原本的高度，捲動位置才不會被縮短的頁面拉走
     view.style.minHeight = reload ? `${view.offsetHeight}px` : restore ? `${restore.h}px` : "";
+    // 總覽的版面（.bento）自己管寬度與間距，v2.css 裡舊版面的修補不套在它身上
+    view.classList.toggle("home", key === "overview");
     view.replaceChildren(box);
     if (first || reload) return;
     scrollTo({ top: restore?.y ?? 0, behavior: "instant" });
@@ -135,7 +138,7 @@ async function route({ first = false, reload = false } = {}) {
   if (token !== seq) return;
   try {
     if (error) throw error;
-    await draw(box, mod, arg, token);
+    await draw(box, mod, { arg, first, reload }, token);
   } catch (e) {
     if (token === seq) failed(box, e);
   }

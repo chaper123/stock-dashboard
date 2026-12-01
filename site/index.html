@@ -58,7 +58,7 @@
 
 <div class="col">
   <header class="topbar">
-    <div class="tb-title"><h1 id="page-title" tabindex="-1">股票儀表板</h1></div>
+    <div class="tb-title"><h1 id="page-title" tabindex="-1">股票儀表板</h1><span id="hello" class="tb-hello"></span></div>
     <div id="tb-status" class="tb-status"><span class="tiny">讀取資料狀態…</span></div>
     <div class="tb-actions">
       <span id="reloaded" class="reloaded"></span>
@@ -104,7 +104,7 @@
   </div>
   <button type="button" class="sheet-close">✕ 關閉</button>
 </div>
-<!-- 設定（平板、桌面）。之後的其他設定各自加一區 section -->
+<!-- 設定。平板、桌面從側欄打開；各寬度的「到設定填寫」也打開這一個。之後的其他設定各自加一區 section -->
 <div id="settings-scrim" class="dlg-scrim" aria-hidden="true" hidden></div>
 <div id="settings-dlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
   <div class="dlg-head">
@@ -124,6 +124,10 @@
     <div class="set-row" id="set-theme">
       <div class="set-text"><span class="set-name">配色</span></div>
     </div>
+  </section>
+  <section aria-labelledby="set-conn">
+    <h3 id="set-conn" class="dlg-sub">資料連線</h3>
+    <div id="set-fugle"></div>
   </section>
 </div>
 <!-- 資料狀態：頂列膠囊與「更多」打開；清單由 shell.js 讀進來 -->

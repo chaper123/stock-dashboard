@@ -1,31 +1,29 @@
-// 首頁改版示意（docs/DESIGN.md 第 7 節）。只有 preview-home.html 載入；正式總覽仍是 pages/overview.js。
-// 資料與口徑全部沿用現有模組（portfolio、discipline、perf、cash、assets、status、news，行事曆等直接用總覽頁的卡片函式），
-// 這裡只換版型與呈現。保留的口徑：R01 晨報日期、R04 單一比例、R07 部分資產、R08 已投入部位、R09 含匯差分開寫、R10、R14 就地資料狀態。
+// 總覽（#/overview，docs/DESIGN.md 第 7 節）。app.js 呼叫 render(root, ctx) 掛上、換頁前呼叫它回傳的收尾函式；外框在 shell.js。
+// 資料與口徑全部沿用現有模組（portfolio、discipline、perf、cash、assets、status、news，行事曆等沿用 market_cards.js 的卡片），
+// 這裡只管版型與呈現。保留的口徑：R01 晨報日期、R04 單一比例、R07 部分資產、R08 已投入部位、R09 含匯差分開寫、R10、R14 就地資料狀態。
 // 網路來的文字（新聞、帳本）一律經 el() 以文字節點放進畫面，不解析 HTML。
-import {
-  loadSettings, loadTrades, loadDca, loadMeta, loadFx, loadDaily, loadIndex, clearCache, offlineSources, DataError,
-} from "../data.js";
+import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, DataError } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { loadPerformance, clearPerformance } from "../perf.js";
+import { loadPerformance } from "../perf.js";
 import { discipline, dcaFor } from "../discipline.js";
 import { PERIODS, periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js";
 import { loadAssetTrend } from "./assets_charts.js";
-import { twCard, usMacroCard, calendarCard, dividendEventsCard, backgroundCard, healthCard } from "./overview.js";
+import { twCard, usMacroCard, calendarCard, dividendEventsCard, backgroundCard, healthCard } from "./market_cards.js";
 import { loadNewsView, newsWhen, laterNsf } from "../news.js";
 import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst } from "../status.js";
 import { marketCard } from "../market.js";
 import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
-import { clearFugle } from "../fugle.js";
-import { clearPrivate } from "../private.js";
-import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, taipeiTime, shares as fmtShares } from "../fmt.js";
+import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares } from "../fmt.js";
 import { errorBox, notice } from "../ui.js";
-import { DISCIPLINE as D, NAMES, IS_DEV } from "../config.js";
-import { number, roll, reveal, segmented, swap, playOnVisible, reduced, markReloaded } from "../motion.js";
+import { DISCIPLINE as D, NAMES } from "../config.js";
+import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
-import { initShell } from "./home_v2_shell.js";
+import { updateBanner, registerReload, reload, latestStatus } from "../shell.js";
 import { noAction, actionable, tally } from "../todo.js";
 
-const home = document.getElementById("home");
+// 每次掛上才有的狀態：render() 建、leave() 清。使用者選的期間、分頁留在模組層，換頁回來停在原本的選擇
+let home = null; // 這次的版面（.bento）
+let life = null; // AbortController：收尾時 abort，掛在 window／document 上的監聽靠它拿掉
 // 分類色的固定順序：顏色跟著標的走，不跟排名；其他標的用灰
 const CAT = ["009816", "00981A", "VOO", "GOOGL"];
 const catVar = (code) => (CAT.includes(code) ? `var(--c-${code})` : "var(--c-other)");
@@ -44,13 +42,6 @@ const delta = (key, v, opts) => number(key, [v], ([x]) => sTwd(x), { ...opts, cl
 // 金額和百分比分兩行（金額大、百分比小），整格的文字合起來跟正式總覽的寫法一樣
 const stacked = (key, v, p) => [delta(key, v), el("span", { class: "pct" },
   number(`${key}.pct`, [p], ([y]) => `（${pct(y)}）`, { className: tone(v) }))];
-// 連到正式頁一律先寫成 #/頁面（沿用的總覽卡片也是這樣）：示意頁沒有路由，這裡改指到正式頁。
-// 不能直接寫 index.html#/…：共用的 el() 只收 # 開頭或 http(s) 網址，相對網址會被丟掉
-const fixLinks = (node) => {
-  const q = new URLSearchParams(location.search).has("nosw") ? "?nosw" : "";
-  for (const a of node.querySelectorAll('a[href^="#/"]')) a.setAttribute("href", `index.html${q}${a.getAttribute("href")}`);
-};
-
 // 失敗框的「重試」：讀屏要聽得出是重試哪一塊
 const nameOf = (label) => label.replace(/^(讀取|計算)/, "").replace(/…$/, "");
 function retryBox(e, retry, what) {
@@ -64,8 +55,9 @@ const skeleton = (lines, label, cls = "") => el("div", { class: `skel ${cls}`, r
   el("i"), el("i", { class: "big" }), Array.from({ length: lines }, (_, k) => el("i", { class: k % 2 ? "short" : "" })),
   el("span", { class: "skel-label" }, label));
 
-const blocks = [];
+let blocks = [];
 function block(area, build, { lines = 3, label = "讀取中…", after, bare = false } = {}) {
+  const { signal } = life;
   const box = el("div", { class: `cell a-${area}` });
   home.append(box);
   let seq = 0, loaded = false;
@@ -75,23 +67,22 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
     else box.setAttribute("aria-busy", "true");
     try {
       const made = [await build()].flat().filter(Boolean);
-      if (token !== seq) return made.forEach(retire); // 比較舊的結果晚回來：丟掉，不能蓋掉新的
+      if (token !== seq || signal.aborted) return made.forEach(retire); // 比較舊的結果晚回來、或已經離開這一頁：丟掉
       for (const old of box.children) retire(old);
       box.replaceChildren(...made);
       if (!loaded) for (const card of box.children) reveal(card);
       loaded = true;
-      fixLinks(box);
       after?.(box);
     } catch (e) {
-      if (token !== seq) return;
+      if (token !== seq || signal.aborted) return;
       if (!(e instanceof DataError)) console.error(e);
       loaded = false;
       for (const old of box.children) retire(old);
       box.replaceChildren(el("section", { class: "card" }, retryBox(e, run, nameOf(label))));
     } finally {
-      if (token === seq) {
+      if (token === seq && !signal.aborted) {
         box.removeAttribute("aria-busy");
-        updateOffline();
+        updateBanner();
       }
     }
   };
@@ -149,7 +140,7 @@ function setPeriod(k) {
   for (const { fn } of listeners) fn();
 }
 
-// ── 頂列：問候縮成小字；全站資料狀態（最差的一項＋資料時間） ──
+// ── 問候縮成頂列的一行小字（手機隱藏）。資料狀態膠囊與收盤日由 shell.js 畫 ──
 function hello() {
   const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", hour: "numeric", hourCycle: "h23" }).format(new Date()));
   const word = h >= 5 && h < 11 ? "早安" : h >= 11 && h < 18 ? "午安" : "晚安";
@@ -157,68 +148,7 @@ function hello() {
   document.getElementById("hello").textContent = `${word}・${ymd(taipeiToday())}（${wd.replace("週", "")}）`;
 }
 
-const WORST_LABEL = { ok: "資料正常", closed: "休市正常", disabled: "資料正常", stale: "有資料沿用", missing: "有資料缺失", fail: "有資料讀不到" };
-
-let topSeq = 0;
-async function topStatus() {
-  const token = ++topSeq;
-  const box = document.getElementById("tb-status");
-  const [S, pfR, newsR, setR] = await Promise.all([loadStatus(),
-    ...[loadPortfolio(), loadNewsView(), loadSettings()].map((p) => p.then((x) => ({ x }), (e) => ({ e })))]);
-  const kinds = [], items = [];
-  if (pfR.x) {
-    const tw = marketItem(S, pfR.x.positions, "tw", "台股"), us = marketItem(S, pfR.x.positions, "us", "美股");
-    kinds.push(tw?.kind, us?.kind);
-    const day = (m) => uniq(pfR.x.positions.filter((p) => p.market === m && !p.error).map((p) => shortDate(p.priceDate))).join("、") || "—";
-    items.push(el("span", { class: "tb-item", title: [tw && `台股 ${tw.when}`, us && `美股 ${us.when}`].filter(Boolean).join("；") },
-      el("b", {}, [tw && `台股 ${day("tw")}`, us && `美股 ${day("us")}（美國）`].filter(Boolean).join("・")), " 收盤"));
-  } else {
-    kinds.push("fail");
-    items.push(el("span", { class: "tb-item" }, "行情 ", el("b", {}, "讀不到")));
-  }
-  if (newsR.x?.generatedAt) {
-    const w = newsWhen(newsR.x);
-    kinds.push(newsKind(S, newsR.x));
-    items.push(el("span", { class: "tb-item opt" }, "晨報 ", el("b", {}, w.fresh ? `今天${w.edition} ${w.at.slice(6)}` : `${w.name} ${w.at}`)));
-  } else kinds.push(newsR.e ? "fail" : "missing");
-  kinds.push(setR.x ? "ok" : "fail");
-  if (!setR.x) items.push(el("span", { class: "tb-item" }, "帳本 ", el("b", {}, "讀不到")));
-  const k = worst(kinds.filter(Boolean));
-  if (token !== topSeq) return k; // 舊的一次晚回來
-  box.replaceChildren(el("button", { type: "button", class: "tb-state", "data-open": "data-status", "aria-label": `資料狀態：${WORST_LABEL[k]}，點一下看每一項`, title: "看每一項資料的時間與狀態" },
-    stat(k, WORST_LABEL[k])), ...items);
-  markData(k);
-  return k;
-}
-
-// 「更多」裡的資料狀態膠囊；注意或失敗時「更多」圖示右上角加小圓點
-function markData(k) {
-  const bad = ["stale", "missing", "fail"].includes(k);
-  const pill = document.getElementById("more-status");
-  pill.className = `stat s-${k}`;
-  pill.textContent = WORST_LABEL[k];
-  const dot = document.querySelector(".more-dot");
-  dot.hidden = !bad;
-  dot.dataset.kind = k;
-  document.querySelector(".more-warn").textContent = bad ? `（${WORST_LABEL[k]}）` : "";
-}
-
-function updateOffline() {
-  const bar = document.getElementById("banner");
-  const parts = [];
-  if (IS_DEV) parts.push("本機測試：儀表板資料讀 site/dev-data/（不是線上資料）");
-  if (!navigator.onLine) parts.push("目前離線");
-  const off = offlineSources();
-  if (off.length) {
-    const at = off.map(([, t]) => t).filter(Boolean).sort()[0];
-    parts.push(`顯示上次成功讀取的資料${at ? `（${taipeiTime(at)}）` : ""}：${off.map(([s]) => s).join("、")}`);
-  }
-  bar.hidden = !parts.length;
-  bar.replaceChildren(...parts.map((p) => el("div", {}, p)));
-}
-
 // ── 今日結論列（DESIGN 7.1）：資料可信嗎、本月定投做了沒、今天有沒有要做的事；圖示＋文字，不靠顏色分 ──
-let statusKind = Promise.resolve("disabled"); // 頂列算好的「最差的資料狀態」
 const DATA_LEAD = { ok: "資料正常", closed: "資料正常", disabled: "資料正常", stale: "部分資料沿用", missing: "部分資料缺失", fail: "部分資料讀不到" };
 // 重點列的「要做什麼」不是「不用動作」，或帶建議旗標，才算今天要看的事
 function eventsLead(v, S) {
@@ -238,7 +168,7 @@ function eventsLead(v, S) {
 }
 
 async function leadRow() {
-  const [k, S, v, d] = await Promise.all([statusKind, loadStatus(), loadNewsView().catch(() => null),
+  const [k, S, v, d] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
     Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null)])
       .then(([trades, pf, dca]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca })).catch(() => null)]);
   const month = d ? Number(d.month.slice(5)) : null;
@@ -247,12 +177,21 @@ async function leadRow() {
       : ["todo", `${month} 月還差 ${twd(d.investedMin - d.invested)}${d.depositArrived ? "" : `（${shortDate(d.depositDate)} 入金）`}`];
   const events = eventsLead(v, S);
   const item = (tag, attrs, [kind, label]) => el("li", {}, el(tag, { class: "lead-btn", ...attrs }, stat(kind, label)));
+  // 跳到頁內的卡片：網址的 # 給路由用，這裡自己捲過去、焦點跟著移
+  const jump = (id) => ({ href: `#${id}`, onclick: (e) => {
+    e.preventDefault();
+    const target = home?.querySelector(`#${id}`);
+    if (!target) return;
+    target.tabIndex = -1;
+    target.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+    target.focus({ preventScroll: true });
+  } });
   return el("section", { class: "lead", "aria-label": "今日結論" },
     el("h2", { class: "sr-only" }, "今日結論"),
     el("ul", { class: "lead-list" },
-      item("button", { type: "button", "data-open": "data-status" }, [k, DATA_LEAD[k]]),
-      item("a", { href: "#dca" }, dca),
-      item("a", { href: "#news" }, events)));
+      item("button", { type: "button", "data-open": "data-status", "aria-haspopup": "dialog" }, [k, DATA_LEAD[k]]),
+      item("a", jump("dca"), dca),
+      item("a", jump("news"), events)));
 }
 
 // ── 主角卡：投資帳戶、最近交易日變動、三種損益、總資產走勢 ──
@@ -262,7 +201,7 @@ let heroSeq = 0;
 async function heroCard() {
   const token = ++heroSeq;
   const [pf, st] = await Promise.all([loadPortfolio(), loadSettings().catch((e) => e)]);
-  if (token !== heroSeq) return []; // 舊的一次晚回來：block 也會丟掉，這裡不能動到走勢圖
+  if (token !== heroSeq) return []; // 舊的一次晚回來（或已經離開這一頁）：block 也會丟掉，這裡不能動到走勢圖
   const pool = st instanceof Error ? null : st.pool;
   const t = pf.totals;
   const missing = [...pf.missing, ...(pool == null ? ["可用資金（帳本讀不到）"] : [])];
@@ -324,23 +263,22 @@ async function heroCard() {
         el("div", { class: `hero-value${partial ? " partial" : ""}`, "data-check": "total" }, money("hero.total", t.mvTwd + (pool || 0))),
         el("div", { class: "hero-day" }, "最近交易日 ", el("b", {}, delta("hero.day", t.dayChgTwd)))),
       el("a", { class: "pill-link", href: "#/holdings" }, "持倉明細", el("span", { "aria-hidden": "true" }, " →"))),
-    partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分。`),
+    partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分（原因見持倉頁）。`),
     facts,
     status,
     el("details", { class: "fold-inline hero-split" }, el("summary", {}, "ⓘ 市值、匯率與口徑"),
       el("p", { class: "tiny" }, `持倉市值 ${twd(t.mvTwd)}（台股 ${twd(t.tw.mvTwd)}・美股 ${twd(t.us.mvTwd)}）・可用資金 ${pool == null ? "讀不到" : twd(pool)}${when ? `。${when}` : ""}。`),
-      el("p", { class: "tiny" }, "未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差＝現在的台幣市值 − 當初的台幣成本。"),
+      el("p", { class: "tiny" }, "最近交易日＝各市場最近一個交易日對前一日，折台幣。未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差＝現在的台幣市值 − 當初的台幣成本。"),
       w?.complete && el("p", { class: "tiny" }, "含匯差裡，匯率的影響 ", delta("hero.fxEffect", w.fxEffect, { still: true }), "。"),
       realizedNote));
 }
 
 // 手機版面
 const narrow = () => window.matchMedia("(max-width: 767px)").matches;
-const trendCell = el("div", { class: "cell a-trend" });
-const trendCard = el("section", { class: "card hov trend-card" });
+let trendCell = null, trendCard = null; // 手機上放走勢圖的那一格
 // 走勢圖跟著寬度搬家：手機是本月定投後面的一張卡，其他寬度在主角卡裡
 function placeTrend() {
-  const hero = home.querySelector(".card.hero");
+  const hero = home?.querySelector(".card.hero");
   if (!trendNode || !hero) return;
   const mobile = narrow();
   if (mobile) {
@@ -363,6 +301,7 @@ function placeTrend() {
 let trendMode = "hold"; // 重新讀取後停在原本的算法
 let hintSeq = 0; // 重新讀取途中新舊兩張圖同時在，id 不能重複
 async function trendPart() {
+  const { signal } = life;
   const [perf, trend] = await Promise.all([loadPerformance(), loadAssetTrend()]);
   const a = trend.a;
   const totalOk = !!a?.ok && a.hasCash;
@@ -400,7 +339,7 @@ async function trendPart() {
     series: [{ name: shown() === "total" ? "總資產" : "持倉市值", color: "var(--hero-line)" },
       { name: shown() === "total" ? anchorName : "投入成本", color: "var(--ink-2)", dashed: true }] });
 
-  const chart = lineChart({ get: data, label: "總資產走勢折線圖", height: narrow() ? 120 : 180, fmt: { axis: axisTwd, value: twd, diff: sTwd } });
+  const chart = lineChart({ signal, get: data, label: "總資產走勢折線圖", height: narrow() ? 120 : 180, fmt: { axis: axisTwd, value: twd, diff: sTwd } });
   const note = el("p", { class: "tiny" });
   const gainFmt = ([g, p]) => (isNum(g) ? `${sTwd(g)}${isNum(p) ? `（${pct(p)}）` : ""}` : "—");
   const first = table[period].gain;
@@ -504,7 +443,9 @@ async function allocCard() {
   if (!w) return el("section", { class: "card silver hov" }, top, status, el("div", { class: "empty" }, "讀不到兩檔的市值，這次不算比例。"));
   const over = Math.abs(w.devPts) > D.bandPts;
   const checkMonth = D.checkMonths.includes(Number(d.month.slice(5)));
-  const verdictNote = !over ? `離門檻 ±${D.bandPts} 還有 ${(D.bandPts - Math.abs(w.devPts)).toFixed(2)} 個百分點`
+  const verdictNote = d.plan.continued
+    ? `${Number(d.plan.since.slice(5))} 月檢查時偏離 ${d.plan.devAtCheck >= 0 ? "+" : "−"}${Math.abs(d.plan.devAtCheck).toFixed(2)} 個百分點，之後還沒回到 ±${D.bandPts} 內：本月入金先補 ${d.plan.items[0][0]}（不賣出）`
+    : !over ? `離門檻 ±${D.bandPts} 還有 ${(D.bandPts - Math.abs(w.devPts)).toFixed(2)} 個百分點`
     : d.plan.mode === "rebalance" ? `本月入金先補 ${d.plan.items[0][0]}（不賣出）`
       : checkMonth ? "" : `不在檢查月，${ymd(d.nextCheck)} 檢查時用新資金補回（不賣出）`;
   const planText = d.plan.continued ? `繼續補 ${d.plan.items[0][0]}（${twd(d.plan.items[0][1])}）`
@@ -551,19 +492,23 @@ async function dcaTile() {
     : !d.depositArrived && !d.invested ? stat("todo", `${shortDate(d.depositDate)} 入金後開始`)
       : stat("todo", `還差 ${twd(d.investedMin - d.invested)}`);
   const share = d.deposit ? Math.round((d.invested / d.deposit) * 100) : 0;
+  const running = !d.done && (d.depositArrived || d.invested > 0); // 入金後還沒達成：提醒月底前還剩幾天
+  const bought = Object.entries(d.byCode).sort((a, b) => b[1] - a[1]).map(([c, a]) => `${c} ${twd(a)}`).join("、");
   const soft = "color-mix(in srgb, var(--brand) 45%, var(--card))";
   return el("section", { class: "card kpi hov", id: "dca" },
     el("div", { class: "label" }, el("span", {}, `本月定投（${Number(d.month.slice(5))} 月）`), chip),
     el("div", { class: "kpi-row" },
       el("div", { class: "kpi-main" },
         el("div", { class: "value", "data-check": "invested" }, money("dca.invested", d.invested)),
-        el("div", { class: "sub" }, `定投金額 ${twd(d.deposit)}`)),
+        el("div", { class: "sub" }, `定投金額 ${twd(d.deposit)}${d.done ? `・連續 ${d.streak} 個月` : ""}`)),
       ring({ total: d.deposit, parts: [{ value: d.dcaPart, color: "var(--brand)" }, { value: d.extra, color: soft }],
         center: number("dca.share", [share], ([v]) => `${Math.round(v)}%`), label: `已投入 ${twd(d.invested)}，定投 ${twd(d.deposit)}` })),
     d.extra > 0 && el("div", { class: "mini-legend" },
       el("span", {}, el("i", { class: "sw", style: { background: "var(--brand)" } }), `定投 ${twd(d.dcaPart)}`),
       el("span", {}, el("i", { class: "sw", style: { background: soft } }), `自主加碼 ${twd(d.extra)}`)),
-    el("div", { class: "sub" }, `連續投入 ${d.streak} 個月・9 成門檻 ${twd(d.investedMin)}`),
+    // 達成後門檻不用再看（規則說明裡有），這一行改列本月買了什麼，卡片不變高
+    el("div", { class: "sub" }, d.done ? `本月已買：${bought}`
+      : `連續投入 ${d.streak} 個月・9 成門檻 ${twd(d.investedMin)}${running ? `・月底前剩 ${d.daysLeft} 天` : ""}`),
     !dca && el("div", { class: "sub" }, stat("fail", "定投金額讀不到"), ` 先用計畫的 ${twd(D.deposit)}`));
 }
 
@@ -593,13 +538,14 @@ function perfStatus(perf, S, extra = []) {
 
 // ── 短卡：近 30 日每日損益（資產頁的 dailyPnl） ──
 async function dayTile() {
+  const { signal } = life;
   const [perf, S] = await Promise.all([loadPerformance(), loadStatus()]);
   const rows = dailyPnl(perf.days).slice(-30).map((r) => ({ date: r.date, pnl: r.pnl }));
   const sum = rows.reduce((a, r) => a + (isNum(r.pnl) ? r.pnl : 0), 0);
   const title = el("span", {}, `近 ${rows.length} 日合計`);
   const value = el("div", { class: "value" }, delta("day.sum", sum));
   const hover = el("div", { class: "value", hidden: true });
-  const chart = barChart({ rows, fmt: sTwd, label: `近 ${rows.length} 個交易日的每日損益長條圖`, onActive: (r) => {
+  const chart = barChart({ signal, rows, fmt: sTwd, label: `近 ${rows.length} 個交易日的每日損益長條圖`, onActive: (r) => {
     title.textContent = r ? `${ymd(r.date)} ${r.pnl > 0 ? "上漲" : r.pnl < 0 ? "下跌" : "持平"}` : `近 ${rows.length} 日合計`;
     value.hidden = !!r;
     hover.hidden = !r;
@@ -614,6 +560,7 @@ async function dayTile() {
 
 // ── 短卡：組合對大盤（時間加權報酬對加權報酬指數；算法同資產頁的比較卡） ──
 async function vsTile() {
+  const { signal } = life;
   const [perf, tr, S] = await Promise.all([loadPerformance(), loadIndex("TAIEX_TR").catch((e) => e), loadStatus()]);
   const dates = perf.days.map((x) => x.date);
   const mine = perf.days.map((x) => x.index);
@@ -628,7 +575,7 @@ async function vsTile() {
   const calc = () => table[period];
   const series = [{ name: "我的組合", color: "var(--ink)" }, ...(trOk ? [{ name: "加權報酬指數", color: "var(--series-bench)" }] : [])];
   const diffFmt = (v) => `${pp(v, 1)} 個百分點`;
-  const chart = lineChart({ get: () => ({ points: calc().points, series, diffLabel: "差距", period: periodName(period) }), label: "組合與加權報酬指數的累積報酬折線圖",
+  const chart = lineChart({ signal, get: () => ({ points: calc().points, series, diffLabel: "差距", period: periodName(period) }), label: "組合與加權報酬指數的累積報酬折線圖",
     height: narrow() ? 88 : 104, compact: true, fmt: { axis: (v) => pct(v, 0), value: (v) => pct(v), end: (v) => pct(v), diff: diffFmt } });
 
   const first = calc();
@@ -739,8 +686,8 @@ async function eventsCard() {
       why ? line("為什麼", why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。")));
   };
   return el("section", { class: "card hov", id: "news" },
-    head(old ? `${w.name}的重點` : "今天的重點", more("#/news", "全部新聞")),
-    old && el("p", { class: "ev-old" }, `${w.at} 寫的，「今天」指 ${shortDate(v.dataDate)}，不是現在。`),
+    head(old ? `${w.name}的重點` : "今天的重點", more("#/news", old ? "全部新聞" : `全部新聞（${v.events.length} 件）`)), // 舊晨報的標題較長，件數會把手機標題擠成兩行
+    old && el("p", { class: "ev-old" }, `${w.at} 寫的，「今天」指 ${shortDate(v.dataDate)}，不是現在。${kind === "closed" ? "晨報只在平日產生。" : ""}`),
     quiet && el("p", { class: "ev-lead ev-quiet" }, `${old ? "" : "今天 "}${all.length} 則都不用動作`),
     rest > 0 && el("p", { class: "ev-lead" }, `另有 ${rest} 則要做事，在新聞頁`),
     restBlank > 0 && el("p", { class: "ev-lead" }, `另有 ${restBlank} 則沒標要不要動作，在新聞頁`),
@@ -751,6 +698,7 @@ async function eventsCard() {
       v.flagged.map((e) => el("div", {}, `${e.codes.join("、")} ${flagText(e.flag)}`))),
     items.length ? el("ol", { class: "ev-list" }, items.map(item))
       : el("div", { class: "empty" }, w && !w.fresh ? `${w.name}沒有需要特別注意的事件。` : "今天沒有需要特別注意的事件。"),
+    v.highlights.by === "site" && el("p", { class: "tiny" }, "晨報還沒有「重點」列，先由網站依規則挑：非 none 旗標 → 持有標的、Tier 1～2 且已查證 → 必寫事項（保留一格）。"),
     w && !old && el("p", { class: "tiny" }, `新聞晨報 ${w.at} 產生・資料日 ${w.day}`)); // 舊晨報的時間寫在上面那行
 }
 
@@ -758,7 +706,7 @@ async function eventsCard() {
 let calKey = "cal", calOpen = false; // 重新讀取後停在原本的分頁
 async function calendarTabs() {
   const grab = (fn, what) => fn().then((node) => [...node.children].filter((c) => c.tagName !== "H2"),
-    (e) => [retryBox(e, () => reloadAll(), what)]);
+    (e) => [retryBox(e, () => reload(), what)]);
   const [cal, div] = await Promise.all([grab(calendarCard, "行事曆"), grab(dividendEventsCard, "近期除權息")]);
   const panels = { cal: el("div", { class: "tab-panel", role: "tabpanel", "aria-label": "行事曆（60 天內）", hidden: calKey !== "cal" }, cal),
     div: el("div", { class: "tab-panel", role: "tabpanel", "aria-label": "近期除權息（60 天內）", hidden: calKey !== "div" }, div) };
@@ -809,7 +757,7 @@ async function twSummary() {
   const [S, ix] = await Promise.all([loadStatus(), loadIndex("TAIEX")]);
   return dataPill(S.tw(ix.at(-1).date));
 }
-// 風險燈號卡：這頁不用綠色（綠色在台股代表跌），圓點只靠顏色會分不出來，改成圖示（CSS）＋文字（正式頁照舊）
+// 風險燈號卡：這頁不用綠色（綠色在台股代表跌），圓點只靠顏色會分不出來，改成圖示（CSS）＋文字（分析頁照舊）
 const LIGHT_WORD = { green: "沒觸發", partial: "部分評估", gray: "資料不足", info: "提醒", yellow: "黃燈", red: "紅燈" };
 async function riskFold() {
   const node = await riskCard();
@@ -844,14 +792,15 @@ const FOLDS = [
   { id: "market", title: "市場狀態", build: marketCard, summary: twSummary, page: "analysis" },
   { id: "tw-intraday", title: "台股盤中", build: twCard, summary: twSummary, page: "charts" },
   { id: "background", title: "市場背景（參考）", build: backgroundCard, summary: backgroundSummary, page: "analysis" },
-  { id: "data-status", title: "資料狀態", summary: async () => dataPill(await statusKind), build: async () => {
+  { id: "data-status", title: "資料狀態", summary: async () => dataPill(await latestStatus()), build: async () => {
     const node = await healthCard();
     node.open = true;
-    return [el("p", { class: "tiny read-at-line" }, readAt), node];
+    return [el("p", { class: "tiny read-at-line" }, document.getElementById("read-at").textContent), node];
   } },
 ];
 
 function moreBlock() {
+  const { signal } = life;
   // 標題列的總結：全部摘要回來之後才下結論
   const sum = el("span", { class: "fold-sum" });
   const kinds = new Map();
@@ -880,7 +829,6 @@ function moreBlock() {
         const made = [await build()].flat().filter(Boolean);
         if (token !== seq) return;
         body.replaceChildren(...made, page ? el("p", { class: "fold-go" }, more(`#/${page}`, `前往${PAGE[page]}頁`)) : "");
-        fixLinks(body);
         state = "done";
       } catch (e) {
         if (token !== seq) return;
@@ -904,7 +852,7 @@ function moreBlock() {
         if (!(e instanceof DataError)) console.error(e);
         result = ["fail", "讀不到"];
       }
-      if (token !== briefSeq) return;
+      if (token !== briefSeq || signal.aborted) return;
       pill.replaceChildren(stat(...result));
       overall(id, result[0]);
       if (!touched && ["stale", "missing", "fail"].includes(result[0])) d.open = true;
@@ -920,16 +868,7 @@ function moreBlock() {
   const links = el("nav", { class: "cell a-links", "aria-label": "前往其他頁" }, el("span", {}, "前往："),
     [["holdings", "持倉"], ["analysis", "分析"], ["charts", "K 線"]].map(([page, name]) => el("a", { class: "go", href: `#/${page}` }, name)));
   home.append(section, links);
-  fixLinks(links);
   reveal(section);
-}
-
-function openDataStatus() {
-  const d = document.getElementById("data-status");
-  if (!d) return;
-  d.open = true;
-  d.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
-  d.querySelector("summary")?.focus({ preventScroll: true });
 }
 
 // ── 狀態示意（?states）：只有外觀示範，沒有真實數字 ──
@@ -964,10 +903,39 @@ function arrange() {
   placeTrend();
 }
 
-function render() {
-  refreshStatus();
+// ↻ 與 refresh-request（shell.js 清完快取後呼叫）：各區塊重算，舊畫面留著、新的算好才換上，數字從舊值滾到新值。
+// 回傳給外框：有沒有讀不到的、完成後讀屏要念什麼
+async function reloadHome() {
+  const { signal } = life, root = home;
+  hello();
+  const runs = blocks.map((run) => run());
+  await Promise.allSettled([latestStatus(), ...runs]);
+  await heroRest;
+  if (signal.aborted) return undefined; // 途中換頁了：交給外框看新的那一頁
+  // 讀不到不一定是整塊錯誤框：卡片裡的失敗膠囊、提示、已實現的「讀不到」也算
+  const failed = [...root.querySelectorAll(".notice, .stat.s-fail, .st-fail, .hero-facts .muted")]
+    .some((n) => !n.closest(".a-states") && (n.matches(".err, .s-fail, .st-fail") || n.textContent.includes("讀不到")));
+  const total = root.querySelector('[data-check="total"] .sr-only')?.textContent;
+  return {
+    failed,
+    say: (partly) => (!total ? "重新讀取完成，投資帳戶讀不到。" : `${partly ? "部分資料讀不到。" : "已更新："}投資帳戶 ${total}`),
+  };
+}
+
+export function render(root, ctx = {}) {
+  const view = new AbortController();
+  life = view;
+  home = el("div", { class: "bento" });
+  blocks = [];
+  listeners.clear();
+  trendNode = null;
+  heroRest = Promise.resolve();
+  trendCard = el("section", { class: "card hov trend-card" });
+  trendCell = el("div", { class: "cell a-trend", hidden: true });
+  beginPage({ first: ctx.first, reload: ctx.reload });
+  root.append(home);
+  hello();
   home.append(trendCell);
-  trendCell.hidden = true;
   block("lead", leadRow, { lines: 0, bare: true, label: "讀取今日結論…" });
   block("hero", heroCard, { lines: 8, label: "讀取投資帳戶…", after: placeTrend });
   block("dca", dcaTile, { lines: 3, label: "讀取本月定投…" });
@@ -982,99 +950,22 @@ function render() {
   moreBlock();
   if (new URLSearchParams(location.search).has("states")) statesBlock();
   arrange();
-  window.matchMedia("(max-width: 767px)").addEventListener?.("change", arrange);
-  wideQuery().addEventListener?.("change", arrange);
+  window.matchMedia("(max-width: 767px)").addEventListener("change", arrange, { signal: view.signal });
+  wideQuery().addEventListener("change", arrange, { signal: view.signal });
+  registerReload(reloadHome);
+  return () => leave(view);
 }
 
-function refreshStatus() {
-  const running = topStatus(), token = topSeq;
-  statusKind = running.catch((e) => {
-    if (token === topSeq) {
-      document.getElementById("tb-status").replaceChildren(stat("fail", `資料狀態讀不到：${e.message}`));
-      markData("fail");
-    }
-    return "fail";
-  });
+// 收尾：換頁前呼叫。還在路上的讀取回來後看到 signal 已 abort，就不再碰畫面
+function leave(view) {
+  view.abort();
+  if (life !== view) return;
+  heroSeq++; // 晚回來的主角卡、走勢圖當成舊的
+  registerReload(null);
+  dispose(home);
+  listeners.clear();
+  blocks = [];
+  trendNode = trendCell = trendCard = null;
+  home = null;
+  document.getElementById("hello").textContent = "";
 }
-
-// 「讀取於 hh:mm」平常不占頂列：放在 ↻ 的 title、說明文字，以及資料狀態面板
-let readAt = "";
-const clock = (at) => taipeiTime(at.toISOString()).slice(6);
-function setReadAt(at) {
-  readAt = `讀取於 ${clock(at)}`;
-  document.getElementById("refresh").title = readAt;
-  document.getElementById("read-at").textContent = readAt;
-  for (const n of document.querySelectorAll(".read-at-line")) n.textContent = readAt;
-}
-
-// ↻ 旁邊只有重讀途中與剛完成時才有字（空字串＝收掉）
-function stamp(text, { flash = false, at = null } = {}) {
-  const r = document.getElementById("reloaded");
-  r.textContent = at ? `${text} ${clock(at)}` : text;
-  // 手機頂列沒有位置另放一行：暫時蓋掉收盤日期那行（CSS 讀 --stamp）
-  const box = document.getElementById("tb-status");
-  box.toggleAttribute("data-stamp", !!text);
-  box.style.setProperty("--stamp", JSON.stringify(r.textContent));
-  r.classList.remove("flash");
-  if (flash) {
-    void r.offsetWidth;
-    r.classList.add("flash");
-  }
-}
-
-// ↻ 重新讀取：清掉快取後各區塊重算；舊畫面留著，新的算好才換上，數字從舊值滾到新值。
-// 進行中圖示轉動、不能重複按；完成後顯示約 2 秒結果（數字沒變也要看得出按到了）
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let reloading = false, stampTimer = 0;
-async function reloadAll() {
-  if (reloading) return;
-  const btn = document.getElementById("refresh"), say = document.getElementById("announce");
-  let finished = false, broke = false;
-  reloading = true;
-  try {
-    btn.setAttribute("aria-busy", "true");
-    btn.setAttribute("aria-disabled", "true");
-    clearTimeout(stampTimer);
-    stamp("重新讀取中…");
-    const started = performance.now();
-    markReloaded(); // 重新讀取不重播進場
-    clearCache();
-    clearFugle();
-    clearPrivate();
-    clearPerformance();
-    say.textContent = "";
-    refreshStatus(); // 先算狀態，結論列要用
-    const runs = blocks.map((run) => run());
-    finished = await Promise.race([
-      Promise.allSettled([statusKind, ...runs]).then(() => heroRest).then(() => true),
-      wait(20000).then(() => false),
-    ]);
-    await wait(Math.max(0, 600 - (performance.now() - started)));
-  } catch (e) {
-    broke = true;
-    console.error(e);
-  } finally {
-    btn.removeAttribute("aria-busy");
-    btn.removeAttribute("aria-disabled");
-    reloading = false;
-  }
-  const at = new Date();
-  // 讀不到不一定是整塊錯誤框：卡片裡的失敗膠囊、提示、已實現的「讀不到」也算
-  const failed = [...home.querySelectorAll(".notice, .stat.s-fail, .st-fail, .hero-facts .muted")]
-    .some((n) => !n.closest(".a-states") && (n.matches(".err, .s-fail, .st-fail") || n.textContent.includes("讀不到")));
-  const partly = broke || !finished || failed || offlineSources().length > 0;
-  setReadAt(at);
-  stamp(!finished && !broke ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, at });
-  stampTimer = setTimeout(() => stamp(""), 2200);
-  const total = document.querySelector('[data-check="total"] .sr-only')?.textContent;
-  say.textContent = !total ? "重新讀取完成，投資帳戶讀不到。" : `${partly ? "部分資料讀不到。" : "已更新："}投資帳戶 ${total}`;
-}
-
-initShell({ reload: reloadAll, openDataStatus });
-document.addEventListener("refresh-request", reloadAll); // 台股盤中卡的「↻ 更新」
-window.addEventListener("online", updateOffline);
-window.addEventListener("offline", updateOffline);
-hello();
-render();
-setReadAt(new Date());
-if (location.hash === "#data-status") setTimeout(openDataStatus, 0);

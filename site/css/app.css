@@ -126,8 +126,6 @@ main { max-width: 1040px; margin: 0 auto; padding: 16px 16px 24px; outline: none
 .grid { display: grid; gap: 14px; grid-template-columns: 1fr; }
 .grid > .card, .grid > .slot > .card { margin-bottom: 0; }
 .slot { min-width: 0; }
-.stack > * + * { margin-top: 14px; }
-.stack > .slot > .card { margin-bottom: 0; }
 @media (min-width: 700px) {
   .grid.two { grid-template-columns: 1fr 1fr; }
   .grid.three { grid-template-columns: repeat(3, 1fr); }
@@ -156,10 +154,6 @@ main { max-width: 1040px; margin: 0 auto; padding: 16px 16px 24px; outline: none
 @media (min-width: 560px) { .kpis { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
 .kpis .card { margin: 0; }
-.tile .label { font-size: .85rem; color: var(--ink-2); }
-.tile .value { font-size: 1.75rem; font-weight: 700; line-height: 1.25; margin: 2px 0; }
-.tile .sub { font-size: .82rem; color: var(--ink-2); }
-.tile .sub div + div { margin-top: 2px; }
 
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: .9rem; }
 .kv:last-child { border-bottom: 0; }
@@ -392,12 +386,6 @@ details.card.more > summary { padding: 0; }
 .ev1 .body { padding: 0 0 10px; font-size: .9rem; }
 .ev1 .body p { margin: 6px 0; }
 
-/* 總覽：招呼、紀律進度 */
-.greet-hello { font-size: 1.6rem; font-weight: 700; }
-.greet-line { font-size: 1.05rem; margin: 8px 0 4px; }
-.progress { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; margin: 8px 0; }
-.progress > span { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
-
 /* 試算頁 */
 .rng { display: grid; grid-template-columns: 1fr; gap: 2px; margin: 8px 0; font-size: .88rem; }
 .rng span { color: var(--ink-2); }
@@ -461,7 +449,7 @@ details.card.more > summary { padding: 0; }
 .stock-perf td:first-child { white-space: normal; }
 .stock-perf th, .stock-perf td { padding-left: 4px; padding-right: 4px; }
 
-/* 富果金鑰設定 */
+/* GitHub token 設定（新聞頁） */
 .fugle-set { margin-top: 10px; font-size: .88rem; }
 .fugle-set > summary, .set-box > summary { cursor: pointer; color: var(--ink-2); }
 .fugle-set input { flex: 1; min-width: 12em; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }

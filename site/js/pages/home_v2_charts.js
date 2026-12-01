@@ -1,4 +1,5 @@
-// 首頁改版示意用的小圖（自己畫 SVG，才能做畫線、長高、指針這些動態）。只有 preview-home.html 這條線會載入。
+// 首頁的小圖（自己畫 SVG，才能做畫線、長高、指針這些動態）。總覽（home_v2.js）用。
+// signal：頁面收尾時 abort，掛在 document 上的監聽與尺寸監看一起拿掉。
 // 規則照 docs/DESIGN.md 5.3：一個 y 軸、2px 線、淡格線、零軸稍深、兩條以上有圖例並在末端標數值、十字線＋深色浮層、
 // 滑鼠／觸控／鍵盤、缺值斷線不內插；每張圖是 role="img" 加一句摘要，另附「看數字」表。
 import { el, isNum, shortDate } from "../fmt.js";
@@ -34,7 +35,7 @@ function speaker(node) {
 
 // 滑鼠移動、點擊、觸控、←／→、Home／End、Esc；點圖以外收起。idxAt(clientX) → 第幾點；show(i)、hide()
 // 觸控：垂直滑動交給捲頁（touch-action: pan-y），點一下或水平拖曳才移動十字線
-function interact(wrap, tip, { count, idxAt, show, hide }) {
+function interact(wrap, tip, { count, idxAt, show, hide, signal }) {
   let active = -1, touch = null;
   const set = (i) => {
     active = Math.max(0, Math.min(count() - 1, i));
@@ -81,8 +82,9 @@ function interact(wrap, tip, { count, idxAt, show, hide }) {
     } else if (!wrap.contains(e.target)) off();
   };
   const esc = (e) => e.key === "Escape" && off();
-  document.addEventListener("pointerdown", away);
-  document.addEventListener("keydown", esc);
+  // signal：頁面收尾時一起拿掉（重新讀取換掉的舊圖靠上面的 isConnected）
+  document.addEventListener("pointerdown", away, { signal });
+  document.addEventListener("keydown", esc, { signal });
   wrap.addEventListener("focus", () => count() && active < 0 && set(count() - 1));
   wrap.addEventListener("blur", off);
   wrap.addEventListener("keydown", (e) => {
@@ -97,7 +99,7 @@ function interact(wrap, tip, { count, idxAt, show, hide }) {
 }
 
 // 放進頁面後量寬度重畫。不用 requestAnimationFrame（背景分頁不會跑）
-function responsive(wrap, draw) {
+function responsive(wrap, draw, signal) {
   let width = 0, timer = 0, attached = false;
   const check = () => {
     // 接上過頁面又被換掉的（重新讀取）就不再看；剛建好還沒接上的要繼續等
@@ -117,6 +119,10 @@ function responsive(wrap, draw) {
     timer = setTimeout(check, 0);
   });
   ro.observe(wrap);
+  signal?.addEventListener("abort", () => {
+    ro.disconnect();
+    clearTimeout(timer);
+  });
   setTimeout(check, 0);
 }
 
@@ -159,7 +165,7 @@ function mixFrame(a, b, k) {
 // get()：{ points: [{ date, values: [..] }], series: [{ name, color, dashed, area }], diffLabel, period }
 // fmt.axis(v)、fmt.value(v)、fmt.diff(d)、fmt.end(v)（線末端的短寫法，沒給就用 axis）
 // compact：窄卡的迷你圖，沒有座標軸，只在線的末端標數值
-export function lineChart({ get, fmt, label, height = 190, compact = false }) {
+export function lineChart({ get, fmt, label, height = 190, compact = false, signal }) {
   const holder = el("div", { class: "ch-svgbox" });
   const tip = el("div", { class: "ch-tip", "aria-hidden": "true" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
@@ -357,7 +363,8 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     width = W;
     if (morphing) settle();
     else draw(W);
-  });
+  }, signal);
+  signal?.addEventListener("abort", () => cancelTween(holder));
   const valueText = (v) => (isNum(v) ? fmt.value(v) : "沒有資料");
 
   const show = (i) => {
@@ -404,7 +411,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false }) {
     const n = data.points.length;
     return Math.round(((px - geo.L) / (geo.W - geo.L - geo.R)) * (n - 1));
   };
-  const ctl = interact(wrap, tip, { count: () => (geo ? data.points.length : 0), idxAt, show, hide });
+  const ctl = interact(wrap, tip, { count: () => (geo ? data.points.length : 0), idxAt, show, hide, signal });
 
   const meta = () => {
     const { points, series, diffLabel, period } = data;
@@ -448,7 +455,7 @@ function barPath(x, y0, w, h, up) {
 }
 
 // ── 每日損益長條：由零軸長出來（負的往下），滑過時其他變暗、onActive 換標題 ──
-export function barChart({ rows, fmt, label, height = 104, onActive }) {
+export function barChart({ rows, fmt, label, height = 104, onActive, signal }) {
   const holder = el("div", { class: "ch-svgbox" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
   const wrap = el("div", { class: "ch-wrap bars", tabindex: "0", role: "img" }, holder);
@@ -490,12 +497,13 @@ export function barChart({ rows, fmt, label, height = 104, onActive }) {
     root.append(text({ class: "ch-axis-t", x: W, y: H - 3, "text-anchor": "end" }, shortDate(rows.at(-1).date)));
     holder.replaceChildren(root);
   };
-  responsive(wrap, draw);
+  responsive(wrap, draw, signal);
   const mark = (i) => {
     holder.querySelectorAll(".bar").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === i));
     if (geo) holder.querySelector(".bar-cur")?.setAttribute("x", i < 0 ? -geo.slot : i * geo.slot);
   };
   interact(wrap, null, {
+    signal,
     count: () => (geo ? rows.length : 0),
     idxAt: (clientX) => Math.floor((clientX - wrap.getBoundingClientRect().left) / geo.slot),
     show: (i) => {

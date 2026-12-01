@@ -1,8 +1,7 @@
 // 全站外框（docs/DESIGN.md 第 6、10 節）：側欄／底部導覽、「更多」、設定、資料狀態、↻ 重新讀取、離線橫幅、換頁轉場。
 // 九頁共用，只在載入時 initShell() 一次；每次換頁由 app.js 呼叫 setPage()。各頁可用 registerReload() 接手 ↻（沒接手就整頁重畫）。
-// 由 pages/home_v2_shell.js 與 pages/home_v2.js 的外框部分抽出；那兩份只剩 preview-home.html 在用，總覽換成新首頁時一起刪。
 import { clearCache, offlineSources, loadSettings } from "./data.js";
-import { clearFugle } from "./fugle.js";
+import { clearFugle, fugleSettings } from "./fugle.js";
 import { clearPrivate } from "./private.js";
 import { clearPerformance } from "./perf.js";
 import { loadPortfolio } from "./portfolio.js";
@@ -117,8 +116,9 @@ function scrollHint(nav) {
 
 // ── 模態面板（「更多」、設定、資料狀態共用）────────────
 // 打開時焦點進面板、Tab 只在裡面循環、背景 inert；Esc、點外面（遮罩）、面板裡的「關閉」都能關，
-// 關閉後焦點回到打開它的按鈕。關著的時候用 hidden。linger：退場淡出的毫秒數（動態關時直接收）
-function modal(panel, scrim, { opener, first, onToggle, linger = 0 } = {}) {
+// 關閉後焦點回到打開它的按鈕。關著的時候用 hidden。linger：退場淡出的毫秒數（動態關時直接收）。
+// fallback：打開它的按鈕不見了時，依序找第一個看得到的
+function modal(panel, scrim, { opener, first, onToggle, linger = 0, fallback = [".tb-state", "#more-btn"] } = {}) {
   const items = () => [...panel.querySelectorAll('a[href], button, summary, input, select, textarea, [tabindex="0"]')].filter((n) => n.tabIndex >= 0 && n.getClientRects().length);
   // 背景：頁面上其他東西。正開著的 <dialog>（記帳的確認框掛在 body 上）不能蓋成 inert
   const behind = () => [...document.body.children].filter((n) => n !== panel && n !== scrim && n.tagName !== "SCRIPT" && !n.matches("dialog[open]"));
@@ -127,7 +127,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0 } = {}) {
     panel.hidden = true;
     if (linger) scrim.hidden = true;
   };
-  const set = (next, { refocus = true, from = null } = {}) => {
+  const set = (next, { refocus = true, from = null, focus = null } = {}) => {
     if (next === open) return;
     open = next;
     clearTimeout(timer);
@@ -149,7 +149,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0 } = {}) {
       held = [];
     }
     onToggle?.(open);
-    if (open) (first ?? items()[0])?.focus();
+    if (open) (focus ?? first ?? items()[0])?.focus();
     else {
       panel.inert = true; // 退場途中不能再聚焦
       if (linger && !reduced()) timer = setTimeout(hide, linger);
@@ -157,7 +157,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0 } = {}) {
       if (refocus) {
         // 打開它的按鈕可能已經換掉（頂列膠囊重畫）或藏起來（「更多」裡的項目）
         const target = back?.isConnected && back.getClientRects().length ? back
-          : [...document.querySelectorAll(".tb-state, #more-btn")].find((n) => n.getClientRects().length);
+          : fallback.flatMap((q) => [...document.querySelectorAll(q)]).find((n) => n.getClientRects().length);
         target?.focus();
       }
     }
@@ -204,12 +204,23 @@ function initMore() {
   window.matchMedia("(min-width: 768px)").addEventListener("change", (m) => m.matches && setMore(false, { refocus: false }));
 }
 
-// 側欄「設定」（平板、桌面）：焦點先放在第一個設定項目；轉成手機寬度時關掉
+// 設定對話框：側欄「設定」打開時焦點在第一個設定項目；卡片上的「到設定填寫」（data-open="settings" data-field）直接跳到那一欄
+let setSettings = () => {};
+let fugleForm = null;
+const FIELDS = { fugle: "fugle-key" };
 function initSettings() {
   const dlg = $("settings-dlg");
-  const set = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: 250 }); // 250ms＝tokens 的 --dur-base
-  dlg.querySelector(".dlg-close").addEventListener("click", () => set(false));
-  window.matchMedia("(min-width: 768px)").addEventListener("change", (m) => !m.matches && set(false, { refocus: false }));
+  setSettings = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: 250, // 250ms＝tokens 的 --dur-base
+    fallback: ['[data-open="settings"]', "#settings-btn", ".tb-state", "#more-btn"] });
+  dlg.querySelector(".dlg-close").addEventListener("click", () => setSettings(false));
+  fugleForm = fugleSettings();
+  $("set-fugle").append(fugleForm);
+  $("settings-btn").addEventListener("click", () => fugleForm.redraw()); // 開關本身由 modal 接手
+}
+
+function openSettings(from, field) {
+  fugleForm.redraw();
+  setSettings(true, { from, focus: $(FIELDS[field]) });
 }
 
 // ── 資料狀態面板 ─────────────────────────────────────
@@ -227,8 +238,8 @@ async function fillDataStatus() {
   const token = ++statusSeq;
   if (!body.firstChild) body.replaceChildren(loading());
   try {
-    // 逐項清單沿用總覽的資料狀態卡
-    const { healthCard } = await import("./pages/overview.js");
+    // 逐項清單跟總覽收合區用同一張資料狀態卡
+    const { healthCard } = await import("./pages/market_cards.js");
     const card = await healthCard();
     if (token !== statusSeq) return;
     body.replaceChildren(...[...card.children].filter((n) => n.tagName !== "SUMMARY"));
@@ -296,15 +307,19 @@ function markData(k) {
   document.querySelector(".more-warn").textContent = bad ? `（${WORST_LABEL[k]}）` : "";
 }
 
+// 最近一次算的「最差的資料狀態」：總覽的今日結論列與資料狀態收合區用同一個結果
+let status = Promise.resolve("disabled");
+export const latestStatus = () => status;
 function refreshStatus() {
   const running = topStatus(), token = topSeq;
-  return running.catch((e) => {
+  status = running.catch((e) => {
     if (token === topSeq) {
       $("tb-status").replaceChildren(stat("fail", `資料狀態讀不到：${e.message}`));
       markData("fail");
     }
     return "fail";
   });
+  return status;
 }
 
 // ── 離線橫幅 ─────────────────────────────────────────
@@ -330,6 +345,7 @@ function setReadAt(at) {
   $("refresh").title = text;
   $("read-at").textContent = text;
   $("status-read-at").textContent = text;
+  for (const n of document.querySelectorAll(".read-at-line")) n.textContent = text; // 總覽收合區裡的那一行
 }
 
 // ↻ 旁邊只有重讀途中與剛完成時才有字（空字串＝收掉）
@@ -347,7 +363,8 @@ function stamp(text, { flash = false, at = null } = {}) {
   }
 }
 
-// 目前頁註冊的重讀函式（回傳 Promise，做完才算讀完）；換頁時清掉。沒有註冊就整頁重畫
+// 目前頁註冊的重讀函式（回傳 Promise，做完才算讀完）；換頁時清掉。沒有註冊就整頁重畫。
+// 回傳值：false＝等太久還沒讀完；{ failed, say(partly) }＝自己判斷有沒有讀不到的、完成後讀屏要念什麼
 let pageReload = null;
 export function registerReload(fn) {
   pageReload = fn;
@@ -362,7 +379,7 @@ export async function reload() {
     return;
   }
   const btn = $("refresh"), say = $("announce");
-  let finished = false, broke = false;
+  let finished = false, broke = false, outcome = null;
   reloading = true;
   try {
     btn.setAttribute("aria-busy", "true");
@@ -374,16 +391,20 @@ export async function reload() {
     do {
       again = false;
       broke = false;
+      outcome = null;
       try {
         markReloaded(); // 重新讀取不重播進場
         clearCache();
         clearFugle();
         clearPrivate();
         clearPerformance();
-        const status = refreshStatus();
+        const top = refreshStatus(); // 先算：總覽的結論列要用
         const page = (pageReload || rerender)();
-        // 頁面回傳 false：它等太久、還有區塊沒讀完
-        finished = await Promise.race([Promise.all([status, page]).then(([, ok]) => ok !== false), wait(20000).then(() => false)]);
+        const all = Promise.all([top, page]).then(([, result]) => {
+          outcome = result;
+          return result !== false;
+        });
+        finished = await Promise.race([all, wait(20000).then(() => false)]);
       } catch (e) {
         broke = true;
         console.error(e);
@@ -397,13 +418,13 @@ export async function reload() {
     reloading = false;
   }
   const at = new Date();
-  const failed = !!$("view").querySelector(".notice.err, .stat.s-fail, .st-fail");
+  const failed = outcome?.failed ?? !!$("view").querySelector(".notice.err, .stat.s-fail, .st-fail");
   const partly = broke || !finished || failed || offlineSources().length > 0;
   setReadAt(at);
   if ($("status-dlg").classList.contains("open")) fillDataStatus();
   stamp(!finished && !broke ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, at });
   stampTimer = setTimeout(() => stamp(""), 2200);
-  say.textContent = !finished && !broke ? "還在讀取。" : partly ? "重新讀取完成，部分資料讀不到。" : "重新讀取完成。";
+  say.textContent = !finished && !broke ? "還在讀取。" : outcome?.say ? outcome.say(partly) : partly ? "重新讀取完成，部分資料讀不到。" : "重新讀取完成。";
 }
 
 // ── 換頁 ─────────────────────────────────────────────
@@ -412,6 +433,7 @@ export function setPage({ key, navKey = key, title, first = false }) {
   pageReload = null;
   setMore(false, { refocus: false });
   setStatusPanel(false, { refocus: false });
+  setSettings(false, { refocus: false });
   for (const a of document.querySelectorAll("a[data-route]")) {
     if (a.dataset.route === navKey) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -453,10 +475,11 @@ export function initShell(opts) {
   document.addEventListener("refresh-request", reload); // 富果金鑰、GitHub token、記帳寫入後、台股盤中卡的「↻ 更新」
 
   document.addEventListener("click", (e) => {
-    const t = e.target.closest?.('[data-open="data-status"], a[href="#data-status"], a[href="#main"]');
+    const t = e.target.closest?.('[data-open="data-status"], [data-open="settings"], a[href="#data-status"], a[href="#main"]');
     if (!t) return;
     e.preventDefault(); // 網址的 # 給路由用，頁內跳轉不寫進網址
-    if (t.getAttribute("href") === "#main") $("main").focus();
+    if (t.dataset.open === "settings") openSettings(t, t.dataset.field);
+    else if (t.getAttribute("href") === "#main") $("main").focus();
     else openDataStatus(t);
   });
 

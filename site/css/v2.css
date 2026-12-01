@@ -1,4 +1,4 @@
-/* 設計改版第二版的視覺系統（docs/DESIGN.md）。正式網站（index.html）和 preview-home.html 都載入。
+/* 設計改版第二版的視覺系統（docs/DESIGN.md）。index.html 載入。
    載入順序：tokens.css → app.css → v2.css。色票、字級、圓角、間距、動態時間都在 tokens.css；舊色票名稱（--surface、--ink…）在那裡對到新色票，沿用的卡片（.kv、.notice、.health…）
    不改 class 也跟著換色；這個檔只放新版元件。
    顏色語意：品牌紫只用在選中與主要控制；分類色跟著標的走；漲跌是台股紅漲綠跌、一律帶正負號；狀態一律圖示＋文字。 */
@@ -87,7 +87,7 @@
   /* 左右多 4px 內距，焦點框才不會被捲動區裁掉 */
   .side-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; gap: 2px; padding: 4px; margin-inline: -4px; scroll-padding-block: 4px 28px; }
   .side-nav > a { flex: none; }
-  /* 底下還有項目時底緣淡出當提示；捲到底拿掉（home_v2_shell.js） */
+  /* 底下還有項目時底緣淡出當提示；捲到底拿掉（shell.js） */
   .side-nav.more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
   .side-end { flex: none; margin-top: 0; border-top: 1px solid var(--line); padding: 6px 0; gap: 6px; }
   .side-foot { display: none; }
@@ -133,11 +133,9 @@
 .banner { margin: 12px 14px 0; max-width: none; padding: 8px 12px; border-radius: 12px; font-size: 13px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
   background: color-mix(in srgb, var(--warn) 14%, var(--card)); color: var(--ink); }
 .banner.static { margin: 0; }
-.proto-note { margin: 10px 14px 0; font-size: 12px; color: var(--muted-ink); max-width: 1360px; display: none; }
-@media (min-width: 768px) { .proto-note { display: block; } }
-@media (min-width: 1200px) { .proto-note, .banner { margin-left: auto; margin-right: auto; width: min(1360px, 100% - 56px); } }
+@media (min-width: 1200px) { .banner { margin-left: auto; margin-right: auto; width: min(1360px, 100% - 56px); } }
 .v2 .foot { padding: 4px 14px 20px; max-width: 1360px; margin: 0 auto; font-size: 12px; color: var(--muted-ink); }
-@media (min-width: 768px) { .v2 .foot { padding: 4px 20px 24px; } .proto-note, .banner { margin-left: 20px; margin-right: 20px; } }
+@media (min-width: 768px) { .v2 .foot { padding: 4px 20px 24px; } .banner { margin-left: 20px; margin-right: 20px; } }
 
 /* 狀態膠囊：圖示＋文字，不單靠顏色 */
 .stat { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; line-height: 1.7;
@@ -216,7 +214,6 @@
 .lead .stat { white-space: normal; padding: 4px 12px; font-size: 14px; }
 .sk-lead { min-height: 32px; }
 .sk-lead i { display: none; }
-#dca, #news { scroll-margin-top: calc(var(--top-h) + var(--sp-6)); }
 
 /* ── 卡片層次 ─────────────────────────────────────────── */
 .v2 .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--card-pad); min-width: 0; }
@@ -579,9 +576,9 @@
 .v2 .sheet .sheet-close { grid-column: 1 / -1; }
 @media (min-width: 768px) { .bnav, .sheet, .scrim { display: none; } }
 
-/* ── 設定對話框（平板、桌面）：置中、卡片同一套玻璃，底板九成不透明，後面的數字不透出來 ── */
+/* ── 設定與資料狀態對話框：置中、卡片同一套玻璃，底板九成不透明，後面的數字不透出來 ── */
 .dlg-scrim { position: fixed; inset: 0; z-index: 45; background: var(--scrim); opacity: 0; pointer-events: none; }
-.v2 .dlg { position: fixed; inset: 0; z-index: 46; margin: auto; width: min(520px, calc(100vw - 32px)); height: fit-content; max-height: calc(100vh - 32px);
+.v2 .dlg { position: fixed; inset: 0; z-index: 46; margin: auto; width: min(520px, calc(100vw - 32px)); height: fit-content; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
   overflow: auto; overscroll-behavior: contain; padding: 14px 20px 8px; border-radius: var(--r-2); border: 1px solid var(--line-2); background: var(--card);
   box-shadow: 0 24px 60px rgba(0, 0, 0, .35); opacity: 0; transform: translateY(10px); pointer-events: none; }
 .dlg-scrim.open, .v2 .dlg.open { opacity: 1; pointer-events: auto; }
@@ -619,8 +616,14 @@
   .switch[aria-checked="true"] .switch-track { background: Highlight; border-color: Highlight; }
   .switch[aria-checked="true"] .switch-knob { background: HighlightText; }
 }
-/* 設定對話框只在平板、桌面；手機用「更多」底部的設定列 */
-@media (max-width: 767px) { #settings-scrim, .v2 #settings-dlg { display: none; } }
+/* 「資料連線」：輸入欄吃滿一列，輸入欄與按鈕至少 44px；字 16px，手機點進去才不會自動放大 */
+.v2 .fugle-form { padding: 10px 0 12px; border-top: 1px solid var(--line-2); }
+.v2 .fugle-form .row { margin-top: 8px; }
+.v2 .fugle-form input { flex: 1 1 200px; min-width: 0; min-height: var(--touch-min); padding: 6px 10px; border: 1px solid var(--control-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
+.v2 .fugle-form .btn { min-height: var(--touch-min); padding: 6px 16px; }
+/* 卡片上的「富果金鑰：…｜到設定填寫」 */
+.v2 .fugle-link { margin-top: 8px; justify-content: space-between; }
+.v2 .fugle-link .linkish { margin: 0; }
 /* 資料狀態面板（各寬度）：標題和關閉鈕固定，清單自己捲 */
 #status-read-at { margin: 0 0 4px; }
 @media screen { #status-dlg:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); } }
@@ -642,9 +645,8 @@
 
 /* ── 手機：卡片內距與清單收緊（首頁高度要 ≤ 4,500px） ── */
 @media (max-width: 767px) {
-  /* 鍵盤焦點與錨點不能停在頂列、底部導覽（含凸起的記帳鈕）下面（WCAG 2.4.11） */
-  :root.v2 { scroll-padding-top: calc(66px + 8px + env(safe-area-inset-top)); scroll-padding-bottom: calc(var(--nav-h) + var(--fab-lift) + 8px + env(safe-area-inset-bottom)); }
-  .v2 #dca, .v2 #news { scroll-margin-top: 0; }
+  /* 鍵盤焦點與錨點不能停在底部導覽（含凸起的記帳鈕）下面（WCAG 2.4.11）；頂列那一邊見下面「焦點與錨點」 */
+  :root.v2 { scroll-padding-bottom: calc(var(--nav-h) + var(--fab-lift) + 8px + env(safe-area-inset-bottom)); }
   .topbar { gap: 4px 10px; padding-bottom: 8px; padding-top: calc(8px + env(safe-area-inset-top)); }
   /* 手機頂列一排：狀態膠囊、收盤日期與 ↻；頁名只給讀屏軟體（底部導覽看得到在哪一頁） */
   .topbar { flex-wrap: nowrap; }
@@ -744,23 +746,26 @@
   .v2 .ch-table > summary::before { content: "▸"; }
   .v2 .ch-table[open] > summary::before { content: "▾"; }
   .v2 .card .linkish { min-height: var(--touch-min); }
+  /* 收合區舊卡片裡自成一段的連結（不是句中連結） */
+  .v2 .a-more .fold-body p > a:only-child { display: inline-flex; align-items: center; min-height: var(--touch-min); }
 }
 
-/* ── 還沒換皮的舊版頁面（index.html 的 #view）──────────
-   DESIGN 第 10 節分段換皮。這裡只保證舊版內容在新外框下版面和對比正確；某頁換完就刪掉它專用的規則。 */
-/* 焦點與錨點不停在頂列下面（WCAG 2.4.11）。留白掛在內容上、不用 scroll-padding-top：
-   掛在根元素的話，焦點移到頂列自己的按鈕時，頁面會跟著往上捲 */
-:root.v2:has(#view) { scroll-padding-top: 0; }
+/* ── 焦點與錨點不停在頂列下面（WCAG 2.4.11） ── */
+/* 留白掛在內容上、不用 scroll-padding-top：掛在根元素的話，焦點移到頂列自己的按鈕時，頁面會跟著往上捲 */
 .v2 #main:has(> #view), .v2 #view :is(a[href], button, input, select, textarea, summary, [tabindex], .jump-target) { scroll-margin-top: calc(var(--topbar-h, 66px) + 8px); }
-.v2 #view { --view-pad: 12px; max-width: calc(1040px + 2 * var(--view-pad)); margin: 0 auto; padding: 14px var(--view-pad) 20px; }
-.v2 #main:has(> #view) + .foot { max-width: 1080px; }
+
+/* ── 還沒換皮的舊版頁面（#view 沒有 .home）──────────
+   DESIGN 第 10 節分段換皮。這裡只保證舊版內容在新外框下版面和對比正確；某頁換完就刪掉它專用的規則。
+   總覽用自己的 .bento 版面，不套寬度限制與下面的修補 */
+.v2 #view:not(.home) { --view-pad: 12px; max-width: calc(1040px + 2 * var(--view-pad)); margin: 0 auto; padding: 14px var(--view-pad) 20px; }
+.v2 #main:has(> #view:not(.home)) + .foot { max-width: 1080px; }
 @media (min-width: 768px) {
-  .v2 #view { --view-pad: 20px; padding-top: 18px; }
-  .v2 .banner:has(+ #main > #view) { width: min(1040px, 100% - 40px); margin-inline: auto; }
+  .v2 #view:not(.home) { --view-pad: 20px; padding-top: 18px; }
+  .v2 .banner:has(+ #main > #view:not(.home)) { width: min(1040px, 100% - 40px); margin-inline: auto; }
 }
 @media (min-width: 1200px) {
-  .v2 #view { --view-pad: 28px; }
-  .v2 .banner:has(+ #main > #view) { width: min(1040px, 100% - 56px); }
+  .v2 #view:not(.home) { --view-pad: 28px; }
+  .v2 .banner:has(+ #main > #view:not(.home)) { width: min(1040px, 100% - 56px); }
 }
 /* 兩欄格線後面接卡片時中間要有間距（卡片的下外距在格線裡是 0） */
 .v2 #view .route > :is(.grid, .layout, .kpis):not(:last-child) { margin-bottom: 14px; }
@@ -772,13 +777,13 @@
 .v2 .station:not(.pending)::before, .v2 .hl::before { background: var(--brand-solid); color: var(--on-solid); }
 .v2 .hl.flagged::before { background: var(--crit); color: var(--bg); }
 /* 短標籤（4～5 個字）不要被右邊的長數值擠成一個字一行 */
-.v2 #view .kv .k { min-width: 5em; }
+.v2 #view:not(.home) .kv .k { min-width: 5em; }
 /* 手機：新版把收合列排成 flex 後原生的 ▸ 會不見；舊版頁面靠它看出可以點開。.ev1、.report-item 本來就沒有箭頭 */
-@media (max-width: 767px) { .v2 #view details:not(.ev-d, .ev1, .report-item) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
+@media (max-width: 767px) { .v2 #view:not(.home) details:not(.ev-d, .ev1, .report-item) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
 /* 跟新版元件撞名的舊 class：新聞頁的 .n（總經格標題、分頁則數）、.ev-list */
 .v2 .mt .n, .v2 .ftab .n { white-space: normal; }
 .v2 .mt .n::after, .v2 .ftab .n::after { content: none; }
-.v2 #view .ev-list { gap: 0; }
+.v2 #view:not(.home) .ev-list { gap: 0; }
 /* 回到最上面：只在平板、桌面（手機底部已經有導覽和記帳鈕） */
 .v2 .to-top { min-height: var(--touch-min); bottom: 24px; background: var(--card); border-color: var(--control-line); color: var(--ink); }
 @media (max-width: 767px) { .v2 .to-top { display: none; } }

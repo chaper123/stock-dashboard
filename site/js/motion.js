@@ -21,18 +21,24 @@ let choice = store("local", "motion"); // "on"／"off"／null（跟系統）
 export const motionLock = () => (forced ? "網址加了 ?reduce" : mq.matches ? "系統設定了「減少動態」" : "");
 export const reduced = () => !!motionLock() || choice === "off";
 
-// 進場動畫只在第一次載入播：按過「重新讀取」之後不重播
+// 進場狀態每次掛上頁面都重新判斷（beginPage）；按「重新讀取」之後的新內容不重播
 let entrance = true;
 export function markReloaded() {
   entrance = false;
 }
-// 從別的頁面切回來：卡片只淡入、不位移、不延遲，圖表與數字直接是定位
+// 從別的頁面換過來：卡片只淡入、不位移、不延遲，圖表直接是定位
 const navType = performance.getEntriesByType?.("navigation")?.[0]?.type;
-export const switched = navType === "back_forward"
-  || (navType !== "reload" && document.referrer.startsWith(location.origin) && !document.referrer.includes("preview-home"));
+let switched = navType === "back_forward";
 // 跳數字只在「當天第一次進首頁」播
 const today = new Date().toDateString();
-const firstToday = store("session", "home-counted") !== today;
+let firstToday = store("session", "home-counted") !== today;
+// first：這次載入網站直接進這一頁；reload：整頁重畫（不重播進場）
+export function beginPage({ first = false, reload = false } = {}) {
+  entrance = !reload;
+  switched = !first || navType === "back_forward";
+  firstToday = store("session", "home-counted") !== today;
+  memory.clear(); // 上一次掛上時的數字不拿來比：換頁回來直接是最終值，不滾也不閃
+}
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 // tokens.css 的 --ease-out：cubic-bezier(0.32, 0.72, 0, 1)。切換期間時數字和曲線走同一條，才會同時到位
@@ -84,6 +90,7 @@ function watchdog(item, tries) {
     if (!waiting.has(item)) return;
     if (!item.node.isConnected) {
       if (tries > 1) watchdog(item, tries - 1);
+      else expose(item.node); // 一直沒接上頁面（被丟掉的舊結果）：收掉，不要留在清單裡
       return;
     }
     if (onScreen(item.node)) expose(item.node);
@@ -124,6 +131,11 @@ function observer() {
     }
   }, { threshold: 0.05 });
   return io;
+}
+// 頁面收尾：這一塊裡還在等捲到、還在跑的全部收掉，監看清單不會越換頁越多
+export function dispose(root) {
+  for (const item of [...waiting]) if (root.contains(item.node)) expose(item.node);
+  for (const node of [...running]) if (root.contains(node)) node._finish?.();
 }
 export function onVisible(node, fn) {
   if (reduced() || !("IntersectionObserver" in window)) return;
@@ -258,7 +270,8 @@ export function number(key, values, format, { ms = 1000, className = "", still =
     wrap.classList.add("flash");
     return wrap;
   }
-  if (still || !entrance || !firstToday || switched || !canObserve()) return wrap;
+  // 當天第一次進首頁就跳，不管是直接載入還是從別頁換過來；之後換回來直接是最終值
+  if (still || !entrance || !firstToday || !canObserve()) return wrap;
   const zeros = values.map(() => 0);
   show(live, values.map((v) => between(0, v, 0)), format);
   const settle = hold(wrap, () => {
