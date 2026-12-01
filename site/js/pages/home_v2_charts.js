@@ -98,9 +98,14 @@ function interact(wrap, tip, { count, idxAt, show, hide }) {
 
 // 放進頁面後量寬度重畫。不用 requestAnimationFrame（背景分頁不會跑）
 function responsive(wrap, draw) {
-  let width = 0, timer = 0;
+  let width = 0, timer = 0, attached = false;
   const check = () => {
-    if (!wrap.isConnected) return;
+    // 接上過頁面又被換掉的（重新讀取）就不再看；剛建好還沒接上的要繼續等
+    if (!wrap.isConnected) {
+      if (attached) ro.disconnect();
+      return;
+    }
+    attached = true;
     const w = Math.round(wrap.clientWidth);
     if (w && w !== width) {
       width = w;

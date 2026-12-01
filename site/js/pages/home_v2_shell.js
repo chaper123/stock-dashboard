@@ -83,6 +83,14 @@ function indicator(nav) {
   return { move, reset };
 }
 
+// 矮視窗時側欄導覽自己捲：底下還有項目就加上提示用的 class（樣式只在矮視窗生效）
+function scrollHint(nav) {
+  const mark = () => nav.classList.toggle("more-below", nav.scrollHeight - nav.clientHeight - nav.scrollTop > 1);
+  nav.addEventListener("scroll", mark, { passive: true });
+  new ResizeObserver(mark).observe(nav);
+  mark();
+}
+
 // 手機「更多」選單是模態的：打開時焦點進選單、Tab 只在裡面循環、背景 inert；
 // 關閉（Esc、點外面、選單裡的「關閉」、選一項）後焦點回到「更多」。關著的時候用 hidden，Tab 不會停到看不見的項目
 let closeMore = () => {};
@@ -184,6 +192,7 @@ export function initShell({ reload, openDataStatus }) {
   });
 
   initMore(inks);
+  scrollHint(document.querySelector(".side-nav"));
   // 資料狀態：頂列膠囊與「更多」裡的按鈕都打開首頁下方那一塊
   document.addEventListener("click", (e) => {
     const a = e.target.closest?.('a[href="#data-status"], [data-open="data-status"]');
