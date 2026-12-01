@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-Hant-TW" class="v2">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>總覽｜股票儀表板</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/v2.css">
+<!-- 外部函式庫沿用正式網站的固定版本＋SRI -->
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx" crossorigin="anonymous" defer></script>
+<script type="module" src="js/pages/home_v2.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要內容</a>
+<svg class="icons" aria-hidden="true">
+  <symbol id="i-overview" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6 10v9h4v-5h4v5h4v-9"/></symbol>
+  <symbol id="i-holdings" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M9 7V5h6v2M4 12h16"/></symbol>
+  <symbol id="i-assets" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8h-8z"/><path d="M15 3.6A8 8 0 0 1 20.4 9H15z"/></symbol>
+  <symbol id="i-charts" viewBox="0 0 24 24"><path d="M7 4v3M7 15v4M17 6v2M17 17v3"/><rect x="5" y="7" width="4" height="8" rx="1"/><rect x="15" y="8" width="4" height="9" rx="1"/></symbol>
+  <symbol id="i-record" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-analysis" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5M8 12l2-2.5 1.5 1.5L13.5 8"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M5 5h12v14H7a2 2 0 0 1-2-2zM17 9h2v8a2 2 0 0 1-2 2M8 9h6M8 12.5h6M8 16h4"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M7 4h7l4 4v12H7zM14 4v4h4M10 13h5M10 16.5h5"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 8h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M10.3 3h3.4l.5 2.7 1.8 1 2.6-.9 1.7 3-2.1 1.8v2.8l2.1 1.8-1.7 3-2.6-.9-1.8 1-.5 2.7h-3.4l-.5-2.7-1.8-1-2.6.9-1.7-3 2.1-1.8v-2.8L3.7 8.8l1.7-3 2.6.9 1.8-1z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-data" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+</svg>
+
+<div class="bgfx" aria-hidden="true"><div class="grid-lines"></div><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i><i class="glow g4"></i><i class="glow g5"></i></div>
+
+<aside class="side">
+  <nav class="side-nav" data-nav aria-label="主要導覽">
+    <i class="nav-ink" aria-hidden="true"></i>
+    <a href="index.html#/overview" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg><span class="t">總覽</span></a>
+    <a href="index.html#/holdings"><svg class="ico" aria-hidden="true"><use href="#i-holdings"/></svg><span class="t">持倉</span></a>
+    <a href="index.html#/assets"><svg class="ico" aria-hidden="true"><use href="#i-assets"/></svg><span class="t">資產</span></a>
+    <a href="index.html#/charts"><svg class="ico" aria-hidden="true"><use href="#i-charts"/></svg><span class="t">K 線</span></a>
+    <a class="rec" href="index.html#/record"><svg class="ico" aria-hidden="true"><use href="#i-record"/></svg><span class="t">記帳</span></a>
+    <a href="index.html#/analysis"><svg class="ico" aria-hidden="true"><use href="#i-analysis"/></svg><span class="t">分析</span></a>
+    <a href="index.html#/news"><svg class="ico" aria-hidden="true"><use href="#i-news"/></svg><span class="t">新聞</span></a>
+    <a href="index.html#/reports"><svg class="ico" aria-hidden="true"><use href="#i-reports"/></svg><span class="t">報告</span></a>
+    <a href="index.html#/calc"><svg class="ico" aria-hidden="true"><use href="#i-calc"/></svg><span class="t">試算</span></a>
+  </nav>
+  <div class="side-end">
+    <p class="side-foot">改版示意頁<br>導覽連到正式頁</p>
+    <button type="button" id="settings-btn" class="side-set" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-dlg"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="t">設定</span></button>
+  </div>
+</aside>
+
+<div class="col">
+  <header class="topbar">
+    <div class="tb-title"><h1 tabindex="-1">總覽</h1><span id="hello" class="tb-hello"></span></div>
+    <div id="tb-status" class="tb-status"><span class="tiny">讀取資料狀態…</span></div>
+    <div class="tb-actions">
+      <span id="reloaded" class="reloaded"></span>
+      <span id="announce" class="sr-only" role="status"></span>
+      <span id="read-at" class="sr-only"></span>
+      <button id="refresh" class="icon-btn" type="button" aria-label="重新讀取所有資料" aria-describedby="read-at"><span class="spin-ico" aria-hidden="true">↻</span></button>
+    </div>
+  </header>
+  <div id="banner" class="banner" role="status" hidden></div>
+  <p class="proto-note">改版示意，不是正式頁面。數字跟正式總覽同一份資料與算法；導覽連到正式頁。</p>
+  <main id="main" tabindex="-1">
+    <div id="home" class="bento"></div>
+    <noscript><p>這個網站需要 JavaScript。</p></noscript>
+  </main>
+  <footer class="foot">
+    <p><strong>依自訂規則的訊號，不是投資建議。</strong>不下單、不碰券商帳戶；實際交易請自行判斷。</p>
+  </footer>
+</div>
+
+<nav class="bnav" data-nav aria-label="主要導覽">
+  <i class="nav-ink" aria-hidden="true"></i>
+  <a href="index.html#/overview" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg>總覽</a>
+  <a href="index.html#/news"><svg class="ico" aria-hidden="true"><use href="#i-news"/></svg>新聞</a>
+  <a class="rec" href="index.html#/record"><span class="fab" aria-hidden="true"><svg class="ico"><use href="#i-record"/></svg></span>記帳</a>
+  <a href="index.html#/assets"><svg class="ico" aria-hidden="true"><use href="#i-assets"/></svg>資產</a>
+  <button id="more-btn" type="button" aria-expanded="false" aria-controls="more-sheet" aria-haspopup="dialog">
+    <span class="more-ico"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg><i class="more-dot" hidden></i></span>
+    <span>更多</span><small class="more-cur"></small><span class="sr-only more-warn"></span>
+  </button>
+</nav>
+<div id="more-scrim" class="scrim" aria-hidden="true"></div>
+<div id="more-sheet" class="sheet" role="dialog" aria-modal="true" aria-label="更多頁面" hidden>
+  <a href="index.html#/holdings"><svg class="ico" aria-hidden="true"><use href="#i-holdings"/></svg>持倉</a>
+  <a href="index.html#/charts"><svg class="ico" aria-hidden="true"><use href="#i-charts"/></svg>K 線</a>
+  <a href="index.html#/analysis"><svg class="ico" aria-hidden="true"><use href="#i-analysis"/></svg>分析</a>
+  <a href="index.html#/reports"><svg class="ico" aria-hidden="true"><use href="#i-reports"/></svg>報告</a>
+  <a href="index.html#/calc"><svg class="ico" aria-hidden="true"><use href="#i-calc"/></svg>試算</a>
+  <hr class="sheet-sep">
+  <button type="button" class="sheet-data" data-open="data-status"><svg class="ico" aria-hidden="true"><use href="#i-data"/></svg>資料狀態<span id="more-status" class="stat s-disabled">讀取中</span></button>
+  <div class="sheet-settings" role="group" aria-label="顯示設定">
+    <button type="button" data-act="motion"><span class="lbl">動態：開</span></button>
+    <button type="button" data-act="theme"><span aria-hidden="true">◐ </span><span class="lbl">跟系統</span></button>
+  </div>
+  <button type="button" class="sheet-close">✕ 關閉</button>
+</div>
+<!-- 設定（平板、桌面）。之後的其他設定各自加一區 section -->
+<div id="settings-scrim" class="dlg-scrim" aria-hidden="true" hidden></div>
+<div id="settings-dlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+  <div class="dlg-head">
+    <h2 id="settings-title">設定</h2>
+    <button type="button" class="dlg-close" aria-label="關閉設定"><span aria-hidden="true">✕</span></button>
+  </div>
+  <section aria-labelledby="set-pref">
+    <h3 id="set-pref" class="dlg-sub">偏好設定</h3>
+    <div class="set-row">
+      <div class="set-text">
+        <span id="set-motion-name" class="set-name">動態效果</span>
+        <p id="set-motion-desc" class="set-desc">頁首光暈、跳數字、圖表動畫。關掉後資訊一樣，不會少。</p>
+        <p id="set-motion-lock" class="set-lock" hidden></p>
+      </div>
+      <button type="button" id="set-motion" class="switch" role="switch" aria-checked="true" aria-labelledby="set-motion-name" aria-describedby="set-motion-desc"><span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span></button>
+    </div>
+    <div class="set-row" id="set-theme">
+      <div class="set-text"><span class="set-name">配色</span></div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

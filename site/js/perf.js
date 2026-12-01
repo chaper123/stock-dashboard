@@ -44,6 +44,10 @@ export function xirr(cfs) {
 }
 
 let memo = null;
+// 丟掉算好的結果，下次 loadPerformance() 重算（清掉資料快取之後用）
+export function clearPerformance() {
+  memo = null;
+}
 export function loadPerformance() {
   memo ??= build().catch((e) => {
     memo = null;

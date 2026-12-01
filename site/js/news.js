@@ -13,11 +13,12 @@ const CROWD = ["2330", "009816", "00981A"];
 // 總經總結、展望、經理人方向（v4）放在新聞頁的總經、展望、ETF 區
 const HIDE_IN_CARDS = new Set(["摘要", "重點", "今日一句", "情緒", "盤中", "紀律", "總經總結", "展望", "經理人方向"]);
 
-// 晨報 v4 的重點列理由欄：「對你：…｜為什麼：…｜要做什麼：…」→ { forYou, why, todo }；不是這個格式（v3）回傳 null
+// 晨報 v4 的重點列理由欄：「對你：…｜為什麼：…｜要做什麼：…」→ { forYou, why, todo }；不是這個格式（v3）回傳 null。
+// 分隔是全形｜；半形 | 只有後面接著欄位名稱時才算（內文裡的 | 不切）
 export function splitWhy(reason) {
   const out = {};
   const KEY = { 對你: "forYou", 為什麼: "why", 要做什麼: "todo" };
-  for (const part of String(reason || "").split("｜")) {
+  for (const part of String(reason || "").split(/｜|\|(?=\s*(?:對你|為什麼|要做什麼)\s*[：:])/)) {
     const m = /^\s*(對你|為什麼|要做什麼)\s*[：:]\s*(.+?)\s*$/.exec(part);
     if (m) out[KEY[m[1]]] = m[2];
   }
@@ -95,8 +96,9 @@ function whyPicked(e, ctx) {
   return bits.join("・");
 }
 
-// 今天的重點：晨報有「重點」列就用；沒有就依網站規則挑最多 3 則
-function pickHighlights(rows, events, ctx) {
+// 今天的重點：晨報有「重點」列就用；沒有就依網站規則挑最多 3 則。
+// items 是畫面列出來的（最多 3 則）；all 是晨報全部的重點列，判斷「有沒有事要做」要看它
+export function pickHighlights(rows, events, ctx) {
   const own = rows.filter((r) => r.category === "重點");
   if (own.length) {
     const seen = new Map();
@@ -105,7 +107,8 @@ function pickHighlights(rows, events, ctx) {
       if (!seen.has(key)) seen.set(key, { codes: [], text: r.fact, why: r.reason, parts: splitWhy(r.reason), eventId: r.eventId, flag: r.flag || "none" });
       for (const c of splitCodes(r.symbol)) if (!seen.get(key).codes.includes(c)) seen.get(key).codes.push(c);
     }
-    return { by: "routine", items: [...seen.values()].slice(0, 3) };
+    const all = [...seen.values()];
+    return { by: "routine", items: all.slice(0, 3), all };
   }
   const main = events.filter((e) => e.tier !== 4);
   const b1 = main.filter((e) => e.flag !== "none");
@@ -129,7 +132,8 @@ function pickHighlights(rows, events, ctx) {
   }
   b3.forEach(take);
   b2.forEach(take);
-  return { by: "site", items: picked.map((e) => ({ codes: e.codes.length ? e.codes : ["總經"], text: firstSentence(e.fact), why: whyPicked(e, ctx), eventId: e.eventId, flag: e.flag })) };
+  const items = picked.map((e) => ({ codes: e.codes.length ? e.codes : ["總經"], text: firstSentence(e.fact), why: whyPicked(e, ctx), eventId: e.eventId, flag: e.flag }));
+  return { by: "site", items, all: items };
 }
 
 export async function loadNewsView() {

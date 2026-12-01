@@ -3,7 +3,7 @@
 // - CDN 函式庫（網址有固定版本）：先用快取
 // - 資料（market-data、Google Sheet）：先連網（8 秒逾時），成功就存一份並記下時間；失敗時回快取，
 //   加上 x-sw-offline 標頭，頁面據此顯示「顯示上次成功讀取的資料」
-const VERSION = "2026-11-21-1";
+const VERSION = "2026-12-01-1";
 const SHELL = `shell-${VERSION}`;
 const LIBS = "libs-v1";
 const DATA = "data-v1";
@@ -15,6 +15,7 @@ const SHELL_FILES = [
   "js/assets.js", "js/dividends.js", "js/lw.js", "js/perf.js", "js/portfolio.js", "js/realized.js", "js/private.js", "js/status.js", "js/ui.js", "js/ta.js", "js/market.js", "js/checkup.js", "js/opportunity.js",
   "js/pages/overview.js", "js/pages/holdings.js", "js/pages/record.js", "js/pages/assets.js", "js/pages/assets_charts.js", "js/pages/assets_tables.js", "js/pages/assets_dividends.js", "js/pages/calc.js", "js/pages/news.js", "js/pages/reports.js",
   "js/pages/charts.js", "js/pages/analysis.js", "js/pages/opportunity.js",
+  "preview-home.html", "css/tokens.css", "css/v2.css", "js/motion.js", "js/todo.js", "js/pages/home_v2.js", "js/pages/home_v2_charts.js", "js/pages/home_v2_shell.js",
   "icons/icon.svg", "icons/icon-192.png",
 ];
 const LIB_FILES = [

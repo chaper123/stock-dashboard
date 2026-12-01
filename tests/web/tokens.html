@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>設計 token</title></head>
+<body>
+<h1>設計改版的色票（site/css/tokens.css）</h1>
+<p>docs/DESIGN.md 4.1：深色的兩段（系統深色、手動深色）一字不差；淺色段有的名字深色段都要有；語意色最後都落在 #rrggbb（JS 會直接讀）。</p>
+<script type="module">
+import { test, eq, ok, report } from "./harness.js";
+
+const css = await (await fetch("/site/css/tokens.css", { cache: "reload" })).text();
+const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+// 取某個選擇器後面第一組大括號裡的宣告
+const block = (selector, from = 0) => {
+  const at = bare.indexOf(selector, from);
+  if (at < 0) throw new Error(`找不到 ${selector}`);
+  const open = bare.indexOf("{", at);
+  return bare.slice(open + 1, bare.indexOf("}", open));
+};
+const lines = (s) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+const decls = (s) => Object.fromEntries([...s.matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+
+const base = decls(block(":root.v2 {"));
+const light = decls(block(":root.v2 {", bare.indexOf("{", bare.indexOf(":root.v2 {")) + 1));
+const systemDark = block(':root.v2:where(:not([data-theme="light"]))');
+const manualDark = block(':root.v2[data-theme="dark"]');
+
+test("深色兩段一字不差", () => eq(lines(systemDark), lines(manualDark)));
+test("淺色段定義的名字，深色段都有", () => eq(Object.keys(light).filter((k) => !(k in decls(manualDark))), []));
+test("語意色與分類色最後都是 #rrggbb（淺色、深色）", () => {
+  const names = ["--bg", "--card", "--raised", "--line", "--line-2", "--control-line", "--ink", "--ink-2", "--muted-ink",
+    "--brand", "--brand-ink", "--brand-solid", "--brand-2", "--focus", "--up", "--down", "--warn", "--warn-ink", "--crit",
+    "--c-009816", "--c-00981A", "--c-VOO", "--c-GOOGL", "--c-other", "--hero-line"];
+  for (const [theme, set] of [["淺色", light], ["深色", decls(manualDark)]]) {
+    for (const n of names) {
+      const m = /^var\((--p-[\w-]+)\)$/.exec(set[n] || "");
+      ok(m && /^#[0-9a-f]{6}$/.test(base[m[1]] || ""), `${theme} ${n} = ${set[n]}`);
+    }
+  }
+});
+test("規格指定的幾個值", () => {
+  const dark = decls(manualDark);
+  const hex = (set, n) => base[/^var\((--p-[\w-]+)\)$/.exec(set[n])[1]];
+  eq([hex(light, "--up"), hex(light, "--muted-ink"), hex(light, "--c-00981A"), hex(light, "--c-other")], ["#c02a27", "#5d6577", "#1598a1", "#4a5263"]);
+  eq([hex(dark, "--c-00981A"), hex(dark, "--c-other"), hex(dark, "--hero-line"), hex(light, "--hero-line")], ["#0c9185", "#a4adbe", "#c9c2ff", "#5442d0"]);
+  eq(dark["--hero-bg"], "linear-gradient(160deg, #241f58 0%, #1c2230 55%, #151a2b 100%)");
+  eq(light["--hero-bg"], "linear-gradient(160deg, #f1eeff 0%, #ffffff 100%)");
+});
+report();
+</script>
+</body>
+</html>
