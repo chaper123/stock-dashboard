@@ -119,7 +119,7 @@
 .tb-item b { color: var(--ink); font-weight: 600; }
 .tb-item.opt { display: none; }
 .reloaded { font-size: 12px; color: var(--muted-ink); white-space: nowrap; }
-.icon-btn { min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); cursor: pointer; font-size: 18px; line-height: 1; }
+.icon-btn { min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); cursor: pointer; font-size: 18px; line-height: 1; }
 .spin-ico { display: inline-block; }
 .v2 .icon-btn[aria-busy="true"] { cursor: progress; }
 @media (min-width: 768px) {
@@ -143,7 +143,7 @@
 .stat { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; line-height: 1.7;
   border: 1px solid var(--line-2); background: var(--card); color: var(--ink); white-space: nowrap; text-decoration: none; }
 .v2 a.stat { color: var(--ink); min-height: 28px; cursor: pointer; }
-.v2 .tb-state { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: var(--r-pill); }
+.v2 .tb-state { display: inline-flex; align-items: center; min-height: var(--touch-min); margin: -6px 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: var(--r-pill); }
 .stat::before { font-size: 11px; }
 .stat.s-ok::before, .stat.s-closed::before { content: "●"; color: var(--ink-2); } /* 不用綠色：綠色在台股代表跌 */
 .v2 .st-ok::before { color: var(--ink-2); }
@@ -646,7 +646,6 @@
   :root.v2 { scroll-padding-top: calc(66px + 8px + env(safe-area-inset-top)); scroll-padding-bottom: calc(var(--nav-h) + var(--fab-lift) + 8px + env(safe-area-inset-bottom)); }
   .v2 #dca, .v2 #news { scroll-margin-top: 0; }
   .topbar { gap: 4px 10px; padding-bottom: 8px; padding-top: calc(8px + env(safe-area-inset-top)); }
-  .icon-btn { min-height: 40px; }
   /* 手機頂列一排：狀態膠囊、收盤日期與 ↻；頁名只給讀屏軟體（底部導覽看得到在哪一頁） */
   .topbar { flex-wrap: nowrap; }
   .tb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -740,7 +739,6 @@
 /* ── 手機：可點的元件至少 44px ───────────────────────── */
 @media (max-width: 767px) {
   .v2 .icon-btn, .v2 .tb-state, .v2 .seg button, .v2 .chart-ctl .seg button, .v2 .kpi .seg button, .v2 .show-all, .v2 .card .btn { min-height: var(--touch-min); }
-  .v2 .tb-state { margin: -6px 0; }
   .v2 .more-link { min-height: var(--touch-min); margin: -12px 0; }
   .v2 .fold-inline > summary, .v2 .ch-table > summary, .v2 .fold > summary, .v2 .card details:not(.ev-d) > summary { min-height: var(--touch-min); display: flex; align-items: center; gap: 6px; }
   .v2 .ch-table > summary::before { content: "▸"; }

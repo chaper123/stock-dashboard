@@ -41,9 +41,12 @@ function initTheme() {
   };
   const seg = segmented(THEMES.map((k) => [k, THEME_LABEL[k]]), theme, pick, "配色", { radio: true });
   $("set-theme").append(seg);
+  const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
   const apply = () => {
     if (theme === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
+    // 瀏覽器外框的顏色：手動選深淺色時兩個 meta 都換成那一色，跟系統時各歸各的
+    for (const m of metas) m.content = (theme === "auto" ? m.media.includes("dark") : theme === "dark") ? "#0b0d12" : "#f5f6fa";
     seg.set(theme);
     for (const btn of cycle) {
       btn.querySelector(".lbl").textContent = THEME_LABEL[theme];
@@ -117,8 +120,9 @@ function scrollHint(nav) {
 // 關閉後焦點回到打開它的按鈕。關著的時候用 hidden。linger：退場淡出的毫秒數（動態關時直接收）
 function modal(panel, scrim, { opener, first, onToggle, linger = 0 } = {}) {
   const items = () => [...panel.querySelectorAll('a[href], button, summary, input, select, textarea, [tabindex="0"]')].filter((n) => n.tabIndex >= 0 && n.getClientRects().length);
-  const behind = () => [...document.body.children].filter((n) => n !== panel && n !== scrim && n.tagName !== "SCRIPT");
-  let open = false, timer = 0, back = null;
+  // 背景：頁面上其他東西。正開著的 <dialog>（記帳的確認框掛在 body 上）不能蓋成 inert
+  const behind = () => [...document.body.children].filter((n) => n !== panel && n !== scrim && n.tagName !== "SCRIPT" && !n.matches("dialog[open]"));
+  let open = false, timer = 0, back = null, held = []; // held：這個面板自己設成 inert 的，關閉時只放開這些
   const hide = () => {
     panel.hidden = true;
     if (linger) scrim.hidden = true;
@@ -137,7 +141,13 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0 } = {}) {
     }
     panel.classList.toggle("open", open);
     scrim.classList.toggle("open", open);
-    for (const n of behind()) n.inert = open;
+    if (open) {
+      held = behind().filter((n) => !n.inert);
+      for (const n of held) n.inert = true;
+    } else {
+      for (const n of held) n.inert = false;
+      held = [];
+    }
     onToggle?.(open);
     if (open) (first ?? items()[0])?.focus();
     else {
@@ -363,19 +373,24 @@ export async function reload() {
     const started = performance.now();
     do {
       again = false;
-      markReloaded(); // 重新讀取不重播進場
-      clearCache();
-      clearFugle();
-      clearPrivate();
-      clearPerformance();
-      const status = refreshStatus();
-      const page = (pageReload || rerender)();
-      finished = await Promise.race([Promise.all([status, page]).then(() => true), wait(20000).then(() => false)]);
+      broke = false;
+      try {
+        markReloaded(); // 重新讀取不重播進場
+        clearCache();
+        clearFugle();
+        clearPrivate();
+        clearPerformance();
+        const status = refreshStatus();
+        const page = (pageReload || rerender)();
+        // 頁面回傳 false：它等太久、還有區塊沒讀完
+        finished = await Promise.race([Promise.all([status, page]).then(([, ok]) => ok !== false), wait(20000).then(() => false)]);
+      } catch (e) {
+        broke = true;
+        console.error(e);
+      }
+      // 圖示至少轉 600ms。這段等待也在迴圈裡：期間進來的要求要接著再讀一次
+      if (!again) await wait(Math.max(0, 600 - (performance.now() - started)));
     } while (again);
-    await wait(Math.max(0, 600 - (performance.now() - started)));
-  } catch (e) {
-    broke = true;
-    console.error(e);
   } finally {
     btn.removeAttribute("aria-busy");
     btn.removeAttribute("aria-disabled");

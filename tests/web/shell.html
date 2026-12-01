@@ -213,6 +213,10 @@ await atest("焦點：移到頂列的按鈕和標題不會把頁面往上捲；�
     await waitFor(() => $(".tb-state"), "頂列資料狀態");
     $("#main").focus(); // 「跳到主要內容」：停在頂端，內容不被頂列蓋住
     eq(win().scrollY, 0, `${width} 跳到主要內容`);
+    for (const sel of ["#refresh", ".tb-state"]) {
+      const r = $(sel).getBoundingClientRect();
+      ok(r.height >= 44 && r.width >= 44, `${width} ${sel} ${r.width}×${r.height}`);
+    }
     for (const sel of ["#refresh", ".tb-state", "#page-title"]) {
       win().scrollTo({ top: 500, behavior: "instant" });
       $(sel).focus();
@@ -261,6 +265,82 @@ await atest("refresh-request（金鑰、記帳寫入後）走同一條；重讀�
   eq(seen.size, 2, "重畫次數");
 });
 
+const fireReload = () => doc().dispatchEvent(new (win().CustomEvent)("refresh-request"));
+const idle = () => waitFor(() => !$("#refresh").hasAttribute("aria-busy"), "重讀完成", 45000);
+
+await atest("重讀快結束（圖示還在轉）時進來的要求不會丟掉", async () => {
+  await load("#/holdings");
+  const shell = await win().eval('import("/site/js/shell.js")');
+  let runs = 0;
+  shell.registerReload(async () => { runs++; });
+  const real = win().fetch;
+  win().fetch = () => Promise.reject(new (win().TypeError)("測試：不連網")); // 這一輪幾毫秒就讀完
+  try {
+    fireReload();
+    await sleep(200); // 讀完了，在等圖示轉滿 600ms
+    eq([runs, $("#refresh").getAttribute("aria-busy")], [1, "true"], "第一輪");
+    fireReload();
+    await idle();
+    eq(runs, 2, "讀了幾次");
+  } finally {
+    win().fetch = real;
+  }
+});
+
+await atest("換頁途中的重讀要求等換頁做完：焦點到標題、捲回頂端、不殘留高度；頁名跟內容一起換", async () => {
+  await load("#/news");
+  await go("#/holdings");
+  win().scrollTo({ top: 300, behavior: "instant" });
+  const seen = new Set();
+  const watch = new (win().MutationObserver)(() => $("#view > .route") && seen.add($("#view > .route")));
+  watch.observe($("#view"), { childList: true });
+  let titleAtHash = "";
+  win().addEventListener("hashchange", () => { // 排在路由自己的監聽後面：這時換頁剛開始
+    titleAtHash = $("#page-title").textContent;
+    fireReload();
+  }, { once: true });
+  win().location.hash = "#/news";
+  await sleep(500);
+  await idle();
+  await settle();
+  watch.disconnect();
+  eq(titleAtHash, "持倉", "內容還沒換，頂列頁名先不換");
+  eq(seen.size, 2, "換頁一次、重畫一次");
+  eq([$("#page-title").textContent, doc().activeElement.id, win().scrollY, $("#view").style.minHeight], ["新聞", "page-title", 0, ""]);
+});
+
+await atest("壞掉的 % 編碼網址照樣畫得出來", async () => {
+  await go("#/charts/%E0%A4%A");
+  eq([$("#page-title").textContent, !!$("#view .route > *")], ["K 線", true]);
+});
+
+await atest("#/data-status 打開面板；之後按 ↻ 不會再打開一次", async () => {
+  await load("#/data-status");
+  await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
+  $("#status-dlg .dlg-close").click();
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  $("#refresh").click();
+  await idle();
+  await sleep(300);
+  ok($("#status-dlg").hidden, "↻ 又把面板打開了");
+});
+
+await atest("外框面板不把開著的 <dialog> 設成 inert，也不解掉別人設的 inert", async () => {
+  await load("#/holdings");
+  await waitFor(() => $(".tb-state"), "頂列資料狀態");
+  const dlg = doc().createElement("dialog"), other = doc().createElement("div");
+  other.inert = true;
+  doc().body.append(dlg, other);
+  dlg.show();
+  $(".tb-state").click();
+  eq([dlg.inert, $(".col").inert], [false, true], "打開時");
+  key(doc(), "Escape");
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  eq([dlg.inert, other.inert, $(".col").inert], [false, true, false], "關閉後");
+  dlg.remove();
+  other.remove();
+});
+
 await atest("資料狀態：頂列膠囊打開面板，焦點進去、背景 inert，Esc 關掉焦點回來，網址不變", async () => {
   await go("#/holdings");
   const pill = $(".tb-state");
@@ -304,6 +384,7 @@ await atest("換配色發 themechange（K 線、資產圖靠它換色），K 線
   const read = () => Object.fromEntries(["--candle-up", "--candle-down", "--up", "--down", "--ma1", "--ma2", "--marker", "--accent", "--surface", "--band"].map((k) => [k, css().getPropertyValue(k).trim()]));
   $("#settings-btn").click();
   const seen = [];
+  const metas = () => $$('meta[name="theme-color"]').map((m) => m.content);
   for (const name of ["深色", "淺色"]) {
     $$("#set-theme button").find((b) => b.textContent === name).click();
     const v = read();
@@ -311,9 +392,12 @@ await atest("換配色發 themechange（K 線、資產圖靠它換色），K 線
     eq([v["--candle-up"], v["--candle-down"]], [v["--up"], v["--down"]], name);
     for (const k of ["--candle-up", "--candle-down", "--ma1", "--ma2", "--marker", "--accent", "--surface"]) ok(/^#[0-9a-f]{6}$/i.test(v[k]), `${name} ${k}=${v[k]}`);
     ok(/^\d+, \d+, \d+$/.test(v["--band"]), `${name} --band=${v["--band"]}`);
+    eq(metas(), name === "深色" ? ["#0b0d12", "#0b0d12"] : ["#f5f6fa", "#f5f6fa"], `${name} theme-color`);
   }
   eq(seen, ["#ff6b6b", "#c02a27"]);
   eq(count, 2, "themechange 次數");
+  $$("#set-theme button").find((b) => b.textContent === "跟系統").click();
+  eq(metas(), ["#0b0d12", "#f5f6fa"], "跟系統 theme-color");
   key(doc(), "Escape");
 });
 

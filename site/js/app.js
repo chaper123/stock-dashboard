@@ -23,6 +23,9 @@ const view = document.getElementById("view");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let seq = 0;
 let cleanup = null; // 目前頁 render 回傳的收尾函式，換掉前呼叫
+let switching = null; // 換頁做完（新頁掛上、焦點移好）前的承諾：這段期間的重讀要求等它做完再重畫
+let superseded = null; // 重畫途中又換頁：讓那次重讀直接結束，不用等舊頁讀完
+const SETTLE_MS = 8000; // 等「讀取中」消失的上限
 
 function dispose() {
   const fn = cleanup;
@@ -38,7 +41,13 @@ function parse() {
   const [raw, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
   const name = ALIASES[raw] || raw;
   const key = ROUTES[name] ? name : "overview";
-  return { raw, key, navKey: ROUTES[key].nav || key, arg: decodeURIComponent(rest.join("/")) };
+  let arg = rest.join("/");
+  try {
+    arg = decodeURIComponent(arg);
+  } catch {
+    // 壞掉的 % 編碼（例如被截斷的網址）：照原字串交給頁面
+  }
+  return { raw, key, navKey: ROUTES[key].nav || key, arg };
 }
 
 // 上一頁／下一頁要回到原本捲到的地方：每個瀏覽紀錄記一個編號，離開時存位置（瀏覽器自己的還原關掉，內容是非同步長出來的）
@@ -53,16 +62,20 @@ function visit() {
   return seen ? positions.get(seen) : null;
 }
 
-// 等畫面上的「讀取中」都不見（收合起來看不到的不算）
+// 等畫面上的「讀取中」都不見（收合起來看不到的不算）。讀完回傳 true，超過 SETTLE_MS 回傳 false
 const settled = (root) => new Promise((resolve) => {
-  let observer = null;
-  const check = () => {
-    if ([...root.querySelectorAll(".loading")].some((n) => n.getClientRects().length)) return;
+  let observer = null, timer = 0;
+  const done = (ok) => {
     observer.disconnect();
-    resolve();
+    clearTimeout(timer);
+    resolve(ok);
+  };
+  const check = () => {
+    if (!root.isConnected || ![...root.querySelectorAll(".loading")].some((n) => n.getClientRects().length)) done(true);
   };
   observer = new MutationObserver(check);
   observer.observe(root, { childList: true, subtree: true, attributes: true });
+  timer = setTimeout(() => done(false), SETTLE_MS);
   setTimeout(check, 0);
 });
 
@@ -84,20 +97,20 @@ const failed = (box, e) => {
 async function route({ first = false, reload = false } = {}) {
   const { raw, key, navKey, arg } = parse();
   const token = ++seq;
+  superseded?.();
+  superseded = null;
   const restore = reload ? null : visit();
-  if (!reload) setPage({ key, navKey, title: ROUTES[key].title, first });
+  let arrived = () => {};
+  if (!reload) switching = new Promise((resolve) => { arrived = resolve; });
 
   const box = el("div", { class: "route" });
   let mod = null, error = null;
   const load = ROUTES[key].load().then((m) => { mod = m; }, (e) => { error = e; });
-  // 模組多半已經在快取：等得到就不閃「讀取中」
-  await Promise.race([load, wait(first ? 0 : 250)]);
-  if (token !== seq) return;
-  box.append(loading());
-
   const mount = () => {
     if (token !== seq) return;
     dispose();
+    // 頂列頁名、導覽高亮、分頁標題跟內容同一刻換
+    if (!reload) setPage({ key, navKey, title: ROUTES[key].title, first });
     // 重畫與回上一頁：先撐住原本的高度，捲動位置才不會被縮短的頁面拉走
     view.style.minHeight = reload ? `${view.offsetHeight}px` : restore ? `${restore.h}px` : "";
     view.replaceChildren(box);
@@ -105,9 +118,18 @@ async function route({ first = false, reload = false } = {}) {
     scrollTo({ top: restore?.y ?? 0, behavior: "instant" });
     focusTitle();
   };
-  if (first || reload) mount();
-  else await transition(mount);
+  try {
+    // 模組多半已經在快取：等得到就不閃「讀取中」
+    await Promise.race([load, wait(first ? 0 : 250)]);
+    if (token !== seq) return;
+    box.append(loading());
+    if (first || reload) mount();
+    else await transition(mount);
+  } finally {
+    arrived();
+  }
   if (token !== seq) return;
+  if (!reload && raw === "data-status") openDataStatus();
 
   await load;
   if (token !== seq) return;
@@ -123,20 +145,30 @@ async function route({ first = false, reload = false } = {}) {
     if (token === seq) view.style.minHeight = "";
   };
   if (reload) {
-    await settled(box);
+    const ok = await settled(box);
     release();
-  } else {
-    // 回上一頁時內容還在長：等讀完（最多 8 秒）再放開高度，並把捲動位置補回去
-    Promise.race([settled(box), wait(8000)]).then(() => {
-      if (token !== seq) return;
-      if (restore && Math.abs(scrollY - restore.y) > 1 && scrollY < restore.y) scrollTo({ top: restore.y, behavior: "instant" });
-      release();
-    });
+    return ok; // false：等太久還有區塊在讀
   }
-  if (raw === "data-status") openDataStatus();
+  // 回上一頁時內容還在長：等讀完（最多 SETTLE_MS）再放開高度，並把捲動位置補回去
+  settled(box).then(() => {
+    if (token !== seq) return;
+    if (restore && Math.abs(scrollY - restore.y) > 1 && scrollY < restore.y) scrollTo({ top: restore.y, behavior: "instant" });
+    release();
+  });
 }
 
-initShell({ rerender: () => route({ reload: true }) });
+// ↻ 與 refresh-request 的整頁重畫。換頁途中收到的先等換頁做完（直接重畫會取代那次換頁，
+// 新頁就沒有淡入、不捲回頂端、焦點不移到標題）
+async function rerender() {
+  for (let p; (p = switching);) {
+    await p;
+    if (switching === p) switching = null;
+  }
+  const run = route({ reload: true });
+  return Promise.race([run, new Promise((resolve) => { superseded = resolve; })]);
+}
+
+initShell({ rerender });
 window.addEventListener("hashchange", () => route());
 
 if ("serviceWorker" in navigator && !new URLSearchParams(location.search).has("nosw")) {
