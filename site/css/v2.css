@@ -855,6 +855,7 @@
 .dl-row { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 8px 0; font-size: var(--fs-ui);
   border-bottom: 1px dashed color-mix(in srgb, var(--ink) 12%, transparent); }
 .dl-row:last-child { border-bottom: 0; }
+.dl-row[hidden] { display: none; }
 .dl-row dt { margin: 0; color: var(--ink-2); }
 .dl-row dd { margin: 0; }
 .dl-row .val { text-align: right; font-weight: 600; overflow-wrap: anywhere; }
@@ -983,6 +984,58 @@
   .hold-facts .fact .k > span + span { display: block; }
 }
 .card.hero .hero-facts .k > span + span { color: var(--ink-2); font-size: 12px; }
+
+/* 資產頁（第 4 段）：走勢主卡、比較標的、個股表現、報酬日曆 */
+.asset-hero .chart-head { margin-top: 8px; }
+.v2 .asset-range { margin: 6px 0 0; }
+.asset-info { margin: 6px 0 0; min-height: 1.5em; font-variant-numeric: tabular-nums; }
+.pnl-card .asset-info { border-top: 1px dashed color-mix(in srgb, var(--ink) 12%, transparent); padding-top: 6px; }
+.compare-card { container-type: inline-size; }
+/* 比較標的四選一：窄的時候 2×2，寬的時候一排；選項上帶報酬，字可以換行 */
+.seg.bench-seg { display: grid; grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; box-sizing: border-box; border-radius: var(--r-3); margin: 6px 0; }
+.v2 .seg.bench-seg button { white-space: normal; line-height: 1.35; padding: 4px 6px; border-radius: var(--r-ctl); }
+.bench-seg .seg-pill i:nth-child(1) { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.bench-seg .seg-pill i:nth-child(3) { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
+@container (min-width: 520px) { .seg.bench-seg { grid-template-columns: repeat(4, auto); border-radius: var(--r-pill); } }
+.stocks-card td:first-child { white-space: normal; }
+.v2 .stocks-card th, .v2 .stocks-card td { padding-left: 4px; padding-right: 4px; }
+.stocks-card .idx-name { font-style: italic; }
+.stocks-card .nw { display: inline-block; white-space: nowrap; }
+@media (max-width: 767px) {
+  .stocks-card table { font-size: 13px; }
+  .v2 .stocks-card .sort-btn { white-space: normal; padding: 0 2px; line-height: 1.35; }
+}
+/* 標籤長的列：數值放不下就整個換到下一行靠右，不把金額拆成兩行 */
+.cash-card .dl-row, .div-next .dl-row { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.cash-card .dl-row .val, .div-next .dl-row .val { margin-left: auto; }
+.cash-card .dl-row .sub, .div-next .dl-row .sub { flex: 1 0 100%; }
+/* 報酬日曆：五個交易日加週損益，賺淡紅底、賠淡綠底（台股習慣紅漲綠跌） */
+.cal-nav { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.cal-title { min-width: 8em; text-align: center; font-size: var(--fs-title); }
+.cal-btn { width: var(--touch-min); height: var(--touch-min); padding: 0; border: 1px solid var(--control-line); border-radius: var(--r-ctl); background: none; color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; }
+.cal-btn[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
+.cal-body { max-width: 760px; margin-inline: auto; }
+.cal-sum { text-align: center; font-size: 14px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.v2 .cal { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
+.v2 .cal th, .v2 .cal td { padding: 0; border: 0; background: none; }
+.v2 .cal th { text-align: center; font-size: var(--fs-axis); font-weight: 600; color: var(--ink-2); padding: 2px 0; }
+.v2 .cal .cal-wh { width: 19%; }
+.v2 .cal td { border-radius: var(--r-xs); vertical-align: top; overflow: hidden; }
+.v2 .cal td.gain { background: color-mix(in srgb, var(--up) 18%, transparent); }
+.v2 .cal td.loss { background: color-mix(in srgb, var(--down) 18%, transparent); }
+.cal-v { display: flex; flex-direction: column; gap: 1px; min-height: 56px; padding: 3px 2px 2px; font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow: hidden; }
+.cal-d { color: var(--ink-2); }
+.cal-c.off .cal-d { color: var(--muted-ink); opacity: .6; }
+.cal-p { font-weight: 700; white-space: nowrap; }
+.cal-r { white-space: nowrap; }
+.cal-w .cal-p { margin-top: 12px; }
+@media (min-width: 560px) { .cal-v { font-size: 13px; min-height: 64px; padding: 4px 6px; } }
+@media (max-width: 359px) {
+  .cal-v { font-size: 10px; padding-inline: 1px; }
+  /* 320 寬要放得下六顆期間鈕、每顆仍 ≥44px：這排多用卡片左右的留白 */
+  .v2 .asset-hero .chart-ctl .seg[aria-label="期間"] { margin-inline: -6px; max-width: calc(100% + 12px); padding: 2px; }
+  .v2 .asset-hero .chart-ctl .seg[aria-label="期間"] button { padding: 0 2px; }
+}
 
 /* ══ 動態（DESIGN 5.1）══
    全部放在這裡：只有系統沒有要求減少動態、而且根元素沒有 .motion-off（頁內開關、?reduce）時才生效。

@@ -57,7 +57,7 @@ export function tableRegion(table, label, cls = "") {
 // 手機的標題按鈕 ≥44px（v2.css）；排序後焦點留在同一顆按鈕，讀屏軟體念出排序方式 ──
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname); // 開發時才提醒
 const isEmpty = (v) => v == null || Number.isNaN(v);
-export function sortTable({ label, cols, rows, pinned = [], sort, sorter }) {
+export function sortTable({ label, cols, rows, pinned = [], sort, sorter, onSort }) {
   let cur = { ...sort };
   const thead = el("thead"), tbody = el("tbody");
   const byDefault = (list, get, dir) => {
@@ -82,6 +82,7 @@ export function sortTable({ label, cols, rows, pinned = [], sort, sorter }) {
           type: "button", class: "sort-btn", "data-key": x.key,
           onclick: () => {
             cur = on ? { key: x.key, dir: -cur.dir } : { key: x.key, dir: x.dir ?? 1 };
+            onSort?.({ ...cur });
             draw(x.key);
           },
         }, x.label, el("span", { class: "sort-ind", "aria-hidden": "true" }, on ? (cur.dir > 0 ? " ▲" : " ▼") : "")));

@@ -1,4 +1,4 @@
-// 首頁的小圖（自己畫 SVG，才能做畫線、長高、指針這些動態）。總覽（home_v2.js）用。
+// 自己畫的 SVG 圖（才能做畫線、長高、變形、指針這些動態）：總覽（home_v2.js）與資產頁用。
 // signal：頁面收尾時 abort，掛在 document 上的監聽與尺寸監看一起拿掉。
 // 規則照 docs/DESIGN.md 5.3：一個 y 軸、2px 線、淡格線、零軸稍深、兩條以上有圖例並在末端標數值、十字線＋深色浮層、
 // 滑鼠／觸控／鍵盤、缺值斷線不內插；每張圖是 role="img" 加一句摘要，另附「看數字」表。
@@ -154,7 +154,7 @@ function resample(ys, n) {
 const lerp = (a, b, k) => (isNum(a) && isNum(b) ? a + (b - a) * k : b);
 function mixFrame(a, b, k) {
   return {
-    L: lerp(a.L, b.L, k), R: lerp(a.R, b.R, k),
+    L: lerp(a.L, b.L, k), R: lerp(a.R, b.R, k), base: lerp(a.base, b.base, k),
     ys: b.ys.map((ys, s) => ys.map((y, j) => (isNum(y) ? lerp(a.ys[s]?.[j], y, k) : NaN))),
     ends: b.ends.map((e, s) => {
       const from = a.ends[s];
@@ -164,10 +164,12 @@ function mixFrame(a, b, k) {
 }
 
 // ── 折線／面積圖 ───────────────────────────────────────
-// get()：{ points: [{ date, values: [..] }], series: [{ name, color, dashed, area }], diffLabel, period }
+// get()：{ points: [{ date, values: [..] }], series: [{ name, color, dashed, area }], diffLabel, period, between, baseline }
+//   between：兩條線之間填漲跌色；baseline（數字，單一條線時）：線跟這個值之間填漲跌色，縱軸一定含它
+// onActive(point | null)：十字線停在哪一天（null＝收起）
 // fmt.axis(v)、fmt.value(v)、fmt.diff(d)、fmt.end(v)（線末端的短寫法，沒給就用 axis）
 // compact：窄卡的迷你圖，沒有座標軸，只在線的末端標數值
-export function lineChart({ get, fmt, label, height = 190, compact = false, signal: page }) {
+export function lineChart({ get, fmt, label, height = 190, compact = false, onActive, signal: page }) {
   // 每張圖自己的壽命：頁面收尾或這張圖被換掉（wrap._dispose，home_v2 的 retire 呼叫）時，document 的監聽、尺寸監看、補間一起拿掉
   const life = lifetime(page), signal = life.signal;
   const holder = el("div", { class: "ch-svgbox" });
@@ -204,7 +206,8 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, sign
     const labelled = series.length > 1 || compact;
     const L = compact ? 4 : 52, T = 10, B = compact ? 6 : 24;
     const R = labelled ? Math.max(...ends.map((e) => e.text.length)) * 7 + 12 : 10;
-    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const base = series.length === 1 && isNum(data.baseline) ? data.baseline : null;
+    let lo = Math.min(...vals, ...(base == null ? [] : [base])), hi = Math.max(...vals, ...(base == null ? [] : [base]));
     const pad = (hi - lo || Math.abs(hi) || 1) * 0.12;
     lo -= pad;
     hi += pad;
@@ -232,13 +235,15 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, sign
     if (lo < 0 && hi > 0) axis.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
     // 缺值不內插：遇到沒有值就斷開
     const path = (k) => points.map((p, i) => (isNum(p.values[k]) ? `${i && isNum(points[i - 1].values[k]) ? "L" : "M"}${x(i).toFixed(1)},${y(p.values[k]).toFixed(1)}` : "")).join("");
-    // 兩線之間的面積：資產線在投入成本上面填漲色（賺）、下面填跌色（賠），不填整條線下面
-    if (data.between && series.length > 1) {
-      const both = points.map((p, i) => i).filter((i) => isNum(points[i].values[0]) && isNum(points[i].values[1]));
+    // 兩線之間（或線與基準值之間）的面積：資產線在投入成本上面填漲色（賺）、下面填跌色（賠），不填整條線下面
+    const other = data.between && series.length > 1 ? (i) => points[i].values[1] : base == null ? null : () => base;
+    if (other) {
+      const both = points.map((p, i) => i).filter((i) => isNum(points[i].values[0]) && isNum(other(i)));
       if (both.length > 1) {
-        const pt = (i, k) => `${x(i).toFixed(1)},${y(points[i].values[k]).toFixed(1)}`;
-        const shape = `M${both.map((i) => pt(i, 0)).join("L")}L${both.slice().reverse().map((i) => pt(i, 1)).join("L")}Z`;
-        const edge = `${both.map((i) => `L${pt(i, 1)}`).join("")}`;
+        const pt = (i) => `${x(i).toFixed(1)},${y(points[i].values[0]).toFixed(1)}`;
+        const under = (i) => `${x(i).toFixed(1)},${y(other(i)).toFixed(1)}`;
+        const shape = `M${both.map(pt).join("L")}L${both.slice().reverse().map(under).join("L")}Z`;
+        const edge = `${both.map((i) => `L${under(i)}`).join("")}`;
         const x0 = x(both[0]).toFixed(1), x1 = x(both.at(-1)).toFixed(1);
         const clipGain = svg("path", { d: `M${x0},0${edge}L${x1},0Z` }), clipLoss = svg("path", { d: `M${x0},${H}${edge}L${x1},${H}Z` });
         root.append(svg("defs", {}, svg("clipPath", { id: `${id}-gain` }, clipGain), svg("clipPath", { id: `${id}-loss` }, clipLoss)));
@@ -287,7 +292,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, sign
     for (const s of series) root.append(svg("circle", { class: "ch-dot ch-hov", r: 4, cx: -20, cy: -20, style: `fill:${s.color}` }));
     holder.replaceChildren(root);
     parts = made;
-    frame = { L, R, ys: series.map((_, k) => points.map((p) => (isNum(p.values[k]) ? y(p.values[k]) : NaN))), ends: tips };
+    frame = { L, R, base: base == null ? null : y(base), ys: series.map((_, k) => points.map((p) => (isNum(p.values[k]) ? y(p.values[k]) : NaN))), ends: tips };
   };
 
   // 把畫面狀態寫回 SVG（變形途中用；到位後整張重畫成精確的資料點）
@@ -312,13 +317,15 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, sign
         labels[s].textContent = endFmt(e.v);
       }
     });
-    const both = gain ? filled(0).filter((j) => isNum(f.ys[1][j])) : [];
+    const floor = isNum(f.base) ? () => f.base : (j) => f.ys[1][j];
+    const under = (j) => `${X(j).toFixed(1)},${floor(j).toFixed(1)}`;
+    const both = gain ? filled(0).filter((j) => isNum(floor(j))) : [];
     if (both.length > 1) {
-      const edge = both.map((j) => `L${pt(1, j)}`).join("");
+      const edge = both.map((j) => `L${under(j)}`).join("");
       const x0 = X(both[0]).toFixed(1), x1 = X(both.at(-1)).toFixed(1);
       gain.clipGain.setAttribute("d", `M${x0},0${edge}L${x1},0Z`);
       gain.clipLoss.setAttribute("d", `M${x0},${H}${edge}L${x1},${H}Z`);
-      const shape = `M${both.map((j) => pt(0, j)).join("L")}L${both.slice().reverse().map((j) => pt(1, j)).join("L")}Z`;
+      const shape = `M${both.map((j) => pt(0, j)).join("L")}L${both.slice().reverse().map(under).join("L")}Z`;
       for (const n of gain.fills) n.setAttribute("d", shape);
     }
   };
@@ -402,9 +409,11 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, sign
     else if (tipLeft == null || (xx >= tipLeft - 6 && xx <= tipLeft + tw + 6)) tipLeft = xx < geo.W / 2 ? geo.W - tw : geo.L;
     tip.style.transform = `translateX(${tipLeft}px)`;
     say(`${ymd(p.date)}，${series.map((s, k) => `${s.name} ${valueText(p.values[k])}`).join("，")}${diff != null ? `，${diffLabel} ${fmt.diff(diff)}` : ""}`);
+    onActive?.(p);
   };
   const hide = () => {
     tipLeft = null;
+    onActive?.(null);
     const root = holder.querySelector("svg");
     root?.querySelector(".ch-cross")?.setAttribute("x1", -10);
     root?.querySelector(".ch-cross")?.setAttribute("x2", -10);
@@ -460,7 +469,8 @@ function barPath(x, y0, w, h, up) {
 }
 
 // ── 每日損益長條：由零軸長出來（負的往下），滑過時其他變暗、onActive 換標題 ──
-export function barChart({ rows, fmt, label, height = 104, onActive, signal: page }) {
+// rows：[{ date, pnl }]；或 get(寬度) → { rows, unit: "天"|"週" }（資料跟著寬度換，onGroup(unit) 讓外面改標題），update() 重新取資料
+export function barChart({ rows: fixed, get, fmt, label, height = 104, onActive, onGroup, signal: page }) {
   const life = lifetime(page), signal = life.signal; // 見 lineChart
   const holder = el("div", { class: "ch-svgbox" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
@@ -468,17 +478,45 @@ export function barChart({ rows, fmt, label, height = 104, onActive, signal: pag
   wrap._dispose = () => retireLife(life);
   const box = el("div", { class: "ch-box" }, wrap, live);
   const say = speaker(live);
-  const ups = rows.filter((r) => r.pnl > 0).length, downs = rows.filter((r) => r.pnl < 0).length;
+  let rows = fixed ?? [], unit = "天", width = 0;
   const day = (r) => (isNum(r.pnl) ? `${moveWord(r.pnl)} ${fmt(r.pnl)}` : "沒有資料");
-  wrap.setAttribute("aria-label", rows.length
-    ? `${label}，${ymd(rows[0].date)} 到 ${ymd(rows.at(-1).date)}：上漲 ${ups} 天、下跌 ${downs} 天，第一天${day(rows[0])}，最後一天${day(rows.at(-1))}。按左右鍵看每一天，Esc 收起。`
-    : `${label}：沒有資料。`);
-  const table = el("details", { class: "ch-table" }, el("summary", {}, "看數字"),
-    dataTable(label, ["日期", "當天損益"],
-      rows.slice().reverse().map((r) => [ymd(r.date), { text: isNum(r.pnl) ? fmt(r.pnl) : "—", cls: r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : "flat" }]), "short"));
+  const numbers = () => dataTable(label, unit === "週" ? ["週（第一個交易日）", "當週損益"] : ["日期", "當天損益"],
+    rows.slice().reverse().map((r) => [ymd(r.date), { text: isNum(r.pnl) ? fmt(r.pnl) : "—", cls: r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : "flat" }]), "short");
+  const describe = () => {
+    const ups = rows.filter((r) => r.pnl > 0).length, downs = rows.filter((r) => r.pnl < 0).length;
+    const one = unit === "週" ? "週" : "天";
+    wrap.setAttribute("aria-label", rows.length
+      ? `${label}${unit === "週" ? "（每週加總）" : ""}，${ymd(rows[0].date)} 到 ${ymd(rows.at(-1).date)}：上漲 ${ups} ${one}、下跌 ${downs} ${one}，第一${one}${day(rows[0])}，最後一${one}${day(rows.at(-1))}。按左右鍵看每一${one}，Esc 收起。`
+      : `${label}：沒有資料。`);
+  };
+  const table = el("details", { class: "ch-table" }, el("summary", {}, "看數字"));
+  // 取資料；跟畫面上的不一樣才換說明與數字表
+  let shownKey = null;
+  const load = (W) => {
+    if (get) {
+      const next = get(W);
+      rows = next.rows;
+      unit = next.unit;
+    }
+    const key = `${unit}|${rows.map((r) => `${r.date}:${r.pnl}`).join(",")}`;
+    if (key === shownKey) return;
+    shownKey = key;
+    describe();
+    table.querySelector(".table-wrap")?.remove();
+    table.querySelector("summary").after(numbers());
+    onGroup?.(unit);
+  };
+  load(Number.MAX_SAFE_INTEGER); // 還沒量到寬度：先當作夠寬
   let geo = null;
   const draw = (W) => {
+    width = W;
+    load(W);
     const H = height, n = rows.length;
+    if (!n) {
+      holder.replaceChildren(el("div", { class: "empty" }, "這段期間沒有資料。"));
+      geo = null;
+      return;
+    }
     const vals = rows.map((r) => r.pnl).filter(isNum);
     const hi = Math.max(0, ...vals), lo = Math.min(0, ...vals);
     const span = hi - lo || 1;
@@ -496,7 +534,7 @@ export function barChart({ rows, fmt, label, height = 104, onActive, signal: pag
       const up = r.pnl >= 0;
       const bar = svg("path", { class: `bar ${r.pnl > 0 ? "b-up" : r.pnl < 0 ? "b-down" : "b-flat"} ${up ? "from-bottom" : "from-top"}`,
         d: barPath(i * slot + (slot - bw) / 2, y(0), bw, h, up), "data-i": i });
-      bar.style.setProperty("--k", i);
+      bar.style.setProperty("--k", n > 30 ? (i * 29) / (n - 1) : i); // 進場每根差 15ms，全部不超過約 1 秒
       root.append(bar);
     });
     root.append(svg("line", { class: "ch-zero", x1: 0, x2: W, y1: y(0), y2: y(0) }));
@@ -509,7 +547,7 @@ export function barChart({ rows, fmt, label, height = 104, onActive, signal: pag
     holder.querySelectorAll(".bar").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === i));
     if (geo) holder.querySelector(".bar-cur")?.setAttribute("x", i < 0 ? -geo.slot : i * geo.slot);
   };
-  interact(wrap, null, {
+  const ctl = interact(wrap, null, {
     signal,
     count: () => (geo ? rows.length : 0),
     idxAt: (clientX) => Math.floor((clientX - wrap.getBoundingClientRect().left) / geo.slot),
@@ -525,7 +563,16 @@ export function barChart({ rows, fmt, label, height = 104, onActive, signal: pag
     },
   });
   playOnVisible(wrap);
-  return { node: box, table };
+  return {
+    node: box,
+    table,
+    update() {
+      ctl.off();
+      wrap.classList.remove("play");
+      if (width) draw(width);
+      else load(Number.MAX_SAFE_INTEGER);
+    },
+  };
 }
 
 // ── 進度環（本月定投）：從 0 長到定位。parts：[{ value, color }]，合計超過 total 就按比例塞滿一圈 ──

@@ -7,7 +7,7 @@ import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
 import { loadPerformance } from "../perf.js";
 import { discipline, dcaFor } from "../discipline.js";
 import { periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js";
-import { periodGroup, loadAssetTrend, trendView } from "./trend.js";
+import { periodGroup, loadAssetTrend, trendView, axisTwd, sTwd, withNote } from "./trend.js";
 import { twCard, usMacroCard, calendarCard, dividendEventsCard, backgroundCard, healthCard } from "./market_cards.js";
 import { loadNewsView, newsWhen, laterNsf } from "../news.js";
 import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst } from "../status.js";
@@ -29,9 +29,6 @@ let life = null; // AbortController：收尾時 abort，掛在 window／document
 const pp = (x, d = 2) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
 const ymd = (d) => (d || "—").replaceAll("-", "/");
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
-// 圖的座標軸用短寫法
-const axisTwd = (v) => (v === 0 ? "0" : `${v < 0 ? "−" : ""}${Math.abs(v) >= 10000 ? `${+(Math.abs(v) / 10000).toFixed(2)} 萬` : Math.abs(v).toLocaleString("zh-TW")}`);
-const sTwd = (v) => signed(v, twd);
 
 // ── 共用的跳數字寫法 ──
 const money = (key, v, opts) => number(key, [v], ([x]) => twd(x), opts);
@@ -349,12 +346,6 @@ async function trendPart() {
 function closedOnly(list) {
   if (!list.querySelector(".st-stale, .st-fail, .st-off")) list.classList.add("closed-only");
   return list;
-}
-// 說明文字收進「看數字與說明」
-function withNote(table, note) {
-  table.querySelector("summary").textContent = "看數字與說明";
-  table.append(note);
-  return table;
 }
 
 // ── 核心／衛星配置（R04：只留現在價格算的一個答案；門檻用沒有四捨五入的數字） ──

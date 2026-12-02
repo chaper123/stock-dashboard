@@ -1,176 +1,206 @@
-// 資產頁的時間序列圖（Lightweight Charts，可縮放平移）：資產走勢、累計損益與每日損益、投資報酬率對比較標的。
-// 一整塊共用 ctx 的期間選擇（pages/assets.js）：換期間時各卡 ctx.onChange 的函式會被呼叫，重新設定資料與可見範圍。
+// 資產頁的走勢圖（自己畫的 SVG，跟總覽同一套，docs/DESIGN.md 5.3、10.1）：資產走勢、累計損益與每日損益、投資報酬率對比較標的。
+// 整頁共用一組期間（pages/assets.js 的 page.periods），換期間時各卡登記的函式會被呼叫；所有期間在建卡時就算好。
 import { loadDaily, loadIndex, loadDividends } from "../data.js";
-import { loadAssetTrend } from "./trend.js";
 import { loadPerformance, attribution } from "../perf.js";
-import { periodStart, periodPnl, daysFrom, periodLabel, valuesAt, etfIndex, rebase } from "../assets.js";
+import { periodStart, periodPnl, daysFrom, valuesAt, etfIndex, rebase } from "../assets.js";
 import { el, twd, pct, signed, tone, shortDate, shares, isNum } from "../fmt.js";
-import { card, notice } from "../ui.js";
+import { notice } from "../ui.js";
 import { NAMES, NO_DIVIDEND } from "../config.js";
 import { loadStatus, statusLine } from "../status.js";
-import { loadLW, cssVar, alpha, timeChart, mountChart } from "../lw.js";
+import { number, roll, segmented } from "../motion.js";
+import { fold } from "./v2_parts.js";
+import { loadAssetTrend, trendView, axisTwd, sTwd, withNote } from "./trend.js";
+import { lineChart, barChart } from "./home_v2_charts.js";
 
 const md = (d) => shortDate(d);
-// 縱軸：負數寫成「−NT$1,000」（twd 會寫成 NT$-1,000）
-const twdFmt = { type: "custom", formatter: (x) => (x < 0 ? "−" : "") + twd(Math.abs(x)), minMove: 1 };
-
-// 切換用的一排 chip：items 是 [key, 標籤]，選到時呼叫 pick(key)
-function chipRow(items, current, pick, label) {
-  const row = el("div", { class: "chips", role: "group", "aria-label": label, style: { margin: "4px 0 0" } });
-  for (const [k, text] of items) {
-    const b = el("button", { class: "chip", type: "button", "aria-pressed": String(k === current), "data-k": k }, text);
-    b.addEventListener("click", () => {
-      if (b.getAttribute("aria-disabled") === "true") return;
-      for (const x of row.children) x.setAttribute("aria-pressed", String(x === b));
-      pick(k);
-    });
-    row.append(b);
-  }
-  return row;
-}
-
-// 圖下面「游標那天」的一行字：離開圖就回到最後一天
-function followCrosshair(chart, last, show) {
-  show(last);
-  chart.subscribeCrosshairMove((p) => show(typeof p.time === "string" ? p.time : last));
-}
+const ymd = (d) => d.replaceAll("-", "/");
+const narrow = () => window.matchMedia("(max-width: 767px)").matches;
+const pp = (x, d = 1) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
+const diffPoints = (v) => `${pp(v)} 個百分點`;
+// 卡片上寫目前的期間：「期間：3 個月（2026/09/01～2026/12/01）」
+const rangeText = (perf, periods) => {
+  const base = daysFrom(perf.days, periodStart(periods.key, perf.first, perf.last))[0]?.date;
+  return base ? `期間：${periods.name()}（${ymd(base)}～${ymd(perf.last)}）` : `期間：${periods.name()}`;
+};
 
 // ── 資產走勢（ASSETS_PAGE 2.1）──
 // 持倉市值（實線）加投入成本（灰色虛線）；切到「總資產」換成持倉市值＋可用資金（assetTrend，從基準日起算），虛線是對照線
-export async function trendCard(ctx) {
-  const [LW, perf, { a, unread, error }] = await Promise.all([loadLW(), loadPerformance(), loadAssetTrend()]);
-  const totalOk = !!a?.ok;
-  let mode = "hold";
-  const box = el("div", { class: "lw-box", role: "img", "aria-label": "資產走勢折線圖，可用滑鼠滾輪或兩指縮放、拖曳平移" });
-  const info = el("p", { class: "small" });
-  const notes = el("div");
-  const byDate = new Map((totalOk ? a.days : []).map((x) => [x.date, x]));
-  const perfByDate = new Map(perf.days.map((x) => [x.date, x]));
-  const lastDate = perf.last;
+const trendState = { mode: "hold" }; // 重新讀取後停在原本的算法
 
-  // 圖下面一行：MM/DD 收盤：持倉 X；可用資金 Y；總資產 Z
+export async function trendCard({ periods, signal }) {
+  const [perf, trend] = await Promise.all([loadPerformance(), loadAssetTrend()]);
+  if (signal.aborted) return null;
+  const { a, unread, error } = trend;
+  const byDate = new Map((a?.ok ? a.days : []).map((x) => [x.date, x]));
+  const perfByDate = new Map(perf.days.map((x) => [x.date, x]));
+  const missing = () => (error ? `讀取失敗：${error}` : `缺 ${[...unread, ...(a?.missing ?? [])].join("、")}`);
+
+  // 圖下面一行：MM/DD 收盤：持倉 X；可用資金 Y；總資產 Z（游標停在哪天就寫哪天，離開回到最後一天）
+  const info = el("p", { class: "small asset-info" });
   const show = (date) => {
     const t = byDate.get(date), p = perfByDate.get(date);
-    let text;
+    let text = "";
     if (t) {
       text = a.hasCash ? `${md(date)} 收盤：持倉 ${twd(t.hold)}；可用資金 ${twd(t.cash)}；總資產 ${twd(t.total)}`
         : `${md(date)} 收盤：持倉 ${twd(t.hold)}；可用資金、總資產先不算（${a.cashReason}）`;
     } else if (p) {
-      text = totalOk ? `${md(date)} 收盤：持倉 ${twd(p.value)}；可用資金與總資產從基準日 ${md(a.first.date)} 才有`
-        : `${md(date)} 收盤：持倉 ${twd(p.value)}；可用資金與總資產先不算（${error ? `讀取失敗：${error}` : `缺 ${[...unread, ...(a?.missing ?? [])].join("、")}`}）`;
-    } else text = "";
+      text = a?.ok ? `${md(date)} 收盤：持倉 ${twd(p.value)}；可用資金與總資產從基準日 ${md(a.first.date)} 才有`
+        : `${md(date)} 收盤：持倉 ${twd(p.value)}；可用資金與總資產先不算（${missing()}）`;
+    }
     info.textContent = text;
   };
 
-  const draw = () => {
-    const v = cssVar();
-    const start = periodStart(ctx.period, perf.first, perf.last);
-    const chart = timeChart(LW, box, { rightPriceScale: { borderColor: v("--axis"), minimumWidth: 64 } });
-    const lineOpts = { priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: true, priceFormat: twdFmt };
-    const dashed = { ...lineOpts, color: v("--muted"), lineWidth: 1, lineStyle: LW.LineStyle.Dashed, lastValueVisible: false, crosshairMarkerVisible: false };
-    let n = 0;
-    const note = [];
-    if (mode === "total" && totalOk) {
-      const from = start < a.first.date ? a.first.date : start;
-      if (start < a.first.date) note.push(`總資產只從基準日 ${md(a.first.date)} 起算（期間「${periodLabel(ctx.period)}」的起點更早）。`);
-      const days = a.days.filter((x) => x.date >= from);
-      chart.addSeries(LW.LineSeries, { ...lineOpts, color: v("--accent"), lineWidth: 2, title: a.hasCash ? "總資產" : "持倉市值" })
-        .setData(days.map((x) => ({ time: x.date, value: x.total })));
-      if (a.hasCash) {
-        chart.addSeries(LW.LineSeries, { ...dashed, title: "對照線" }).setData(days.map((x) => ({ time: x.date, value: x.line })));
-      } else note.push(`可用資金先不畫：${a.cashReason}。這張圖只有持倉市值。`);
-      n = days.length;
-    } else {
-      const days = daysFrom(perf.days, start);
-      chart.addSeries(LW.LineSeries, { ...lineOpts, color: v("--accent"), lineWidth: 2, title: "持倉市值" })
-        .setData(days.map((x) => ({ time: x.date, value: x.value })));
-      chart.addSeries(LW.LineSeries, { ...dashed, title: "投入成本" }).setData(days.map((x) => ({ time: x.date, value: x.invested })));
-      n = days.length;
-    }
-    chart.timeScale().fitContent();
-    followCrosshair(chart, lastDate, show);
+  // 期間損益＝下面「累計損益與每日損益」同一期間的累計（periodPnl）
+  const gains = Object.fromEntries(periods.keys.map(([k]) => [k, periodPnl(perf.days, periodStart(k, perf.first, perf.last)).at(-1)?.cum]));
+  const gainText = ([v]) => (isNum(v) ? sTwd(v) : "—");
+  const gapNum = number("assets.gain", [gains[periods.key]], gainText, { className: tone(gains[periods.key]) });
+
+  const label = el("div", { class: "hero-label" });
+  const range = el("p", { class: "tiny asset-range" });
+  const how = el("p", { class: "tiny" });
+  const notes = el("div", { class: "asset-notes" });
+  let valueNum = null;
+  const head = el("div", { class: "hero-value" });
+
+  const isTotal = () => t.shown() === "total" && !!a.hasCash;
+  const apply = () => {
+    const kind = t.shown();
+    const value = isTotal() ? a.last.total : perf.value;
+    label.textContent = isTotal() ? "總資產（持倉市值＋可用資金）" : "持倉市值";
+    if (valueNum) roll(valueNum, "assets.value", [value], ([x]) => twd(x));
+    else head.append(valueNum = number("assets.value", [value], ([x]) => twd(x)));
+    const gain = gains[periods.key];
+    gapNum.className = `n ${tone(gain)}`;
+    roll(gapNum, "assets.gain", [gain], gainText);
+    range.textContent = `${rangeText(perf, periods)}（從期間第一個交易日的收盤算起）`;
+    const start = periodStart(periods.key, perf.first, perf.last);
+    const count = kind === "total" ? a.days.filter((x) => x.date >= start).length : daysFrom(perf.days, start).length;
     notes.replaceChildren(...[
-      ...note.map((t) => el("p", { class: "tiny" }, t)),
-      mode === "total" && unread.length > 0 && notice("info", `有 ${unread.length} 檔的日線讀不到：${unread.join("、")}（沒有持股的日子不影響）。`),
-      el("p", { class: "tiny" }, mode === "total" && totalOk
-        ? (a.hasCash ? "實線是總資產（持倉市值＋可用資金），灰色虛線是對照線（基準日的總資產加上之後已入帳的入金），兩條線的差就是投資損益。" : "")
+      kind === "total" && el("p", { class: "tiny" }, `總資產只從基準日 ${md(a.first.date)} 起算（起點更早的期間停用）。`),
+      kind === "total" && !a.hasCash && el("p", { class: "tiny" }, `可用資金先不畫：${a.cashReason}。這張圖只有持倉市值。`),
+      kind === "total" && unread.length > 0 && notice("info", `有 ${unread.length} 檔的日線讀不到：${unread.join("、")}（沒有持股的日子不影響）。`),
+      count < 2 && el("p", { class: "small" }, "這個期間只有一個交易日，等有更多資料再看走勢。"),
+    ].filter(Boolean));
+    how.textContent = [
+      kind === "total" ? (a.hasCash ? "實線是總資產（持倉市值＋可用資金），灰色虛線是對照線（基準日的總資產加上之後已入帳的入金），兩條線的差就是投資損益。" : "")
         : "實線是持倉市值（台股收盤、美股換台幣，不含可用資金），灰色虛線是投入成本（累計投入，賣出會減少）。",
-        "最後一天用收盤價算，跟其他卡用的即時價可能有一點差。圖可以用滾輪或兩指縮放、拖曳平移。"),
-      n < 2 && el("p", { class: "small" }, "這個期間只有一個交易日，等有更多資料再看走勢。")].filter(Boolean));
-    return chart;
+      "兩線之間的淡色：實線在虛線上面填漲色、在下面填跌色。",
+      "期間損益跟下面「累計損益與每日損益」同一期間的累計相同（含已實現與股利，從期間第一個交易日收盤起算），不是兩線的差距。",
+      "最後一天用收盤價算，跟其他卡用的即時價可能有一點差。",
+    ].join("");
+    show(perf.last);
   };
 
-  const mount = mountChart(box, ctx.alive, draw);
-  const chips = chipRow([["hold", "持倉市值"], ["total", "總資產（含可用資金）"]], mode, (k) => {
-    mode = k;
-    mount.redraw();
-  }, "資產走勢的算法");
-  if (!totalOk) {
-    chips.lastChild.setAttribute("aria-disabled", "true");
-    chips.lastChild.title = "缺資料，總資產先不算";
-  }
-  ctx.onChange(() => mount.redraw());
-  const head = el("h2", {}, "資產走勢", el("span", { class: "head-note" }, `持倉市值 ${twd(perf.value)}`));
-  return card(null, head, chips,
-    !totalOk && notice("info", el("strong", {}, "總資產先不畫"),
-      `：${error ? `讀取失敗（${error}）` : `缺 ${[...unread, ...(a?.missing ?? [])].join("、")}`}。缺的資料不補 0，補上後會自動出現。`),
-    box, info, notes);
+  const t = trendView({
+    perf, trend, periods, signal, state: trendState, needCash: false,
+    modeOptions: [["hold", "持倉市值"], ["total", "總資產（含可用資金）"]], modeLabel: "資產走勢的算法",
+    anchorName: () => "對照線",
+    lackText: () => `總資產先不畫：${missing()}。缺的資料不補 0，補上後會自動出現。`,
+    onApply: apply,
+    chart: { label: "資產走勢折線圖", height: narrow() ? 200 : 280, fmt: { axis: axisTwd, value: twd, diff: sTwd }, onActive: (p) => show(p?.date ?? perf.last) },
+  });
+  apply();
+
+  return el("section", { class: "card hero asset-hero" },
+    el("h2", {}, "資產走勢"),
+    label,
+    head,
+    el("div", { class: "chart-head" },
+      el("div", { class: "chart-ctl" }, t.modeSeg, t.seg),
+      el("div", { class: "chart-title" }, el("span", {}, "期間損益"), el("b", { "data-check": "period-pnl" }, gapNum))),
+    t.hint,
+    range,
+    t.lack,
+    t.chart.legend, t.chart.node,
+    info,
+    notes,
+    withNote(t.chart.table, how));
 }
 
 // ── 累計損益與每日損益（ASSETS_PAGE 2.2）──
-// 上：累計損益折線（0 以上紅、以下綠，Baseline 系列）；下：每日損益柱狀圖。兩張在同一個圖的上下兩格，時間軸一起縮放平移
-export async function pnlCard(ctx) {
-  const [LW, perf] = await Promise.all([loadLW(), loadPerformance()]);
-  const box = el("div", { class: "lw-box tall", role: "img", "aria-label": "累計損益折線與每日損益柱狀圖，可用滑鼠滾輪或兩指縮放、拖曳平移" });
-  const info = el("p", { class: "small" });
-  const sum = el("span", { class: "head-note" });
-  let rows = [];
-  const byDate = new Map();
-  const show = (date) => {
-    const r = byDate.get(date);
+// 每根長條窄於 2px（一格寬不到 4px）時改成每週加總：同一週（週一到週五）的每日損益加起來，日期寫那週的第一個交易日
+export function groupBars(rows, width) {
+  if (!rows.length || width / rows.length >= 4) return { rows: rows.map((r) => ({ date: r.date, pnl: r.pnl })), unit: "天" };
+  const weeks = new Map();
+  for (const r of rows) {
+    const day = new Date(`${r.date}T00:00:00Z`);
+    const monday = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+    const w = weeks.get(monday) || { date: r.date, pnl: null };
+    if (isNum(r.pnl)) w.pnl = (w.pnl ?? 0) + r.pnl;
+    weeks.set(monday, w);
+  }
+  return { rows: [...weeks.values()], unit: "週" };
+}
+
+export async function pnlCard({ periods, signal }) {
+  const perf = await loadPerformance();
+  if (signal.aborted) return null;
+  const table = Object.fromEntries(periods.keys.map(([k]) => [k, periodPnl(perf.days, periodStart(k, perf.first, perf.last))]));
+  const rows = () => table[periods.key];
+  const total = () => rows().at(-1)?.cum;
+  const byDate = () => new Map(rows().map((r) => [r.date, r]));
+
+  const title = el("span", {}, periods.name());
+  const sumText = ([v]) => (isNum(v) ? sTwd(v) : "—");
+  const sum = number("assets.pnl", [total()], sumText, { className: tone(total()) });
+
+  // 圖下面一行：MM/DD 當天損益 X 累計 Y（兩張圖共用；週加總時寫那一週）
+  const info = el("p", { class: "small asset-info" });
+  const showDay = (date) => {
+    const r = byDate().get(date ?? rows().at(-1)?.date);
     if (!r) {
       info.textContent = "";
       return;
     }
-    info.replaceChildren(`${md(date)}　當天損益 `, r.pnl == null ? "—" : el("strong", { class: tone(r.pnl) }, signed(r.pnl, twd)),
+    info.replaceChildren(`${md(r.date)}　當天損益 `, r.pnl == null ? "—" : el("strong", { class: tone(r.pnl) }, signed(r.pnl, twd)),
       "　累計 ", el("strong", { class: tone(r.cum) }, signed(r.cum, twd)));
   };
-  const setRows = () => {
-    const start = periodStart(ctx.period, perf.first, perf.last);
-    rows = periodPnl(perf.days, start);
-    byDate.clear();
-    for (const r of rows) byDate.set(r.date, r);
-    const total = rows.at(-1)?.cum;
-    sum.replaceChildren(`${periodLabel(ctx.period)} `, isNum(total) ? el("strong", { class: tone(total) }, signed(total, twd)) : "—");
+  const showWeek = (r) => info.replaceChildren(`${md(r.date)} 起那週　當週損益 `, r.pnl == null ? "—" : el("strong", { class: tone(r.pnl) }, signed(r.pnl, twd)));
+
+  const cum = lineChart({
+    signal, label: "累計損益折線圖", height: narrow() ? 160 : 200,
+    get: () => ({ points: rows().map((r) => ({ date: r.date, values: [r.cum] })), series: [{ name: "累計損益", color: "var(--ink)" }], baseline: 0, period: periods.name() }),
+    fmt: { axis: axisTwd, value: sTwd, diff: sTwd },
+    onActive: (p) => showDay(p?.date),
+  });
+
+  const barTitle = el("h3", {}, "每日損益");
+  const weekNote = el("p", { class: "tiny", hidden: true }, "期間太長，一天一根會細到看不清楚，這裡把同一週的每日損益加總。");
+  let unit = "天";
+  const daily = barChart({
+    signal, height: narrow() ? 104 : 128, fmt: sTwd, label: "損益長條圖",
+    get: (width) => groupBars(rows(), width),
+    onGroup: (u) => {
+      unit = u;
+      barTitle.textContent = u === "週" ? "每週損益" : "每日損益";
+      weekNote.hidden = u !== "週";
+    },
+    onActive: (r) => (r ? (unit === "週" ? showWeek(r) : showDay(r.date)) : showDay(null)),
+  });
+
+  const range = el("p", { class: "tiny" });
+  const apply = () => {
+    title.textContent = periods.name();
+    sum.className = `n ${tone(total())}`;
+    roll(sum, "assets.pnl", [total()], sumText);
+    range.textContent = rangeText(perf, periods);
+    cum.update();
+    daily.update();
+    showDay(null);
   };
-  const draw = () => {
-    setRows();
-    const v = cssVar();
-    const up = v("--up"), down = v("--down");
-    const chart = timeChart(LW, box, { rightPriceScale: { borderColor: v("--axis"), minimumWidth: 64 } });
-    const cum = chart.addSeries(LW.BaselineSeries, {
-      baseValue: { type: "price", price: 0 },
-      topLineColor: up, topFillColor1: alpha(up, 0.28), topFillColor2: alpha(up, 0.05),
-      bottomLineColor: down, bottomFillColor1: alpha(down, 0.05), bottomFillColor2: alpha(down, 0.28),
-      lineWidth: 2, priceLineVisible: false, priceFormat: twdFmt,
-    }, 0);
-    cum.setData(rows.map((r) => ({ time: r.date, value: r.cum })));
-    const bars = chart.addSeries(LW.HistogramSeries, { priceLineVisible: false, lastValueVisible: false, priceFormat: twdFmt }, 1);
-    bars.setData(rows.filter((r) => r.pnl != null).map((r) => ({ time: r.date, value: r.pnl, color: r.pnl >= 0 ? up : down })));
-    const [p0, p1] = chart.panes();
-    p0.setStretchFactor(3);
-    p1.setStretchFactor(2);
-    chart.timeScale().fitContent();
-    if (rows.length) followCrosshair(chart, rows.at(-1).date, show);
-    return chart;
-  };
-  const mount = mountChart(box, ctx.alive, draw);
-  ctx.onChange(() => mount.redraw()); // draw 會先重算 rows，標題旁的金額跟著更新
-  setRows();
-  return card(null, el("h2", {}, "累計損益與每日損益", sum), box, info,
-    el("p", { class: "tiny" }, "損益含手續費與匯率變動、含已領的台股 ETF 現金股利（稅前）、美股配息（扣稅後實收）與手續費折抵。每日損益＝當天收盤市值 − 前一天收盤市值 − 當天投入（賣出算負的）＋ 當天股利與其他入帳；"
-      + "累計損益從期間的第一天歸 0（選「全部」時第一天買進當天的損益也算），所以全部期間的累計損益＝持倉市值 − 累計投入 ＋ 已領股利與其他入帳。"
-      + "上下兩張圖的時間軸一起縮放、平移。"));
+  range.textContent = rangeText(perf, periods);
+  showDay(null);
+
+  const card = el("section", { class: "card pnl-card" },
+    el("div", { class: "spread" }, el("h2", {}, "累計損益與每日損益"), el("div", { class: "chart-title" }, title, el("b", { "data-check": "pnl-total" }, sum))),
+    range,
+    el("h3", {}, "累計損益"), cum.node, cum.table,
+    barTitle, weekNote, daily.node, daily.table,
+    info,
+    fold("口徑：損益怎麼算", [el("p", { class: "tiny" }, "損益含手續費與匯率變動、含已領的台股 ETF 現金股利（稅前）、美股配息（扣稅後實收）與手續費折抵。每日損益＝當天收盤市值 − 前一天收盤市值 − 當天投入（賣出算負的）＋ 當天股利與其他入帳；"
+      + "累計損益從期間的第一天歸 0（選「全部」時第一天買進當天的損益也算），所以全部期間的累計損益＝持倉市值 − 累計投入 ＋ 已領股利與其他入帳。")]));
+  periods.on(card, apply);
+  return card;
 }
 
 // ── 投資報酬率對比較標的（ASSETS_PAGE 2.3，原 K 線頁的「組合對大盤」）──
@@ -178,10 +208,11 @@ export async function pnlCard(ctx) {
 // 每個選項顯示那個標的同一期間的報酬。ETF 的比較線是收盤價加除息的現金股利（算法同 perf.js 對持股的處理）；沒有配息資料的只用價格
 const BENCH = [["tr", "加權報酬指數"], ["0050", "0050"], ["009816", "009816"], ["00981A", "00981A"]];
 
-export async function compareCard(ctx) {
+export async function compareCard({ periods, signal }) {
   const codes = BENCH.filter(([k]) => k !== "tr").map(([k]) => k);
-  const [LW, perf, tr, divs, S, ...etfBars] = await Promise.all([loadLW(), loadPerformance(), loadIndex("TAIEX_TR").catch((e) => e),
+  const [perf, tr, divs, S, ...etfBars] = await Promise.all([loadPerformance(), loadIndex("TAIEX_TR").catch((e) => e),
     loadDividends().catch(() => null), loadStatus(), ...codes.map((c) => loadDaily("tw", c).catch((e) => e))]);
+  if (signal.aborted) return null;
   const trOk = Array.isArray(tr);
   const dates = perf.days.map((d) => d.date);
   const mineIdx = perf.days.map((d) => d.index);
@@ -203,7 +234,7 @@ export async function compareCard(ctx) {
     hasDiv[c] = events.length > 0;
     const idx = etfIndex(bars, events.map((e) => ({ date: e.ex_date, cash: e.cash })), dates);
     if (!idx) {
-      problems.push(`${c} 的日線在 ${dates[0].replaceAll("-", "/")} 之前沒有資料`);
+      problems.push(`${c} 的日線在 ${ymd(dates[0])} 之前沒有資料`);
       return;
     }
     series[c] = idx;
@@ -214,41 +245,67 @@ export async function compareCard(ctx) {
   const noDiv = (k) => k !== "tr" && !NO_DIVIDEND.has(k) && !hasDiv[k];
   const avail = BENCH.filter(([k]) => series[k]);
   let pick = avail[0]?.[0] ?? null;
+  const nameOf = (k) => BENCH.find(([x]) => x === k)?.[1];
+  const label = (k) => `${nameOf(k)}${noDiv(k) ? "（不含股利）" : ""}`;
 
-  const box = el("div", { class: "lw-box", role: "img", "aria-label": "組合與比較標的的累積報酬折線圖，可用滑鼠滾輪或兩指縮放、拖曳平移" });
-  const stats = el("div", { class: "chart-legend" });
-  const why = el("details", { class: "more" });
-  const startIdx = () => Math.max(0, dates.findIndex((d) => d >= periodStart(ctx.period, perf.first, perf.last)));
-  const label = ([k, name]) => `${name}${noDiv(k) ? "（不含股利）" : ""}`;
-  const endOf = (k, i0) => rebase(series[k], i0).at(-1);
+  const table = Object.fromEntries(periods.keys.map(([key]) => {
+    const i0 = Math.max(0, dates.findIndex((d) => d >= periodStart(key, perf.first, perf.last)));
+    const mine = rebase(mineIdx, i0).slice(i0);
+    const bench = Object.fromEntries(avail.map(([k]) => [k, rebase(series[k], i0).slice(i0)]));
+    return [key, { i0, mine, bench, at: attribution(perf, dates[i0], trAt) }];
+  }));
+  const now = () => table[periods.key];
+  const optionText = (k) => (series[k] ? `${label(k)} ${pct(now().bench[k].at(-1))}` : `${nameOf(k)}：資料讀不到`);
 
-  const chips = el("div", { class: "chips", role: "group", "aria-label": "比較標的", style: { margin: "4px 0 0" } });
-  const chipFor = new Map();
-  for (const [k] of BENCH) {
-    const b = el("button", { class: "chip", type: "button", "aria-pressed": String(k === pick), "aria-disabled": series[k] ? null : "true" });
-    if (!series[k]) b.title = "資料讀不到";
-    b.addEventListener("click", () => {
-      if (!series[k]) return;
-      pick = k;
-      for (const [kk, x] of chipFor) x.setAttribute("aria-pressed", String(kk === k));
-      mount.redraw();
-    });
-    chipFor.set(k, b);
-    chips.append(b);
-  }
-  const chipText = () => {
-    const i0 = startIdx();
-    for (const opt of BENCH) chipFor.get(opt[0]).textContent = series[opt[0]] ? `${label(opt)} ${pct(endOf(opt[0], i0))}` : `${opt[1]}：資料讀不到`;
+  const seg = segmented(BENCH.map(([k]) => [k, optionText(k)]), pick, (k) => {
+    pick = k;
+    apply();
+  }, "比較標的", { signal });
+  seg.classList.add("bench-seg");
+  for (const [k] of BENCH) if (!series[k]) seg.disable(k, "資料讀不到");
+
+  const chart = lineChart({
+    signal, label: "組合與比較標的的累積報酬折線圖", height: narrow() ? 160 : 220,
+    get: () => {
+      const t = now();
+      return {
+        points: dates.slice(t.i0).map((date, j) => ({ date, values: pick ? [t.mine[j], t.bench[pick][j]] : [t.mine[j]] })),
+        series: [{ name: "我的組合", color: "var(--ink)" }, ...(pick ? [{ name: label(pick), color: "var(--series-bench)", dashed: true }] : [])],
+        diffLabel: "差距", period: periods.name(),
+      };
+    },
+    fmt: { axis: (v) => pct(v, 0), value: (v) => pct(v), end: (v) => pct(v), diff: diffPoints },
+  });
+
+  // 圖下面的數字：我的組合、比較標的、差距、資料只到哪天、XIRR
+  const values = () => {
+    const t = now();
+    const a = t.mine.at(-1), b = pick ? t.bench[pick].at(-1) : null;
+    return { a, b };
   };
+  const first = values();
+  const mineNum = number("cmp.mine", [first.a], ([v]) => pct(v), { className: tone(first.a) });
+  const benchNum = number("cmp.bench", [first.b ?? 0], ([v]) => pct(v), { className: tone(first.b) });
+  const diffNum = number("cmp.diff", [first.a - (first.b ?? 0)], ([v]) => diffPoints(v));
+  const benchName = el("dt", {});
+  const lateRow = el("div", { class: "dl-row" });
+  const row = (dt, dd) => el("div", { class: "dl-row" }, typeof dt === "string" ? el("dt", {}, dt) : dt, el("dd", { class: "val" }, dd));
+  const stats = el("dl", { class: "dlist" },
+    row("我的組合（已投入部位）", mineNum),
+    pick && row(benchName, benchNum),
+    pick && row("差距", diffNum),
+    lateRow,
+    perf.xirr != null && row("XIRR（首筆起、年化）", pct(perf.xirr * 100)));
 
   // 為什麼輸（贏）大盤：摺疊，跟著期間切換重算（docs/INSIGHTS.md 4.2），固定用加權報酬指數
+  const why = el("details", { class: "more" });
   const whyView = (at) => {
+    why.hidden = !at;
     if (!at) {
       why.replaceChildren();
       return;
     }
     const lose = at.diff < 0;
-    const pp = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
     const gap = at.value - at.same;
     why.replaceChildren(el("summary", {}, lose ? "為什麼輸大盤" : "為什麼贏大盤"),
       el("p", { class: "small" }, `這段期間${lose ? "落後" : "領先"}大盤（加權報酬指數）${Math.abs(at.diff).toFixed(1)} 個百分點（時間加權）。各檔的影響（個百分點）：`),
@@ -260,51 +317,52 @@ export async function compareCard(ctx) {
       el("p", { class: "tiny" }, "每一檔＝它每天占組合的比重 ×（它當天的報酬 − 大盤當天的報酬），整段期間加總；負數是把你拉離大盤、正數是幫你超前。加總等於上面的差距。美股的報酬含美元兌台幣的變化。"));
   };
 
-  const draw = () => {
-    const v = cssVar();
-    const i0 = startIdx();
-    chipText();
-    const chart = timeChart(LW, box, { rightPriceScale: { borderColor: v("--axis"), minimumWidth: 56 } });
-    const fmt = { type: "custom", formatter: (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}%`, minMove: 0.1 };
-    const opts = { lineWidth: 2, priceLineVisible: false, priceFormat: fmt };
-    const line = (values) => dates.slice(i0).flatMap((d, k) => (values[i0 + k] == null ? [] : [{ time: d, value: values[i0 + k] }]));
-    const mine = rebase(mineIdx, i0);
-    chart.addSeries(LW.LineSeries, { ...opts, color: v("--accent"), title: "我的組合" }).setData(line(mine));
-    const name = BENCH.find(([k]) => k === pick)?.[1];
-    if (pick) chart.addSeries(LW.LineSeries, { ...opts, color: v("--ma1"), title: name }).setData(line(rebase(series[pick], i0)));
-    chart.timeScale().fitContent();
-    const a = mine.at(-1), b = pick ? rebase(series[pick], i0).at(-1) : null;
-    stats.replaceChildren(...[
-      el("span", {}, el("i", { class: "sw", style: { background: v("--accent") } }), `我的組合（已投入部位）${pct(a)}`),
-      el("span", {}, el("i", { class: "sw", style: { background: v("--ma1") } }), pick ? `${label(BENCH.find(([k]) => k === pick))} ${pct(b)}` : "比較標的：資料讀不到"),
-      pick && el("span", {}, `差距 ${a - b >= 0 ? "+" : "−"}${Math.abs(a - b).toFixed(1)} 個百分點`),
-      pick && lastDay[pick] < perf.last && el("span", {}, `${name} 資料只到 ${shortDate(lastDay[pick])}`),
-      perf.xirr != null && el("span", {}, `XIRR（首筆起、年化）${pct(perf.xirr * 100)}`)].filter(Boolean));
-    whyView(attribution(perf, dates[i0], trAt));
-    return chart;
+  const range = el("p", { class: "tiny" });
+  const fill = () => {
+    const { a, b } = values();
+    range.textContent = rangeText(perf, periods);
+    for (const [k] of BENCH) seg.label(k, optionText(k));
+    benchName.textContent = pick ? label(pick) : "";
+    lateRow.hidden = !(pick && lastDay[pick] < perf.last);
+    lateRow.replaceChildren(el("dt", {}, `${nameOf(pick)} 資料只到`), el("dd", { class: "val" }, pick ? md(lastDay[pick]) : "—"));
+    whyView(now().at);
+    return { a, b };
   };
-  const mount = mountChart(box, ctx.alive, draw);
-  ctx.onChange(() => mount.redraw());
-  chipText();
+  const apply = () => {
+    const { a, b } = fill();
+    mineNum.className = `n ${tone(a)}`;
+    roll(mineNum, "cmp.mine", [a], ([v]) => pct(v));
+    if (pick) {
+      benchNum.className = `n ${tone(b)}`;
+      roll(benchNum, "cmp.bench", [b], ([v]) => pct(v));
+      roll(diffNum, "cmp.diff", [a - b], ([v]) => diffPoints(v));
+    }
+    chart.update();
+  };
+  fill();
 
   // R14：組合算到哪一天、美股收盤與匯率停在哪一天（不是正常才顯示）
   const asOf = perf.asOf || {};
   const perfStatus = statusLine([
-    { kind: S.tw(perf.last), what: "組合算到", when: perf.last.replaceAll("-", "/") },
+    { kind: S.tw(perf.last), what: "組合算到", when: ymd(perf.last) },
     asOf.us && { kind: S.us(asOf.us), what: "美股收盤", when: shortDate(asOf.us), note: S.us(asOf.us) === "stale" ? "之後的日子沿用這天的價格" : null },
     asOf.fx && { kind: S.fx(asOf.fx), what: "匯率", when: shortDate(asOf.fx) },
     trOk && { kind: S.tw(tr.at(-1).date), what: "加權報酬指數", when: shortDate(tr.at(-1).date) }], { closed: false });
   const noDivList = BENCH.filter(([k]) => series[k] && noDiv(k)).map(([k]) => k);
   const noPayList = BENCH.filter(([k]) => series[k] && NO_DIVIDEND.has(k)).map(([k]) => k); // 不配息：價格報酬就是總報酬
-  return card("投資報酬率對比較標的", chips, perfStatus, box, stats, why,
+
+  const card = el("section", { class: "card compare-card" },
+    el("h2", {}, "投資報酬率對比較標的"), range, seg, perfStatus, chart.legend, chart.node, stats, chart.table, why,
     problems.length > 0 && notice("warn", `讀不到比較標的：${problems.join("；")}。`),
     !perf.divsKnown && notice("warn", "讀不到配息資料：台股 ETF 的現金股利這次沒有算進來，報酬可能少算。"),
-    el("p", { class: "tiny" }, `範圍：已投入部位（帳本交易紀錄還原的持股），不含可用資金與其他現金。曲線是時間加權報酬：扣掉每次買進、賣出的影響，只看持股本身的漲跌與股利。`
+    fold("口徑與範圍", [el("p", { class: "tiny" }, `範圍：已投入部位（帳本交易紀錄還原的持股），不含可用資金與其他現金。曲線是時間加權報酬：扣掉每次買進、賣出的影響，只看持股本身的漲跌與股利。`
       + `比較線可以選：加權報酬指數（含股利）、0050、009816、00981A；ETF 用收盤價加除息的現金股利逐日連乘（稅前），跟組合同一個算法。`
       + (noPayList.length ? `${noPayList.join("、")} 不配息，價格報酬就是總報酬。` : "")
       + (noDivList.length ? `${noDivList.join("、")} 沒有配息資料，只用價格，所以選項上標「（不含股利）」；之後有配息資料會自動算進來。` : "")
-      + `組合裡有美股，跟台股比較的差距也包含台美配置與匯率，不等於選股能力。算到 ${perf.last}。`),
+      + `組合裡有美股，跟台股比較的差距也包含台美配置與匯率，不等於選股能力。算到 ${perf.last}。`)]),
     perfMethod(perf));
+  periods.on(card, apply);
+  return card;
 }
 
 // 算法與假設（R08）：寫具體做法，不寫「符合某某標準」

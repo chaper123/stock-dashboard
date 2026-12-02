@@ -428,6 +428,13 @@ export function segmented(items, current, pick, label, { radio = false, signal }
   set(current);
   setTimeout(() => place(false), 0);
   box.set = set;
+  // 換掉某個選項的文字（比較標的的報酬跟著期間變）；寬度可能變了，底色重量一次
+  box.label = (key, text) => {
+    const b = buttons.get(key);
+    if (!b || b.textContent === text) return;
+    b.textContent = text;
+    place(false);
+  };
   // 停用（留在 Tab 順序裡，讀得到原因）；reason 空字串＝恢復。describedBy：寫著原因的元素 id
   box.disable = (key, reason, describedBy) => {
     const b = buttons.get(key);
