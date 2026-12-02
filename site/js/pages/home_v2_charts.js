@@ -3,7 +3,7 @@
 // 規則照 docs/DESIGN.md 5.3：一個 y 軸、2px 線、淡格線、零軸稍深、兩條以上有圖例並在末端標數值、十字線＋深色浮層、
 // 滑鼠／觸控／鍵盤、缺值斷線不內插；每張圖是 role="img" 加一句摘要，另附「看數字」表。
 import { el, isNum, shortDate } from "../fmt.js";
-import { playOnVisible, reduced, tween, cancelTween } from "../motion.js";
+import { playOnVisible, reduced, tween, cancelTween, lifetime } from "../motion.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...children) => {
@@ -99,12 +99,14 @@ function interact(wrap, tip, { count, idxAt, show, hide, signal }) {
 }
 
 // 放進頁面後量寬度重畫。不用 requestAnimationFrame（背景分頁不會跑）
-function responsive(wrap, draw, signal) {
+// life：這張圖自己的壽命（lifetime）；頁面收尾、圖被換掉、或已經離開頁面才建出來的，ResizeObserver 都不能留著
+function responsive(wrap, draw, life) {
+  if (life.signal.aborted) return;
   let width = 0, timer = 0, attached = false;
   const check = () => {
     // 接上過頁面又被換掉的（重新讀取）就不再看；剛建好還沒接上的要繼續等
     if (!wrap.isConnected) {
-      if (attached) ro.disconnect();
+      if (attached) life.abort();
       return;
     }
     attached = true;
@@ -119,10 +121,10 @@ function responsive(wrap, draw, signal) {
     timer = setTimeout(check, 0);
   });
   ro.observe(wrap);
-  signal?.addEventListener("abort", () => {
+  life.signal.addEventListener("abort", () => {
     ro.disconnect();
     clearTimeout(timer);
-  });
+  }, { once: true });
   setTimeout(check, 0);
 }
 
@@ -165,11 +167,14 @@ function mixFrame(a, b, k) {
 // get()：{ points: [{ date, values: [..] }], series: [{ name, color, dashed, area }], diffLabel, period }
 // fmt.axis(v)、fmt.value(v)、fmt.diff(d)、fmt.end(v)（線末端的短寫法，沒給就用 axis）
 // compact：窄卡的迷你圖，沒有座標軸，只在線的末端標數值
-export function lineChart({ get, fmt, label, height = 190, compact = false, signal }) {
+export function lineChart({ get, fmt, label, height = 190, compact = false, signal: page }) {
+  // 每張圖自己的壽命：頁面收尾或這張圖被換掉（wrap._dispose，home_v2 的 retire 呼叫）時，document 的監聽、尺寸監看、補間一起拿掉
+  const life = lifetime(page), signal = life.signal;
   const holder = el("div", { class: "ch-svgbox" });
   const tip = el("div", { class: "ch-tip", "aria-hidden": "true" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
   const wrap = el("div", { class: "ch-wrap", tabindex: "0", role: "img" }, holder, tip);
+  wrap._dispose = () => life.abort();
   const box = el("div", { class: "ch-box" }, wrap, live);
   const say = speaker(live);
   const legend = el("div", { class: "ch-legend" });
@@ -363,8 +368,8 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, sign
     width = W;
     if (morphing) settle();
     else draw(W);
-  }, signal);
-  signal?.addEventListener("abort", () => cancelTween(holder));
+  }, life);
+  signal.addEventListener("abort", () => cancelTween(holder), { once: true });
   const valueText = (v) => (isNum(v) ? fmt.value(v) : "沒有資料");
 
   const show = (i) => {
@@ -455,10 +460,12 @@ function barPath(x, y0, w, h, up) {
 }
 
 // ── 每日損益長條：由零軸長出來（負的往下），滑過時其他變暗、onActive 換標題 ──
-export function barChart({ rows, fmt, label, height = 104, onActive, signal }) {
+export function barChart({ rows, fmt, label, height = 104, onActive, signal: page }) {
+  const life = lifetime(page), signal = life.signal; // 見 lineChart
   const holder = el("div", { class: "ch-svgbox" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
   const wrap = el("div", { class: "ch-wrap bars", tabindex: "0", role: "img" }, holder);
+  wrap._dispose = () => life.abort();
   const box = el("div", { class: "ch-box" }, wrap, live);
   const say = speaker(live);
   const ups = rows.filter((r) => r.pnl > 0).length, downs = rows.filter((r) => r.pnl < 0).length;
@@ -497,7 +504,7 @@ export function barChart({ rows, fmt, label, height = 104, onActive, signal }) {
     root.append(text({ class: "ch-axis-t", x: W, y: H - 3, "text-anchor": "end" }, shortDate(rows.at(-1).date)));
     holder.replaceChildren(root);
   };
-  responsive(wrap, draw, signal);
+  responsive(wrap, draw, life);
   const mark = (i) => {
     holder.querySelectorAll(".bar").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === i));
     if (geo) holder.querySelector(".bar-cur")?.setAttribute("x", i < 0 ? -geo.slot : i * geo.slot);

@@ -16,7 +16,7 @@ import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
 import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares } from "../fmt.js";
 import { errorBox, notice } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
-import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose } from "../motion.js";
+import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
 import { updateBanner, registerReload, reload, latestStatus } from "../shell.js";
 import { noAction, actionable, tally } from "../todo.js";
@@ -67,7 +67,7 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
     else box.setAttribute("aria-busy", "true");
     try {
       const made = [await build()].flat().filter(Boolean);
-      if (token !== seq || signal.aborted) return made.forEach(retire); // 比較舊的結果晚回來、或已經離開這一頁：丟掉
+      if (token !== seq || signal.aborted) return signal.aborted ? discard(made) : made.forEach(retire); // 比較舊的結果晚回來、或已經離開這一頁：丟掉
       for (const old of box.children) retire(old);
       box.replaceChildren(...made);
       if (!loaded) for (const card of box.children) reveal(card);
@@ -123,14 +123,22 @@ const listeners = new Set();
 const onPeriod = (at, fn) => listeners.add({ at, fn });
 // 卡片要丟掉時拿掉它掛的監聽。走勢圖會在主角卡與手機卡之間搬家，只跟著它自己一起拿掉
 function retire(root) {
+  const mine = (n) => root === trendNode || !trendNode?.contains(n);
   for (const l of listeners) {
-    if (root !== trendNode && trendNode?.contains(l.at)) continue;
+    if (!mine(l.at)) continue;
     if (root.contains(l.at)) listeners.delete(l);
   }
+  // 圖與膠囊列自己的監看（尺寸、document 的監聽）跟著拿掉，不然每重新讀取一次就多留一批舊圖的 DOM
+  if (root.querySelectorAll) for (const n of [root, ...root.querySelectorAll(".ch-wrap, .seg")]) if (mine(n)) n._dispose?.();
 }
+// 這一次 build 在離開頁面後才做完而被丟掉：數字記憶要收回（見 motion.discardNumbers）
+const discard = (nodes) => nodes.forEach((n) => {
+  retire(n);
+  discardNumbers(n);
+});
 // 每個膠囊列都跟著同一個期間走
-function periodSeg() {
-  const seg = segmented(PERIOD_KEYS, period, setPeriod, "期間");
+function periodSeg(signal) {
+  const seg = segmented(PERIOD_KEYS, period, setPeriod, "期間", { signal });
   onPeriod(seg, () => seg.set(period));
   return seg;
 }
@@ -303,6 +311,7 @@ let hintSeq = 0; // 重新讀取途中新舊兩張圖同時在，id 不能重複
 async function trendPart() {
   const { signal } = life;
   const [perf, trend] = await Promise.all([loadPerformance(), loadAssetTrend()]);
+  if (signal.aborted) return null; // 等資料的時候離開了這一頁：不建圖、不掛監看
   const a = trend.a;
   const totalOk = !!a?.ok && a.hasCash;
   const why = totalOk ? "" : trend.error ? `讀取失敗：${trend.error}` : a?.ok ? a.cashReason : `缺 ${[...trend.unread, ...(a?.missing ?? [])].join("、")}`;
@@ -366,7 +375,7 @@ async function trendPart() {
     text();
   };
 
-  const seg = periodSeg();
+  const seg = periodSeg(signal);
   // 總資產模式下，起點早於基準日的期間按鈕變灰
   const gate = () => {
     const on = mode === "total";
@@ -386,7 +395,7 @@ async function trendPart() {
     gate();
     if (jump) setPeriod(jump);
     else apply();
-  }, "走勢的算法");
+  }, "走勢的算法", { signal });
   // 沒有任何期間可看（基準日太近）或缺資料：總資產按鈕停用
   if (!totalOk || PERIOD_KEYS.every(([k]) => early(k))) {
     modeSeg.disable("total", totalOk ? `總資產從 ${base} 起才有資料` : "缺資料，總資產先不算", totalOk ? hintId : lack.id);
@@ -540,6 +549,7 @@ function perfStatus(perf, S, extra = []) {
 async function dayTile() {
   const { signal } = life;
   const [perf, S] = await Promise.all([loadPerformance(), loadStatus()]);
+  if (signal.aborted) return null;
   const rows = dailyPnl(perf.days).slice(-30).map((r) => ({ date: r.date, pnl: r.pnl }));
   const sum = rows.reduce((a, r) => a + (isNum(r.pnl) ? r.pnl : 0), 0);
   const title = el("span", {}, `近 ${rows.length} 日合計`);
@@ -562,6 +572,7 @@ async function dayTile() {
 async function vsTile() {
   const { signal } = life;
   const [perf, tr, S] = await Promise.all([loadPerformance(), loadIndex("TAIEX_TR").catch((e) => e), loadStatus()]);
+  if (signal.aborted) return null;
   const dates = perf.days.map((x) => x.date);
   const mine = perf.days.map((x) => x.index);
   const trOk = Array.isArray(tr);
@@ -595,7 +606,7 @@ async function vsTile() {
     }
     chart.update();
   };
-  const seg = periodSeg();
+  const seg = periodSeg(signal);
   onPeriod(seg, apply);
 
   const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}。` : "");
@@ -705,9 +716,11 @@ async function eventsCard() {
 // ── 行事曆與近期除權息：用總覽頁的兩張卡，合成一張分兩個分頁 ──
 let calKey = "cal", calOpen = false; // 重新讀取後停在原本的分頁
 async function calendarTabs() {
+  const { signal } = life;
   const grab = (fn, what) => fn().then((node) => [...node.children].filter((c) => c.tagName !== "H2"),
     (e) => [retryBox(e, () => reload(), what)]);
   const [cal, div] = await Promise.all([grab(calendarCard, "行事曆"), grab(dividendEventsCard, "近期除權息")]);
+  if (signal.aborted) return null;
   const panels = { cal: el("div", { class: "tab-panel", role: "tabpanel", "aria-label": "行事曆（60 天內）", hidden: calKey !== "cal" }, cal),
     div: el("div", { class: "tab-panel", role: "tabpanel", "aria-label": "近期除權息（60 天內）", hidden: calKey !== "div" }, div) };
   const body = el("div", { class: "tab-body" }, panels.cal, panels.div);
@@ -715,7 +728,7 @@ async function calendarTabs() {
     calKey = k;
     for (const [key, p] of Object.entries(panels)) p.hidden = key !== k;
     fit();
-  }), "行事曆與除權息");
+  }), "行事曆與除權息", { signal });
   // 先列幾筆（桌面 5、手機 3，首頁不要太長），其他按了再展開
   const all = el("button", { type: "button", class: "show-all", "aria-expanded": "false" });
   const section = el("section", { class: `card hov tabs-card${calOpen ? " open" : ""}` }, head("行事曆與除權息", el("span", { class: "tiny" }, "60 天內")), seg, body, all);
@@ -911,7 +924,7 @@ async function reloadHome() {
   const runs = blocks.map((run) => run());
   await Promise.allSettled([latestStatus(), ...runs]);
   await heroRest;
-  if (signal.aborted) return undefined; // 途中換頁了：交給外框看新的那一頁
+  if (signal.aborted) return false; // 途中換頁了：這次沒讀完這一頁（外框不能寫「已更新」），新的那一頁是剛畫的
   // 讀不到不一定是整塊錯誤框：卡片裡的失敗膠囊、提示、已實現的「讀不到」也算
   const failed = [...root.querySelectorAll(".notice, .stat.s-fail, .st-fail, .hero-facts .muted")]
     .some((n) => !n.closest(".a-states") && (n.matches(".err, .s-fail, .st-fail") || n.textContent.includes("讀不到")));
@@ -925,34 +938,39 @@ async function reloadHome() {
 export function render(root, ctx = {}) {
   const view = new AbortController();
   life = view;
-  home = el("div", { class: "bento" });
-  blocks = [];
-  listeners.clear();
-  trendNode = null;
-  heroRest = Promise.resolve();
-  trendCard = el("section", { class: "card hov trend-card" });
-  trendCell = el("div", { class: "cell a-trend", hidden: true });
-  beginPage({ first: ctx.first, reload: ctx.reload });
-  root.append(home);
-  hello();
-  home.append(trendCell);
-  block("lead", leadRow, { lines: 0, bare: true, label: "讀取今日結論…" });
-  block("hero", heroCard, { lines: 8, label: "讀取投資帳戶…", after: placeTrend });
-  block("dca", dcaTile, { lines: 3, label: "讀取本月定投…" });
-  block("alloc", allocCard, { lines: 8, label: "讀取配置…" });
-  block("news", eventsCard, { lines: 6, label: "讀取重點…" });
-  block("day", dayTile, { lines: 3, label: "計算每日損益…" });
-  block("hold", holdCard, { lines: 8, label: "讀取持倉…" });
-  block("cash", cashTile, { lines: 3, label: "讀取可用資金…" });
-  block("vs", vsTile, { lines: 4, label: "計算組合報酬…" });
-  block("cal", calendarTabs, { lines: 5, label: "讀取行事曆…" });
-  block("macro", macroCard, { lines: 8, label: "讀取美股與總經…" });
-  moreBlock();
-  if (new URLSearchParams(location.search).has("states")) statesBlock();
-  arrange();
-  window.matchMedia("(max-width: 767px)").addEventListener("change", arrange, { signal: view.signal });
-  wideQuery().addEventListener("change", arrange, { signal: view.signal });
-  registerReload(reloadHome);
+  try {
+    home = el("div", { class: "bento" });
+    blocks = [];
+    listeners.clear();
+    trendNode = null;
+    heroRest = Promise.resolve();
+    trendCard = el("section", { class: "card hov trend-card" });
+    trendCell = el("div", { class: "cell a-trend", hidden: true });
+    beginPage({ first: ctx.first, reload: ctx.reload });
+    root.append(home);
+    hello();
+    home.append(trendCell);
+    block("lead", leadRow, { lines: 0, bare: true, label: "讀取今日結論…" });
+    block("hero", heroCard, { lines: 8, label: "讀取投資帳戶…", after: placeTrend });
+    block("dca", dcaTile, { lines: 3, label: "讀取本月定投…" });
+    block("alloc", allocCard, { lines: 8, label: "讀取配置…" });
+    block("news", eventsCard, { lines: 6, label: "讀取重點…" });
+    block("day", dayTile, { lines: 3, label: "計算每日損益…" });
+    block("hold", holdCard, { lines: 8, label: "讀取持倉…" });
+    block("cash", cashTile, { lines: 3, label: "讀取可用資金…" });
+    block("vs", vsTile, { lines: 4, label: "計算組合報酬…" });
+    block("cal", calendarTabs, { lines: 5, label: "讀取行事曆…" });
+    block("macro", macroCard, { lines: 8, label: "讀取美股與總經…" });
+    moreBlock();
+    if (new URLSearchParams(location.search).has("states")) statesBlock();
+    arrange();
+    window.matchMedia("(max-width: 767px)").addEventListener("change", arrange, { signal: view.signal });
+    wideQuery().addEventListener("change", arrange, { signal: view.signal });
+    registerReload(reloadHome);
+  } catch (e) {
+    leave(view); // 建到一半丟例外：已經掛上的監聽與讀取一起收掉，再讓外框顯示失敗
+    throw e;
+  }
   return () => leave(view);
 }
 
@@ -962,7 +980,7 @@ function leave(view) {
   if (life !== view) return;
   heroSeq++; // 晚回來的主角卡、走勢圖當成舊的
   registerReload(null);
-  dispose(home);
+  if (home) dispose(home);
   listeners.clear();
   blocks = [];
   trendNode = trendCell = trendCard = null;

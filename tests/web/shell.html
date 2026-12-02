@@ -575,6 +575,7 @@ function instrument() {
   return () => ({
     window: live.window.size, document: live.document.size, media: live.media.size, timeout: live.timeout.size, interval: live.interval.size, frame: live.frame.size,
     intersection: [...observed.intersection.values()].reduce((n, set) => n + set.size, 0),
+    resize: [...observed.resize.values()].reduce((n, set) => n + set.size, 0),
     intersectionOrphans: orphans(observed.intersection), resizeOrphans: orphans(observed.resize),
   });
 }
@@ -601,6 +602,147 @@ await atest("總覽 ↔ 其他頁來回 20 次：監聽、計時器、observer �
   const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
   eq(grown, [], "越積越多的");
   eq([after.interval, after.intersectionOrphans, after.resizeOrphans], [0, 0, 0], `離開後 ${JSON.stringify(after)}`);
+});
+
+// 還沒 abort 的 signal 上還掛著幾個 abort 監聽（一個圖表重建一次就在頁面 signal 上多掛幾個，閉包抓著舊圖的 DOM）
+function abortCounter() {
+  const w = win(), proto = w.AbortSignal.prototype, add = proto.addEventListener, remove = proto.removeEventListener;
+  const entries = [];
+  proto.addEventListener = function (type, fn, opts) {
+    if (type === "abort" && fn) entries.push({ signal: this, fn, capture: typeof opts === "boolean" ? opts : !!opts?.capture, gone: false });
+    return add.call(this, type, fn, opts);
+  };
+  proto.removeEventListener = function (type, fn, opts) {
+    const capture = typeof opts === "boolean" ? opts : !!opts?.capture;
+    if (type === "abort") for (const e of entries) if (e.signal === this && e.fn === fn && e.capture === capture) e.gone = true;
+    return remove.call(this, type, fn, opts);
+  };
+  return () => entries.filter((e) => !e.gone && !e.signal.aborted).length;
+}
+const slowData = async (ms = 250) => {
+  const data = await win().eval('import("/site/js/data.js")'), perf = await win().eval('import("/site/js/perf.js")');
+  const real = win().fetch;
+  win().fetch = (...args) => sleep(ms).then(() => real.apply(win(), args));
+  return { drop: () => { data.clearCache(); perf.clearPerformance(); }, restore: () => { win().fetch = real; } };
+};
+
+await atest("總覽重新讀取 20 次：頁面 signal 的 abort 監聽、ResizeObserver、document 監聽、計時器都不增加", async () => {
+  localStorage.removeItem("motion");
+  await load("#/overview");
+  const count = instrument(), aborts = abortCounter();
+  const once = async () => {
+    fireReload();
+    await sleep(50);
+    await idle();
+    await sleep(300);
+  };
+  await once(); // 第一次重讀會把進場的暫時狀態換掉，從第二次起量
+  await sleep(7000);
+  const before = { ...count(), abort: aborts() };
+  for (let i = 0; i < 20; i++) await once();
+  await sleep(7000);
+  const after = { ...count(), abort: aborts() };
+  ok(before.resize > 0 && before.abort > 0, `計數器沒作用：${JSON.stringify(before)}`);
+  const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+  eq(grown, [], "越積越多的");
+  eq([after.resizeOrphans, after.intersectionOrphans, after.interval], [0, 0, 0], `重讀後 ${JSON.stringify(after)}`);
+});
+
+await atest("在總覽停 150ms 就離開，來回 15 次：ResizeObserver、監聽回到基準，已脫離頁面的不留", async () => {
+  localStorage.removeItem("motion");
+  await load("#/holdings");
+  const slow = await slowData(250);
+  try {
+    const count = instrument(), aborts = abortCounter();
+    const round = async () => {
+      slow.drop(); // 每一輪都重新讀（讀得慢，離開時多半還在讀）
+      win().location.hash = "#/overview";
+      await sleep(150);
+      win().location.hash = "#/holdings";
+      await sleep(500);
+    };
+    await round();
+    await settle();
+    await sleep(3000);
+    const before = { ...count(), abort: aborts() };
+    for (let i = 0; i < 15; i++) await round();
+    await settle();
+    await sleep(10000);
+    const after = { ...count(), abort: aborts() };
+    const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+    eq(grown, [], "越積越多的");
+    eq([after.resizeOrphans, after.intersectionOrphans], [0, 0], `離開後 ${JSON.stringify(after)}`);
+  } finally {
+    slow.restore();
+  }
+});
+
+await atest("離開頁面後才做完的舊 build 寫進來的數字記憶會收回：新頁同一格不被當成「沒變」", async () => {
+  await load("#/overview");
+  const motion = await win().eval('import("/site/js/motion.js")');
+  win().sessionStorage.removeItem("home-counted");
+  motion.beginPage({ first: false });
+  const fmt = ([x]) => String(Math.round(x));
+  const stale = motion.number("test.stale", [5], fmt); // 舊頁做完的 build 這時才寫進來
+  motion.discardNumbers(stale); // block 看到 signal 已 abort 把結果丟掉
+  const fresh = motion.number("test.stale", [5], fmt);
+  eq(fresh.querySelector(".n-live").textContent, "0", "新頁當天第一次：從 0 跳起，不是直接 5");
+  motion.discardNumbers(fresh);
+  // 新頁自己寫的不能被舊頁的收回動到
+  const mine = motion.number("test.keep", [7], fmt);
+  motion.discardNumbers(stale);
+  const again = motion.number("test.keep", [7], fmt);
+  eq(again.querySelector(".n-live").textContent, "7", "新頁寫過的記憶還在（沒變就不動）");
+  motion.discardNumbers(mine);
+  motion.discardNumbers(again);
+});
+
+await atest("從總覽換出去途中收到重讀：不去重讀正在被拿掉的總覽，等換頁做完重畫新的那一頁，不寫成總覽的「已更新」", async () => {
+  await load("#/overview");
+  const routes = new Set();
+  const watch = new (win().MutationObserver)(() => $("#view > .route") && routes.add($("#view > .route")));
+  watch.observe($("#view"), { childList: true });
+  win().location.hash = "#/holdings";
+  await sleep(20); // 換頁做到一半：總覽還在畫面上
+  fireReload();
+  await waitFor(() => $("#view").hasAttribute("aria-busy") === false && win().location.hash === "#/holdings" && !!$("#view .route > *") && drawn(), "換頁後的重讀完成", 45000);
+  await sleep(300);
+  watch.disconnect();
+  eq(routes.size, 2, "畫面換了幾次：換頁一次、換頁後的重讀一次（舊頁接手的話只會有換頁那一次）");
+  ok(!$("#announce").textContent.includes("投資帳戶"), `播報：${$("#announce").textContent}`);
+  eq($("h1")?.textContent ?? $(".tb-title")?.textContent, "持倉", "頁名");
+  eq($("#view .bento"), null, "畫面上不該有總覽");
+});
+
+await atest("面板接力：「更多」→「設定」之後，設定的遮罩不是 inert（點得到）", async () => {
+  await load("#/overview", 375);
+  $("#more-btn").click();
+  await sleep(200);
+  $("#more-sheet .sheet-set").click();
+  await waitFor(() => !$("#settings-dlg").hidden, "設定打開", 5000);
+  await sleep(300);
+  eq([$("#settings-scrim").inert, $("#settings-dlg").inert], [false, false], "遮罩與面板的 inert");
+  $("#settings-scrim").click();
+  await waitFor(() => $("#settings-dlg").hidden, "點遮罩收起", 3000);
+  // 前一個面板還開著就接力（資料狀態面板裡的「到設定填寫」）：前一個面板開著時把設定的遮罩設成了 inert
+  $(".tb-state").click();
+  await waitFor(() => !$("#status-dlg").hidden, "資料狀態打開", 5000);
+  await sleep(300);
+  const link = doc().createElement("button");
+  link.type = "button";
+  link.dataset.open = "settings";
+  $("#status-body").append(link);
+  link.click();
+  await waitFor(() => !$("#settings-dlg").hidden, "設定打開（資料狀態還開著）", 5000);
+  await sleep(300);
+  eq([$("#settings-scrim").inert, $("#settings-dlg").inert], [false, false], "接力時設定的遮罩與面板的 inert");
+  $("#settings-scrim").click();
+  await waitFor(() => $("#settings-dlg").hidden, "點設定的遮罩收起", 3000);
+  key(doc(), "Escape");
+  await waitFor(() => $("#status-dlg").hidden, "資料狀態收起", 3000);
+  await sleep(400); // 退場淡出完
+  eq($$("body > *").filter((n) => n.inert && !n.hidden).map((n) => n.id || n.className), [], "收起後看得到的東西不能還是 inert（收起的面板自己是 inert + hidden）");
+  frame.style.width = "1280px";
 });
 
 await atest("富果金鑰改在設定填寫：卡片上的連結打開設定並聚焦欄位，關掉焦點回連結（手機也一樣）", async () => {

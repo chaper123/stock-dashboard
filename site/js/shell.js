@@ -139,6 +139,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0, fallback = [
       panel.hidden = false;
       if (linger) scrim.hidden = false;
       panel.inert = false;
+      scrim.inert = false; // 面板接力：前一個面板開著時把這個遮罩設成了 inert，這裡一併放開，點遮罩才收得起來
       void panel.offsetWidth; // 讓進場轉場有起點
     }
     panel.classList.toggle("open", open);
@@ -415,7 +416,13 @@ export async function reload() {
           outcome = result;
           return result !== false;
         });
-        finished = await Promise.race([all, wait(20000).then(() => false)]);
+        let cap = 0;
+        const giveUp = new Promise((resolve) => { cap = setTimeout(() => resolve(false), 20000); });
+        try {
+          finished = await Promise.race([all, giveUp]);
+        } finally {
+          clearTimeout(cap); // 讀完就收掉，不然每重讀一次都留一個 20 秒的計時器
+        }
       } catch (e) {
         broke = true;
         console.error(e);

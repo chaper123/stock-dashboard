@@ -132,6 +132,21 @@ function observer() {
   }, { threshold: 0.05 });
   return io;
 }
+// 一個元件自己的壽命：頁面的 signal abort 時一起結束，元件被換掉時自己 abort（同時把掛在頁面 signal 上的監聽拿掉）。
+// 重新讀取一次重建一批圖，不拿掉的話頁面 signal 上的監聽與它抓著的舊 DOM 會一直累積到離開這一頁
+export function lifetime(parent) {
+  const own = new AbortController();
+  if (parent?.aborted) {
+    own.abort();
+    return own;
+  }
+  if (parent) {
+    const follow = () => own.abort();
+    parent.addEventListener("abort", follow, { once: true });
+    own.signal.addEventListener("abort", () => parent.removeEventListener("abort", follow), { once: true });
+  }
+  return own;
+}
 // 頁面收尾：這一塊裡還在等捲到、還在跑的全部收掉，監看清單不會越換頁越多
 export function dispose(root) {
   for (const item of [...waiting]) if (root.contains(item.node)) expose(item.node);
@@ -262,7 +277,11 @@ export function number(key, values, format, { ms = 1000, className = "", still =
   wrap.dataset.value = text;
 
   const prev = key ? memory.get(key) : null;
-  if (key) memory.set(key, { values, text });
+  if (key) {
+    const entry = { values, text };
+    memory.set(key, entry);
+    wrap._mem = { key, entry }; // 這個結果被丟掉時（discardNumbers）只收回自己寫的那一筆
+  }
   if (reduced() || !values.some(finite)) return wrap;
   if (prev) {
     if (prev.text === text) return wrap; // 沒變就不動
@@ -290,6 +309,15 @@ export function number(key, values, format, { ms = 1000, className = "", still =
   return wrap;
 }
 
+// 離開這一頁之後才做完的舊 build，寫進來的數字記憶屬於舊頁：結果丟掉時一起收回，
+// 不然新頁同一個 key 的數字會被當成「沒變」，當天第一次的跳數字就被跳過。只收回還是自己寫的那一筆（新頁寫過的不動）
+export function discardNumbers(root) {
+  for (const n of [root, ...(root.querySelectorAll?.(".n") ?? [])]) {
+    const m = n._mem;
+    if (m && memory.get(m.key) === m.entry) memory.delete(m.key);
+  }
+}
+
 // 期間切換：同一格從畫面上現在的值滾到新值（400ms，跟圖表淡入同一個節奏）
 export function roll(wrap, key, values, format, ms = 400) {
   const live = wrap.querySelector(".n-live"), sr = wrap.querySelector(".sr-only");
@@ -310,7 +338,8 @@ export function roll(wrap, key, values, format, ms = 400) {
 
 // ── 滑動膠囊（期間切換、分頁）：按鈕照文字寬度，底色滑到新選項時位置和寬度一起變。
 // 只動 transform：底色分三段（左右半圓＋中段 scaleX），圓角才不會被拉扁 ──
-export function segmented(items, current, pick, label, { radio = false } = {}) {
+// signal：頁面收尾時一起拿掉尺寸監看；元件被換掉時呼叫 box._dispose()（home_v2 的 retire）
+export function segmented(items, current, pick, label, { radio = false, signal } = {}) {
   const box = document.createElement("div");
   box.className = "seg";
   // radio：給「幾個值選一個」的設定用（radiogroup：Tab 只停在選中的，方向鍵換選項）
@@ -340,11 +369,13 @@ export function segmented(items, current, pick, label, { radio = false } = {}) {
     pill.classList.add("on");
   };
   let size = "", attached = false;
-  if ("ResizeObserver" in window) {
+  const life = lifetime(signal);
+  box._dispose = () => life.abort();
+  if ("ResizeObserver" in window && !life.signal.aborted) { // 已經離開頁面才建出來的：不用看
     const ro = new ResizeObserver(() => {
       // 接上過頁面又被換掉的（重新讀取）就不再看；剛建好還沒接上的要繼續等
       if (!box.isConnected) {
-        if (attached) ro.disconnect();
+        if (attached) life.abort();
         return;
       }
       attached = true;
@@ -353,6 +384,7 @@ export function segmented(items, current, pick, label, { radio = false } = {}) {
       size = next;
     });
     ro.observe(box);
+    life.signal.addEventListener("abort", () => ro.disconnect(), { once: true });
   }
   const set = (key) => {
     const moved = key !== active;

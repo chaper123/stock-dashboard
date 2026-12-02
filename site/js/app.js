@@ -1,5 +1,5 @@
 // 路由：分頁切換（#/overview…）、換頁轉場與捲動位置、service worker。外框在 shell.js。
-import { initShell, setPage, transition, focusTitle, updateBanner, openDataStatus } from "./shell.js";
+import { initShell, setPage, transition, focusTitle, updateBanner, openDataStatus, registerReload } from "./shell.js";
 import { el } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
 
@@ -100,6 +100,8 @@ async function route({ first = false, reload = false } = {}) {
   const token = ++seq;
   superseded?.();
   superseded = null;
+  // 換頁途中（舊頁還在畫面上、新頁還沒掛上）收到的重讀不能交給舊頁：它馬上要被拿掉。交給 rerender，它會等換頁做完再重畫新的那一頁
+  if (!reload) registerReload(null);
   const restore = reload ? null : visit();
   let arrived = () => {};
   if (!reload) switching = new Promise((resolve) => { arrived = resolve; });
