@@ -192,9 +192,10 @@ async function tsmcCard() {
     note: kind === "stale" ? `應該已經有 ${shortDate(S.expect.tw)} 的收盤，先用舊的` : kind === "closed" ? "今天台股休市，用最近交易日的收盤" : null },
   failed.length > 0 && { kind: "fail", what: "讀不到", when: failed.join("、"), note: "這幾項先不顯示" }]);
   const c = card(title);
-  c.append(status,
+  // 原生的 append 會把 null／false 印成字，沒有的項目要先濾掉
+  c.append(...[status,
     who.length > 0 && el("p", { class: "small" }, el("strong", {}, "誰在買賣："), who.join("；"), "。"),
     explainToggle(c, "各項說明"), dlist(rows), news,
-    fold("資料來源與口徑", el("p", { class: "tiny" }, `資料：日線、三大法人、融資融券、月營收來自證交所與公開資訊觀測站（經 FinMind）；大戶與散戶來自集保結算所開放資料（金管會證期局，政府資料開放授權條款第 1 版）；ADR 來自 Yahoo、匯率是美元兌台幣市場中間價（Yahoo）。${qNote ? `${FUGLE_NOTE}。` : ""}只描述已發生的事，法人與大戶的「看法」讀不到，只看實際買賣與持股變化。`)));
+    fold("資料來源與口徑", el("p", { class: "tiny" }, `資料：日線、三大法人、融資融券、月營收來自證交所與公開資訊觀測站（經 FinMind）；大戶與散戶來自集保結算所開放資料（金管會證期局，政府資料開放授權條款第 1 版）；ADR 來自 Yahoo、匯率是美元兌台幣市場中間價（Yahoo）。${qNote ? `${FUGLE_NOTE}。` : ""}只描述已發生的事，法人與大戶的「看法」讀不到，只看實際買賣與持股變化。`))].filter(Boolean));
   return c;
 }

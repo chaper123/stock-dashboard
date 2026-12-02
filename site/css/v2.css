@@ -817,6 +817,9 @@
 .slot.sec { min-width: 0; }
 .sec-bare .skel { min-height: 32px; }
 .sec-bare .skel i { display: none; }
+.slot.sec-bare { margin-bottom: var(--gap-card); }
+.v2 .pg > .sec > .card + .card { margin-top: var(--gap-card); } /* 一個區塊裡有兩張卡（持倉的台股、美股） */
+.v2 .pg .card .spread h2 { font-size: 16px; }
 @media (min-width: 1200px) {
   .pg { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .pg > .c12 { grid-column: span 12; } .pg > .c8 { grid-column: span 8; } .pg > .c7 { grid-column: span 7; } .pg > .c6 { grid-column: span 6; }
@@ -934,6 +937,7 @@
 .ap h3 { margin: 0 0 4px; font-size: 16px; }
 .ap h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--ink-2); }
 .ap .dlist .dl-row { grid-template-columns: minmax(0, 1fr); }
+.ap .dlist .val { text-align: left; font-weight: 400; } /* 長段文字靠左，不照數字的靠右 */
 @media (max-width: 767px) { .ap:not(.on) { display: none; } }
 @media (min-width: 768px) {
   .ap-seg { display: none; }

@@ -375,6 +375,21 @@ await atest("持倉：手機（375）沒有橫向捲動（含展開全部）、�
   eq($$("#view a[href]").filter((a) => /^https?:/.test(a.getAttribute("href"))).length, 0, "持倉頁沒有外部連結");
 });
 
+// 畫面上不能出現程式的空值字樣（原生 append 會把 null／false 直接印成字）
+await atest("四頁都沒有印出 null、undefined、false、NaN、[object 這類字（展開全部）", async () => {
+  for (const hash of ["#/reports", "#/analysis", "#/opportunity", "#/holdings"]) {
+    await load(hash, 1280);
+    for (const d of $$("#view details:not(.report-item)")) d.open = true;
+    await sleep(150);
+    const w = doc().createTreeWalker($("#view"), 4 /* SHOW_TEXT */), bad = [];
+    while (w.nextNode()) {
+      const t = w.currentNode.textContent.trim();
+      if (/^(null|undefined|false|true|NaN)$|\[object |NaN[%元]/.test(t)) bad.push(t);
+    }
+    eq(bad, [], hash);
+  }
+});
+
 // ── 重入：把 window／document／matchMedia 的監聽、計時器、observer 記下來，來回換頁後不能越積越多 ──
 function instrument() {
   const w = win(), live = { window: new Set(), document: new Set(), media: new Set(), timeout: new Set(), interval: new Set(), frame: new Set() };
