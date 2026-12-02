@@ -324,6 +324,57 @@ await atest("機會與分析：手機沒有橫向捲動（含展開全部）、�
   }
 });
 
+// ── 持倉 ──
+await atest("持倉：一個 h1、新版面、免責行；合計卡有持倉市值大數字，R07／R08／R09 的口徑文字都在", async () => {
+  await load("#/holdings", 1280);
+  eq($$("h1").length, 1, "h1 數量");
+  eq($$("#view h1").length, 0, "頁內不能有 h1");
+  ok($("#view").classList.contains("fresh"), "沒有 .fresh");
+  ok(doc().body.textContent.includes("依自訂規則的訊號，不是投資建議。"), "免責行");
+  const hero = $(".card.hero");
+  ok(hero && /^NT\$[\d,]+$/.test(hero.querySelector('[data-check="mv"] .sr-only').textContent), "持倉市值大數字");
+  const t = hero.textContent;
+  for (const s of ["證券損益折台幣，不含匯差", "已賣出的部分，扣過手續費與稅", "損益未扣賣出手續費與稅", "未實現損益", "已實現損益"]) ok(t.includes(s), `缺：${s}`);
+  if ($$("#view .stat").length || t.includes("含匯差損益")) ok(t.includes("現在的台幣市值 − 當初的台幣成本"), "含匯差的口徑");
+});
+
+await atest("持倉：組成細條有文字摘要（role=img）與「看數字」表；顏色只用在圖形", async () => {
+  const bar = $(".compbar");
+  eq(bar.getAttribute("role"), "img");
+  const codes = $$(".comp-legend b").map((b) => b.textContent);
+  ok(codes.length >= 2, "圖例");
+  for (const c of codes) ok(bar.getAttribute("aria-label").includes(c), `摘要缺 ${c}`);
+  const det = $(".ch-table");
+  ok(det && det.querySelector("table th[scope=row]"), "看數字表");
+  eq(det.querySelector(".table-wrap").getAttribute("tabindex"), "0");
+});
+
+await atest("持倉：每檔一張摘要卡（dl 語意）、已實現與交易紀錄一筆一張卡；標（估）／（參考匯率）的筆數跟 loadRealized 一致", async () => {
+  const pf = await win().eval('import("/site/js/portfolio.js")');
+  const rz = await pf.loadRealized();
+  const cards = $$("#view .card").find((c) => c.querySelector("h2")?.textContent === "已實現損益");
+  ok(cards, "已實現損益卡");
+  if (rz.rows.length) {
+    const list = cards.querySelectorAll(".scard");
+    eq(list.length, rz.rows.length, "每筆賣出一張卡");
+    eq([...list].filter((c) => c.textContent.includes("（估）")).length, rz.rows.filter((r) => r.est).length, "（估）");
+    eq([...list].filter((c) => c.textContent.includes("（參考匯率）")).length, rz.rows.filter((r) => r.ref).length, "（參考匯率）");
+  }
+  ok($$("#view .scard dl.dlist dt").length > 20, "卡片用 dl／dt／dd");
+  ok($$("#view table").length <= 1, "沒有資料表格（只有組成的「看數字」）");
+});
+
+await atest("持倉：手機（375）沒有橫向捲動（含展開全部）、可點元件都 ≥44px、資料都從文字節點進來", async () => {
+  await load("#/holdings", 375);
+  noHScroll();
+  eq(smallTargets(), [], "太小的可點元件");
+  for (const d of $$("#view details")) d.open = true;
+  await sleep(150);
+  noHScroll();
+  eq($$("#view [onclick], #view [onerror], #view script, #view iframe").length, 0);
+  eq($$("#view a[href]").filter((a) => /^https?:/.test(a.getAttribute("href"))).length, 0, "持倉頁沒有外部連結");
+});
+
 // ── 重入：把 window／document／matchMedia 的監聽、計時器、observer 記下來，來回換頁後不能越積越多 ──
 function instrument() {
   const w = win(), live = { window: new Set(), document: new Set(), media: new Set(), timeout: new Set(), interval: new Set(), frame: new Set() };
@@ -418,7 +469,7 @@ const grown = (before, after) => Object.keys(before).filter((k) => after[k] > be
 // 網址加 ?quick 只跑版面與內容的測試（重入的來回測試要好幾分鐘）
 // 網址加 ?only=頁名 只跑那一頁的重入測試（除錯用）
 const only = new URLSearchParams(location.search).get("only");
-const PAGES3 = location.search.includes("quick") ? [] : ["reports", "analysis", "opportunity"].filter((x) => !only || x === only);
+const PAGES3 = location.search.includes("quick") ? [] : ["reports", "analysis", "opportunity", "holdings"].filter((x) => !only || x === only);
 for (const page of PAGES3) {
   await atest(`${page} ↔ 總覽來回 20 次：監聽、計時器、observer、abort 監聽不增加`, async () => {
     localStorage.removeItem("motion");

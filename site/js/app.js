@@ -5,7 +5,7 @@ import { loading, errorBox } from "./ui.js";
 
 const ROUTES = {
   overview: { title: "總覽", load: () => import("./pages/home_v2.js") },
-  holdings: { title: "持倉", load: () => import("./pages/holdings.js") },
+  holdings: { title: "持倉", fresh: true, load: () => import("./pages/holdings.js") },
   record: { title: "記帳", load: () => import("./pages/record.js") },
   assets: { title: "資產", load: () => import("./pages/assets.js") },
   calc: { title: "試算", load: () => import("./pages/calc.js") },

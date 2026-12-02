@@ -943,6 +943,21 @@
 .v2 .field input { min-height: 40px; }
 @media (max-width: 767px) { .v2 .field input { min-height: var(--touch-min); } }
 
+/* 持倉頁（第 3 段三）：組成圖例、三欄摘要卡、含匯差的「其中匯率」 */
+.comp-legend { list-style: none; margin: 8px 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+.comp-legend li { display: inline-flex; align-items: center; gap: 6px; }
+@media (min-width: 1200px) { .scards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fx-eff { display: block; }
+/* 持倉的三格損益：標籤有括號說明，手機改成一格一列（標籤在左、數字在右），不互相疊在一起 */
+@media (max-width: 767px) {
+  .hold-facts { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .hold-facts .fact { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 12px; }
+  .hold-facts .fact .v { text-align: right; }
+  .hold-facts .fact .k { display: block; }
+  .hold-facts .fact .k > span + span { display: block; }
+}
+.card.hero .hero-facts .k > span + span { color: var(--ink-2); font-size: 12px; }
+
 /* ══ 動態（DESIGN 5.1）══
    全部放在這裡：只有系統沒有要求減少動態、而且根元素沒有 .motion-off（頁內開關、?reduce）時才生效。
    不是先動再關掉；沒有這一段時，每個元件本來就停在最終狀態。 */

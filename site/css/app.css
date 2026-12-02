@@ -128,7 +128,6 @@ main { max-width: 1040px; margin: 0 auto; padding: 16px 16px 24px; outline: none
 .slot { min-width: 0; }
 @media (min-width: 700px) {
   .grid.two { grid-template-columns: 1fr 1fr; }
-  .grid.three { grid-template-columns: repeat(3, 1fr); }
 }
 .muted { color: var(--ink-2); }
 .small { font-size: .85rem; }
