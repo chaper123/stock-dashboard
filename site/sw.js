@@ -15,7 +15,7 @@ const SHELL_FILES = [
   "js/assets.js", "js/dividends.js", "js/lw.js", "js/perf.js", "js/portfolio.js", "js/realized.js", "js/private.js", "js/status.js", "js/ui.js", "js/ta.js", "js/market.js", "js/checkup.js", "js/opportunity.js",
   "js/pages/home_v2.js", "js/pages/home_v2_charts.js", "js/pages/market_cards.js", "js/pages/holdings.js", "js/pages/record.js", "js/pages/assets.js", "js/pages/assets_charts.js", "js/pages/assets_tables.js", "js/pages/assets_dividends.js", "js/pages/calc.js", "js/pages/news.js", "js/pages/reports.js",
   "js/pages/charts.js", "js/pages/analysis.js", "js/pages/opportunity.js",
-  "preview-home.html", "js/todo.js", "js/pull.js",
+  "preview-home.html", "js/todo.js", "js/pull.js", "js/md.js", "js/pages/v2_parts.js",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",
 ];
 const LIB_FILES = [

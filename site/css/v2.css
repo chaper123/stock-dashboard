@@ -774,15 +774,15 @@
 /* ── 還沒換皮的舊版頁面（#view 沒有 .home）──────────
    DESIGN 第 10 節分段換皮。這裡只保證舊版內容在新外框下版面和對比正確；某頁換完就刪掉它專用的規則。
    總覽用自己的 .bento 版面，不套寬度限制與下面的修補 */
-.v2 #view:not(.home) { --view-pad: 12px; max-width: calc(1040px + 2 * var(--view-pad)); margin: 0 auto; padding: 14px var(--view-pad) 20px; }
-.v2 #main:has(> #view:not(.home)) + .foot { max-width: 1080px; }
+.v2 #view:not(.home, .fresh) { --view-pad: 12px; max-width: calc(1040px + 2 * var(--view-pad)); margin: 0 auto; padding: 14px var(--view-pad) 20px; }
+.v2 #main:has(> #view:not(.home, .fresh)) + .foot { max-width: 1080px; }
 @media (min-width: 768px) {
-  .v2 #view:not(.home) { --view-pad: 20px; padding-top: 18px; }
-  .v2 .banner:has(+ #main > #view:not(.home)) { width: min(1040px, 100% - 40px); margin-inline: auto; }
+  .v2 #view:not(.home, .fresh) { --view-pad: 20px; padding-top: 18px; }
+  .v2 .banner:has(+ #main > #view:not(.home, .fresh)) { width: min(1040px, 100% - 40px); margin-inline: auto; }
 }
 @media (min-width: 1200px) {
-  .v2 #view:not(.home) { --view-pad: 28px; }
-  .v2 .banner:has(+ #main > #view:not(.home)) { width: min(1040px, 100% - 56px); }
+  .v2 #view:not(.home, .fresh) { --view-pad: 28px; }
+  .v2 .banner:has(+ #main > #view:not(.home, .fresh)) { width: min(1040px, 100% - 56px); }
 }
 /* 兩欄格線後面接卡片時中間要有間距（卡片的下外距在格線裡是 0） */
 .v2 #view .route > :is(.grid, .layout, .kpis):not(:last-child) { margin-bottom: 14px; }
@@ -794,16 +794,108 @@
 .v2 .station:not(.pending)::before, .v2 .hl::before { background: var(--brand-solid); color: var(--on-solid); }
 .v2 .hl.flagged::before { background: var(--crit); color: var(--bg); }
 /* 短標籤（4～5 個字）不要被右邊的長數值擠成一個字一行 */
-.v2 #view:not(.home) .kv .k { min-width: 5em; }
+.v2 #view:not(.home, .fresh) .kv .k { min-width: 5em; }
 /* 手機：新版把收合列排成 flex 後原生的 ▸ 會不見；舊版頁面靠它看出可以點開。.ev1、.report-item 本來就沒有箭頭 */
-@media (max-width: 767px) { .v2 #view:not(.home) details:not(.ev-d, .ev1, .report-item) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
+@media (max-width: 767px) { .v2 #view:not(.home, .fresh) details:not(.ev-d, .ev1, .report-item) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
 /* 跟新版元件撞名的舊 class：新聞頁的 .n（總經格標題、分頁則數）、.ev-list */
 .v2 .mt .n, .v2 .ftab .n { white-space: normal; }
 .v2 .mt .n::after, .v2 .ftab .n::after { content: none; }
-.v2 #view:not(.home) .ev-list { gap: 0; }
+.v2 #view:not(.home, .fresh) .ev-list { gap: 0; }
 /* 回到最上面：只在平板、桌面（手機底部已經有導覽和記帳鈕） */
 .v2 .to-top { min-height: var(--touch-min); bottom: 24px; background: var(--card); border-color: var(--control-line); color: var(--ink); }
 @media (max-width: 767px) { .v2 .to-top { display: none; } }
+
+/* ── 第 3 段新版頁面（報告、分析、機會、持倉；#view.fresh）：自己管寬度與間距，不套上面舊版面的修補 ── */
+.v2 #view.fresh { max-width: var(--content-max); margin: 0 auto; padding: 12px 14px 20px; box-sizing: border-box; }
+@media (min-width: 768px) { .v2 #view.fresh { padding: 16px 20px 24px; } }
+@media (min-width: 1200px) { .v2 #view.fresh { padding: 18px 28px 28px; } }
+.v2 #view.fresh .page-head { margin: 0 0 12px; }
+/* 內容欄：手機單欄，桌面 12 欄；各頁自己指定每塊占幾欄 */
+.pg { display: grid; gap: var(--gap-card); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.pg > * { min-width: 0; }
+.v2 .pg .card, .v2 .reading .card { margin: 0; }
+.slot.sec { min-width: 0; }
+.sec-bare .skel { min-height: 32px; }
+.sec-bare .skel i { display: none; }
+@media (min-width: 1200px) {
+  .pg { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .pg > .c12 { grid-column: span 12; } .pg > .c8 { grid-column: span 8; } .pg > .c7 { grid-column: span 7; } .pg > .c6 { grid-column: span 6; }
+  .pg > .c5 { grid-column: span 5; } .pg > .c4 { grid-column: span 4; }
+}
+
+/* 共用元件：摘要膠囊列、口徑收合、dl 版的標籤與數值、可排序表、每檔摘要卡 */
+.pill-row { margin: 0; }
+.pill-row .stat { white-space: normal; padding: 4px 12px; font-size: 14px; }
+.stat.s-partial::before { content: "◐"; color: var(--ink-2); }
+.stat.s-info::before { content: "●"; color: var(--ink-2); }
+.stat.s-crit { border-color: var(--crit); }
+.stat.s-crit::before { content: "◆"; color: var(--crit); }
+.stat.s-gray::before { content: "◌"; color: var(--muted-ink); }
+.calc-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 600; color: var(--ink-2); border-radius: var(--r-xs); }
+.calc-fold > summary::-webkit-details-marker { display: none; }
+.calc-fold > summary::before { content: "＋"; flex: none; width: 1.2em; text-align: center; }
+.calc-fold[open] > summary::before { content: "－"; }
+.fold-in { padding: 2px 0 6px; }
+.fold-in > :first-child { margin-top: 0; }
+@media (max-width: 767px) { .v2 .calc-fold > summary { min-height: var(--touch-min); } }
+.dlist { margin: 0; display: grid; }
+.dl-row { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 8px 0; font-size: 14px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--ink) 12%, transparent); }
+.dl-row:last-child { border-bottom: 0; }
+.dl-row dt { margin: 0; color: var(--ink-2); }
+.dl-row dd { margin: 0; }
+.dl-row .val { text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.dl-row .sub { grid-column: 1 / -1; font-size: var(--fs-sub); line-height: 1.55; color: var(--muted-ink); overflow-wrap: anywhere; }
+.expl-btn { display: none; align-items: center; min-height: var(--touch-min); margin: 2px 0; padding: 0 4px; border: 0; background: none; color: var(--brand-ink); font-size: 14px; cursor: pointer; border-radius: var(--r-xs); }
+@media (max-width: 767px) {
+  .expl-btn { display: inline-flex; }
+  .expl:not(.expl-on) .dl-row .sub { display: none; }
+}
+.sort-btn { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 6px 4px; min-height: 32px; cursor: pointer; white-space: nowrap; border-radius: var(--r-xs); }
+.sortable th[aria-sort="ascending"], .sortable th[aria-sort="descending"] { color: var(--ink); }
+@media (max-width: 767px) { .v2 .sort-btn { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 8px; } }
+.table-wrap[role="region"]:focus-visible { outline-offset: -2px; }
+.scards { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) { .scards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.scard { min-width: 0; padding: 12px 14px; border-radius: var(--r-3); background: var(--raised); }
+.sc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.sc-head .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sc-title { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; font-size: 15px; line-height: 1.4; }
+.v2 .scard h3.sc-title, .v2 .scard h4.sc-title { margin: 0; font-size: 15px; }
+.sc-title small { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+.sc-lead { text-align: right; font-weight: 700; line-height: 1.35; }
+.sc-lead small { display: block; font-size: 12px; font-weight: 600; }
+.sc-facts .dl-row { padding: 3px 0; border-bottom: 0; }
+.sc-more { margin-top: 4px; }
+.sc-more > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-size: 13px; color: var(--brand-ink); }
+@media (max-width: 767px) { .v2 .sc-more > summary { min-height: var(--touch-min); } }
+
+/* 報告歷史：閱讀版型，內文約 720px 單欄；內文區用實底 */
+.reading { max-width: 720px; margin: 0 auto; display: grid; gap: 12px; min-width: 0; }
+.reading > *, .day-body > * { min-width: 0; } /* 格線的子項預設不會比內容窄：寬表格會把整欄撐出螢幕 */
+.reading .page-head, .reading .notice { margin: 0; }
+.reading .page-head { margin-bottom: 2px; }
+.stop-note > strong::before { content: "▲ "; }
+.stop-note p { margin: 6px 0; }
+.stop-note .notes { margin: 4px 0; }
+.seg-links { display: inline-flex; max-width: 100%; padding: 3px; border-radius: var(--r-pill); border: 1px solid var(--control-line); background: color-mix(in srgb, var(--ink) 7%, transparent); justify-self: start; }
+.v2 .seg-links a { display: inline-flex; align-items: center; justify-content: center; min-width: 56px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; text-decoration: none; color: var(--ink-2); }
+.v2 .seg-links a[aria-current="page"] { color: var(--ink); background: var(--pill-fill); box-shadow: inset 0 0 0 1.5px var(--brand); }
+@media (max-width: 767px) { .v2 .seg-links a { min-height: var(--touch-min); } }
+.day > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 44px; border-radius: var(--r-xs); }
+.day > summary::-webkit-details-marker { display: none; }
+.day > summary::before { content: "▸"; color: var(--ink-2); }
+.day[open] > summary::before { content: "▾"; }
+.v2 .date-head { margin: 0; font-size: 15px; color: var(--ink-2); }
+.day-body { display: grid; gap: 10px; padding: 2px 0 10px; }
+.v2 .report-item { margin: 0; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); }
+.v2 .report-item > summary { min-height: var(--touch-min); }
+.report-item .marks { margin: 6px 0 2px; }
+.report-item .badge.b-warn::before { content: "▲ "; }
+.v2 .md { background: var(--card); border-radius: 0 0 var(--r-3) var(--r-3); font-size: 15px; line-height: 1.7; }
+.md .table-wrap { margin: 10px 0; }
+.md h3, .md h4, .md h5, .md h6 { font-size: 15px; margin: 14px 0 6px; line-height: 1.4; }
+.md h3 { font-size: 16px; }
 
 /* ══ 動態（DESIGN 5.1）══
    全部放在這裡：只有系統沒有要求減少動態、而且根元素沒有 .motion-off（頁內開關、?reduce）時才生效。

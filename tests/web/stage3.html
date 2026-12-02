@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>第 3 段：報告、分析、機會、持倉</title></head>
+<body>
+<h1>第 3 段頁面（reports、analysis、opportunity、holdings；docs/DESIGN.md 第 10 節）</h1>
+<p>下面的框是正式網站（<code>/site/index.html?nosw</code>，讀正式資料），要連得上網路。跑的時候不要點框裡的東西；不會送出任何表單，也不輸入任何金鑰。</p>
+<iframe id="site" title="受測網站" style="width:375px;height:800px;border:1px solid #888"></iframe>
+<script type="module">
+import { results, eq, ok, report } from "./harness.js";
+
+const frame = document.getElementById("site");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const win = () => frame.contentWindow;
+const doc = () => frame.contentDocument;
+const $ = (sel) => doc().querySelector(sel);
+const $$ = (sel) => [...doc().querySelectorAll(sel)];
+
+async function waitFor(pred, what, ms = 40000) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    try {
+      if (pred()) return;
+    } catch { /* 頁面還沒準備好 */ }
+    await sleep(60);
+  }
+  throw new Error(`等不到：${what}`);
+}
+const drawn = () => !!$("#view .route > *") && !$$("#view .loading, #view .skel").some((n) => n.getClientRects().length);
+const settle = async () => {
+  await sleep(250);
+  await waitFor(drawn, `畫完 ${win().location.hash}`);
+};
+const go = async (hash) => {
+  win().location.hash = hash;
+  await sleep(450);
+  await settle();
+};
+const load = async (hash, width = 375, query = "") => {
+  frame.style.width = `${width}px`;
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = `/site/index.html?nosw${query}${hash}`;
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "載入網站");
+  await settle();
+};
+async function atest(name, fn) {
+  try {
+    await fn();
+    results.push([name, true, ""]);
+  } catch (e) {
+    results.push([name, false, e.message]);
+  }
+}
+const noHScroll = () => eq([doc().documentElement.scrollWidth <= doc().documentElement.clientWidth], [true], `橫向捲動 ${doc().documentElement.scrollWidth}／${doc().documentElement.clientWidth}`);
+// 手機觸控目標：可點的元件至少 44px 高（句中的連結不算；收合的、看不到的不算）
+const smallTargets = () => $$("#view :is(a[href], button, summary, input, select, [tabindex='0'])")
+  .filter((n) => n.getClientRects().length && !n.closest("[hidden], [inert]") && !n.closest("p, li, .tiny, .small, dd, td, th") && !n.matches("[tabindex='0']:not(summary, button, a)"))
+  .map((n) => [n, n.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5)
+  .map(([n, r]) => `${n.tagName.toLowerCase()}.${n.className}「${(n.textContent || "").trim().slice(0, 14)}」${Math.round(r.width)}×${Math.round(r.height)}`);
+const links = () => $$("#view a[href]").filter((a) => a.getClientRects().length);
+
+// ── 報告歷史 ──
+await atest("報告：一個 h1（頂列）、版面是新的 #view.fresh、內文欄不超過 720px（1280 寬）", async () => {
+  await load("#/reports", 1280);
+  eq($$("h1").length, 1, "h1 數量");
+  ok($("#view").classList.contains("fresh"), "沒有 .fresh");
+  const w = $(".reading").getBoundingClientRect().width;
+  ok(w <= 720.5 && w > 600, `內文欄寬 ${w}`);
+  eq($$("#view h1").length, 0, "頁內不能有 h1");
+});
+
+await atest("報告：摘要列一行講完「共 N 份、最後一份 MM/DD，已停止產生」", async () => {
+  const t = $(".pill-row").textContent;
+  ok(/共 \d+ 份、最後一份 \d\d\/\d\d，已停止產生/.test(t), t);
+  eq($(".pill-row").getAttribute("aria-label"), "報告摘要");
+});
+
+await atest("報告：停用說明置頂且原因收合；原因文字還在 DOM；R13 的重點句都在", async () => {
+  const n = $(".stop-note");
+  ok(n && n.classList.contains("warn"), "沒有停用說明");
+  const f = n.querySelector("details.calc-fold");
+  eq(f.open, false, "原因應該預設收合");
+  const t = n.textContent;
+  for (const s of ["這兩種晨報已經停止產生", "不是排程故障", "最後一份：", "2026-10-29", "11/03 為什麼沒有報告", "新聞晨報", "舊策略的歷史紀錄"]) ok(t.includes(s), `缺：${s}`);
+  const text = $(".reading").textContent;
+  ok(text.indexOf("這兩種晨報已經停止產生") < text.indexOf("全部"), "停用說明要在篩選之前");
+});
+
+await atest("報告：市場篩選是連結（不是 role=button）、目前的用 aria-current；路由 #/reports/tw 只列台股", async () => {
+  const nav = $("nav.seg-links");
+  const a = [...nav.querySelectorAll("a")];
+  eq(a.map((x) => x.textContent), ["全部", "台股", "美股"]);
+  eq(a.map((x) => x.getAttribute("aria-current")), ["page", null, null]);
+  ok(!nav.querySelector("[role=button], [aria-pressed]"), "還在用 role=button／aria-pressed");
+  eq(a.map((x) => x.getAttribute("href")), ["#/reports/", "#/reports/tw", "#/reports/us"]);
+  await go("#/reports/tw");
+  eq($$("nav.seg-links a").map((x) => x.getAttribute("aria-current")), [null, "page", null]);
+  const names = $$(".report-item .t").map((n) => n.textContent);
+  ok(names.length > 0 && names.every((s) => s === "台股晨報"), `不是只有台股：${[...new Set(names)]}`);
+  await go("#/reports/us");
+  ok($$(".report-item .t").every((n) => n.textContent === "美股晨報"));
+  await go("#/reports");
+  ok(new Set($$(".report-item .t").map((n) => n.textContent)).size === 2, "全部要有兩個市場");
+});
+
+await atest("報告：日期分組是 details，只有最新的一天展開；日期標題是 h2；每份報告預設收合", async () => {
+  const days = $$("details.day");
+  ok(days.length >= 2, `日期組數 ${days.length}`);
+  eq(days.map((d) => d.open), days.map((_, i) => i === 0), "只有第一組展開");
+  ok(days.every((d) => d.querySelector(":scope > summary > h2.date-head")), "日期標題不是 summary 裡的 h2");
+  ok($$("details.report-item").every((d) => !d.open), "報告應該預設收合");
+  ok($$("details.report-item .md").every((m) => m.childNodes.length === 0), "沒展開就不該先轉換");
+});
+
+await atest("報告：展開一份才轉換——先出現警示，內文經過濾；標題已降級、沒有 h1／h2；表格容器有 region 屬性；連結有 noopener", async () => {
+  const item = $("details.day[open] details.report-item");
+  item.open = true;
+  await sleep(300);
+  const md = item.querySelector(".md");
+  ok(md.childNodes.length > 1, "沒有轉換");
+  ok(md.firstElementChild.classList.contains("notice") && md.firstElementChild.classList.contains("warn"), "全文上面沒有再提醒一次");
+  eq(md.querySelectorAll("h1, h2").length, 0, "還有 h1／h2");
+  ok(!md.querySelector("script, iframe, form, img, style, [onclick], [onerror]"), "沒過濾乾淨");
+  const wraps = [...md.querySelectorAll(".table-wrap")];
+  ok(wraps.length > 0 && wraps.every((w) => w.getAttribute("role") === "region" && w.getAttribute("tabindex") === "0" && /可左右捲動/.test(w.getAttribute("aria-label"))), `表格容器 ${wraps.length}`);
+  ok([...md.querySelectorAll("a[href]")].every((a) => a.target === "_blank" && a.rel === "noopener noreferrer"), "連結沒有 noopener");
+  item.open = false;
+});
+
+await atest("報告：手機（375）沒有橫向捲動、可點元件都 ≥44px、整頁收合時高度比舊版（5,552px）矮很多", async () => {
+  await load("#/reports", 375);
+  noHScroll();
+  eq(smallTargets(), [], "小於 44px 的可點元件");
+  const h = doc().documentElement.scrollHeight;
+  ok(h < 3500, `收合時高度 ${h}`);
+});
+
+await atest("報告：展開的內文在手機也沒有橫向捲動（寬表格在自己的容器裡捲）", async () => {
+  const item = $("details.report-item");
+  item.open = true;
+  await sleep(400);
+  noHScroll();
+  const tabbable = $$("#view .md .table-wrap").filter((w) => w.scrollWidth > w.clientWidth);
+  ok(tabbable.every((w) => w.tabIndex === 0), "會捲的表格不能用鍵盤聚焦");
+  item.open = false;
+});
+
+await atest("報告：資料都從文字節點進來——頁面裡沒有 innerHTML 設的 script／內嵌事件，也沒有新的外部網址", async () => {
+  const bad = $$("#view [onclick], #view [onerror], #view script, #view iframe");
+  eq(bad.length, 0);
+  const hrefs = $$("#view a[href]").map((a) => a.getAttribute("href")).filter((h) => /^https?:/.test(h) && !h.startsWith(location.origin));
+  eq(hrefs.length, 0, `外部連結 ${hrefs}`);
+});
+
+// ── 重入：把 window／document／matchMedia 的監聽、計時器、observer 記下來，來回換頁後不能越積越多 ──
+function instrument() {
+  const w = win(), live = { window: new Set(), document: new Set(), media: new Set(), timeout: new Set(), interval: new Set(), frame: new Set() };
+  const observed = { intersection: new Map(), resize: new Map() };
+  const proto = w.EventTarget.prototype, add = proto.addEventListener, remove = proto.removeEventListener;
+  const ids = new WeakMap();
+  let nextId = 0;
+  const id = (fn) => ids.get(fn) ?? (ids.set(fn, ++nextId), nextId);
+  const key = (target, type, fn, opts) => `${id(target)}|${type}|${id(fn)}|${typeof opts === "boolean" ? opts : !!opts?.capture}`;
+  for (const [name, holder] of [["window", w], ["document", w.document], ["media", w.MediaQueryList.prototype]]) {
+    holder.addEventListener = function (type, fn, opts) {
+      const target = this ?? w;
+      if (fn && !opts?.once && !opts?.signal?.aborted) {
+        const k = key(target, type, fn, opts);
+        live[name].add(k);
+        if (opts?.signal) add.call(opts.signal, "abort", () => live[name].delete(k));
+      }
+      add.call(target, type, fn, opts);
+    };
+    holder.removeEventListener = function (type, fn, opts) {
+      const target = this ?? w;
+      if (fn) live[name].delete(key(target, type, fn, opts));
+      remove.call(target, type, fn, opts);
+    };
+  }
+  const wrapTimer = (set, clear, bag, repeat) => {
+    const realSet = w[set].bind(w), realClear = w[clear].bind(w);
+    w[set] = (fn, ...rest) => {
+      const handle = realSet((...args) => {
+        if (!repeat) live[bag].delete(handle);
+        if (typeof fn === "function") fn(...args);
+      }, ...rest);
+      live[bag].add(handle);
+      return handle;
+    };
+    w[clear] = (handle) => {
+      live[bag].delete(handle);
+      realClear(handle);
+    };
+  };
+  wrapTimer("setTimeout", "clearTimeout", "timeout", false);
+  wrapTimer("setInterval", "clearInterval", "interval", true);
+  wrapTimer("requestAnimationFrame", "cancelAnimationFrame", "frame", false);
+  for (const [name, ctor] of [["intersection", w.IntersectionObserver], ["resize", w.ResizeObserver]]) {
+    const p = ctor.prototype, observe = p.observe, unobserve = p.unobserve, disconnect = p.disconnect;
+    const bag = observed[name];
+    p.observe = function (node, ...rest) {
+      if (!bag.has(this)) bag.set(this, new Set());
+      bag.get(this).add(node);
+      return observe.call(this, node, ...rest);
+    };
+    p.unobserve = function (node) {
+      bag.get(this)?.delete(node);
+      return unobserve.call(this, node);
+    };
+    p.disconnect = function () {
+      bag.delete(this);
+      return disconnect.call(this);
+    };
+  }
+  const orphans = (bag) => [...bag.values()].reduce((n, set) => n + [...set].filter((node) => !node.isConnected).length, 0);
+  return () => ({
+    window: live.window.size, document: live.document.size, media: live.media.size, timeout: live.timeout.size, interval: live.interval.size, frame: live.frame.size,
+    intersection: [...observed.intersection.values()].reduce((n, set) => n + set.size, 0),
+    resize: [...observed.resize.values()].reduce((n, set) => n + set.size, 0),
+    intersectionOrphans: orphans(observed.intersection), resizeOrphans: orphans(observed.resize),
+  });
+}
+function abortCounter() {
+  const w = win(), proto = w.AbortSignal.prototype, add = proto.addEventListener, remove = proto.removeEventListener;
+  const entries = [];
+  proto.addEventListener = function (type, fn, opts) {
+    if (type === "abort" && fn) entries.push({ signal: this, fn, capture: typeof opts === "boolean" ? opts : !!opts?.capture, gone: false });
+    return add.call(this, type, fn, opts);
+  };
+  proto.removeEventListener = function (type, fn, opts) {
+    const capture = typeof opts === "boolean" ? opts : !!opts?.capture;
+    if (type === "abort") for (const e of entries) if (e.signal === this && e.fn === fn && e.capture === capture) e.gone = true;
+    return remove.call(this, type, fn, opts);
+  };
+  return () => entries.filter((e) => !e.gone && !e.signal.aborted).length;
+}
+const slowData = async (ms = 250) => {
+  const data = await win().eval('import("/site/js/data.js")');
+  const real = win().fetch;
+  win().fetch = (...args) => sleep(ms).then(() => real.apply(win(), args));
+  return { drop: () => data.clearCache(), restore: () => { win().fetch = real; } };
+};
+const grown = (before, after) => Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+
+// 每一頁都量：與總覽來回、整頁重讀、停 150ms 就離開
+// 網址加 ?quick 只跑版面與內容的測試（重入的來回測試要好幾分鐘）
+const PAGES3 = location.search.includes("quick") ? [] : ["reports"];
+for (const page of PAGES3) {
+  await atest(`${page} ↔ 總覽來回 20 次：監聽、計時器、observer、abort 監聽不增加`, async () => {
+    localStorage.removeItem("motion");
+    await load(`#/${page}`, 1280);
+    const count = instrument(), aborts = abortCounter();
+    const round = async () => {
+      await go("#/overview");
+      await go(`#/${page}`);
+    };
+    await round();
+    await sleep(4000);
+    const before = { ...count(), abort: aborts() };
+    for (let i = 0; i < 20; i++) await round();
+    await sleep(5000);
+    const after = { ...count(), abort: aborts() };
+    eq(grown(before, after), [], "越積越多的");
+    eq([after.interval, after.intersectionOrphans, after.resizeOrphans], [0, 0, 0], `離開後 ${JSON.stringify(after)}`);
+  });
+
+  await atest(`${page}：在頁面停 150ms 就離開，來回 15 次，已脫離頁面的 observer 不留、監聽回到基準`, async () => {
+    await load("#/overview", 1280);
+    const slow = await slowData(250);
+    try {
+      const count = instrument(), aborts = abortCounter();
+      const round = async () => {
+        slow.drop();
+        win().location.hash = `#/${page}`;
+        await sleep(150);
+        win().location.hash = "#/overview";
+        await sleep(500);
+      };
+      await round();
+      await settle();
+      await sleep(3000);
+      const before = { ...count(), abort: aborts() };
+      for (let i = 0; i < 15; i++) await round();
+      await settle();
+      await sleep(8000);
+      const after = { ...count(), abort: aborts() };
+      eq(grown(before, after), [], "越積越多的");
+      eq([after.resizeOrphans, after.intersectionOrphans], [0, 0], `離開後 ${JSON.stringify(after)}`);
+    } finally {
+      slow.restore();
+    }
+  });
+
+  await atest(`${page}：整頁重讀 20 次，監聽、observer、abort 監聽不增加`, async () => {
+    await load(`#/${page}`, 1280);
+    const count = instrument(), aborts = abortCounter();
+    const once = async () => {
+      doc().dispatchEvent(new (win().Event)("refresh-request"));
+      await sleep(80);
+      await waitFor(() => !$("#view").hasAttribute("aria-busy"), "重讀完成");
+      await settle();
+      await sleep(300);
+    };
+    await once();
+    await sleep(4000);
+    const before = { ...count(), abort: aborts() };
+    for (let i = 0; i < 20; i++) await once();
+    await sleep(5000);
+    const after = { ...count(), abort: aborts() };
+    eq(grown(before, after), [], "越積越多的");
+    eq([after.resizeOrphans, after.intersectionOrphans, after.interval], [0, 0, 0], `重讀後 ${JSON.stringify(after)}`);
+  });
+}
+
+report();
+</script>
+</body>
+</html>

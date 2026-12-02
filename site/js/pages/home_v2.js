@@ -18,17 +18,14 @@ import { errorBox, notice } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
+import { CAT, catVar, sw, byCat, compbarEl } from "./v2_parts.js";
 import { updateBanner, registerReload, reload, latestStatus } from "../shell.js";
 import { noAction, actionable, tally } from "../todo.js";
 
 // 每次掛上才有的狀態：render() 建、leave() 清。使用者選的期間、分頁留在模組層，換頁回來停在原本的選擇
 let home = null; // 這次的版面（.bento）
 let life = null; // AbortController：收尾時 abort，掛在 window／document 上的監聽靠它拿掉
-// 分類色的固定順序：顏色跟著標的走，不跟排名；其他標的用灰
-const CAT = ["009816", "00981A", "VOO", "GOOGL"];
-const catVar = (code) => (CAT.includes(code) ? `var(--c-${code})` : "var(--c-other)");
-const sw = (code) => el("i", { class: "sw", style: { background: catVar(code) }, "aria-hidden": "true" });
-const byCat = (a, b) => (CAT.includes(a.code) ? CAT.indexOf(a.code) : 99) - (CAT.includes(b.code) ? CAT.indexOf(b.code) : 99) || (b.mvTwd || 0) - (a.mvTwd || 0);
+// 分類色（顏色跟著標的走）與持倉排序、組成細條放在共用的 v2_parts.js，持倉頁同一份
 const pp = (x, d = 2) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
 const ymd = (d) => (d || "—").replaceAll("-", "/");
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
@@ -632,9 +629,7 @@ async function holdCard() {
   const total = list.reduce((a, p) => a + (isNum(p.mvTwd) ? p.mvTwd : 0), 0);
   const share = (p) => (total && isNum(p.mvTwd) ? (p.mvTwd / total) * 100 : null);
   const kindOf = (p) => (p.error ? "fail" : p.market === "us" ? S.us(p.priceDate) : S.tw(p.priceDate));
-  const comp = el("div", { class: "compbar", role: "img", "aria-label": `持倉組成：${list.map((p) => `${p.code} ${share(p)?.toFixed(1) ?? "—"}%`).join("、")}` },
-    list.filter((p) => share(p) > 0).map((p) => el("span", { style: { width: `${share(p)}%`, background: catVar(p.code) }, title: `${p.code} ${share(p).toFixed(1)}%` })));
-  playOnVisible(comp);
+  const comp = compbarEl(list.map((p) => ({ code: p.code, name: p.name, pct: share(p) })));
   const label = (t) => el("span", { class: "k" }, t);
   return el("section", { class: "card hov" },
     head("持倉", el("a", { class: "more-link", href: "#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " ›"))),
