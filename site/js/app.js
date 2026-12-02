@@ -172,7 +172,7 @@ async function rerender() {
     if (switching === p) switching = null;
   }
   const run = route({ reload: true });
-  return Promise.race([run, new Promise((resolve) => { superseded = resolve; })]);
+  return Promise.race([run, new Promise((resolve) => { superseded = () => resolve({ aborted: true }); })]);
 }
 
 initShell({ rerender });

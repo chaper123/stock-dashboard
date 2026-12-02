@@ -64,8 +64,8 @@ async function whereCard({ ep }) {
 
   // 級距：到過的是實心圓點「●」、沒到的是虛線圓「◌」，文字寫清楚；沒有顏色語意，也不是買賣訊號
   const levels = pillRow(ep.hits.map((h) => (h.hit
-    ? { kind: "info", text: `−${h.tier}%　${near(h.hit.date)} 觸發${h.tier >= EXPAND_FROM ? "" : "（只提醒）"}` }
-    : { kind: "gray", text: `−${h.tier}%　沒到` })), "這一段到過的級距");
+    ? { kind: "info", text: `到過 −${h.tier}%（${near(h.hit.date)}${h.tier >= EXPAND_FROM ? "" : "，只提醒"}）` }
+    : { kind: "gray", text: `還沒到 −${h.tier}%` })), "這一段到過的級距");
 
   const line = (label, e) => [label, el("strong", { class: e.dd < 0 ? "down" : "" }, pct(e.dd)),
     `${shortDate(e.last.date)} 收盤 ${price(e.last.value)}；高點 ${dateVs(e.peak.date, e.last.date)} ${price(e.peak.value)}；這一段最低 ${dateVs(e.low.date, e.last.date)}（${pct(e.lowDd)}）`];
@@ -328,7 +328,7 @@ function candTable(ev, wText) {
       cell: (r) => (r.code === "portfolio"
         ? [el("strong", {}, r.name), el("div", { class: "tiny" }, wText)]
         : [el("strong", {}, r.code), " ", r.name, el("div", { class: "tiny" }, r.lastDate ? `${shortDate(r.lastDate)} 收盤 ${price(r.lastClose)}` : "沒有收盤")]) },
-    { key: "category", label: "類別", left: true, dir: 1, get: (r) => r.category, cell: (r) => CAT[r.category] },
+    { key: "category", label: "類別", left: true, dir: 1, get: (r) => CAT[r.category] ?? null, cell: (r) => CAT[r.category] }, // 照畫面上的文字排
     { key: "corr", label: "整體連動", dir: 1, get: (r) => r.corr, cell: (r) => (noLink(r) ? "—" : corrCell(r.corr, r.corrEnough, r.n)) },
     { key: "downCorr", label: "下跌日連動", dir: 1, get: (r) => r.downCorr, cell: (r) => (noLink(r) ? "—" : corrCell(r.downCorr, r.downEnough, r.nDown)) },
     { key: "downAvg", label: "組合下跌日的平均漲跌", dir: -1, get: (r) => r.downAvg,

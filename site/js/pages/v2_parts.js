@@ -51,23 +51,33 @@ export function tableRegion(table, label, cls = "") {
   return el("div", { class: `table-wrap ${cls}`.trim(), role: "region", tabindex: "0", "aria-label": `${label}，可左右捲動` }, table);
 }
 
-// ── 可排序表：欄位標題是 <button>、<th aria-sort>；再點一次反向，空值一律排最後，pinned 列固定在最上面。
+// ── 可排序表：欄位標題是 <button>，只有目前排序的那一欄有 <th aria-sort>；再點一次反向，空值一律排最後，pinned 列固定在最上面。
 // cols：[{ key, label, left, dir（第一次點時的方向，1 由小到大、−1 由大到小）, get(row), cell(row) }]
-// 手機的標題按鈕 ≥44px（v2.css）；排序後焦點留在同一顆按鈕 ──
+// get(row) 只能回傳 number、字串或 null：要拿原始值，不能拿排版過的文字（「1,000」會排在「9」前面）。同一欄不要混數字和字串。
+// 手機的標題按鈕 ≥44px（v2.css）；排序後焦點留在同一顆按鈕，讀屏軟體念出排序方式 ──
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname); // 開發時才提醒
+const isEmpty = (v) => v == null || Number.isNaN(v);
 export function sortTable({ label, cols, rows, pinned = [], sort, sorter }) {
   let cur = { ...sort };
   const thead = el("thead"), tbody = el("tbody");
-  const byDefault = (list, get, dir) => [...list].sort((a, b) => {
-    const x = get(a), y = get(b), nx = x == null || Number.isNaN(x), ny = y == null || Number.isNaN(y);
-    if (nx || ny) return nx && ny ? 0 : nx ? 1 : -1;
-    return (typeof x === "string" ? x.localeCompare(y, "zh-TW") : x - y) * dir;
-  });
+  const byDefault = (list, get, dir) => {
+    if (LOCAL) {
+      const kinds = new Set(list.map(get).filter((v) => !isEmpty(v)).map((v) => typeof v));
+      if (kinds.size > 1) console.warn(`可排序表「${label}」的同一欄混了 ${[...kinds].join("、")}，排出來的順序不可靠`);
+    }
+    return [...list].sort((a, b) => {
+      const x = get(a), y = get(b);
+      if (isEmpty(x) || isEmpty(y)) return isEmpty(x) && isEmpty(y) ? 0 : isEmpty(x) ? 1 : -1;
+      return typeof x === "string" ? x.localeCompare(String(y), "zh-Hant", { numeric: true }) * dir : (x - y) * dir;
+    });
+  };
   const order = sorter || byDefault;
+  const said = el("p", { class: "sr-only", role: "status" });
   const draw = (focusKey) => {
     const col = cols.find((x) => x.key === cur.key);
     thead.replaceChildren(el("tr", {}, cols.map((x) => {
       const on = x.key === cur.key;
-      return el("th", { scope: "col", class: x.left ? "" : "r", "aria-sort": on ? (cur.dir > 0 ? "ascending" : "descending") : "none" },
+      return el("th", { scope: "col", class: x.left ? "" : "r", "aria-sort": on ? (cur.dir > 0 ? "ascending" : "descending") : null },
         el("button", {
           type: "button", class: "sort-btn", "data-key": x.key,
           onclick: () => {
@@ -78,11 +88,14 @@ export function sortTable({ label, cols, rows, pinned = [], sort, sorter }) {
     })));
     const tr = (r) => el("tr", {}, cols.map((x) => el("td", { class: x.left ? "" : "r" }, x.cell(r))));
     tbody.replaceChildren(...pinned.map(tr), ...order(rows, col.get, cur.dir).map(tr));
+    said.textContent = `依「${col.label}」由${cur.dir > 0 ? "小到大" : "大到小"}排序`;
     if (focusKey) thead.querySelector(`button[data-key="${focusKey}"]`)?.focus();
   };
   draw();
   const table = el("table", { class: "nowrap" }, el("caption", { class: "sr-only" }, `${label}；點欄位標題排序`), thead, tbody);
-  return tableRegion(table, label, "sortable");
+  const region = tableRegion(table, label, "sortable");
+  region.append(said);
+  return region;
 }
 
 // ── 每檔摘要卡（持倉頁、分析頁的持股體檢共用）：抬頭＋幾個重點數字（dl），其餘收在「更多」。
@@ -132,9 +145,9 @@ export function retryBox(e, retry, what) {
   return box;
 }
 
-// 被換掉的內容：切換鈕自己的尺寸監看結束（元件的 _dispose）
+// 被換掉的內容：裡面自己有監看或生命週期的元件要收掉（元件的 _dispose；例如切換鈕的尺寸監看、加碼試算的計時器）
 const retire = (node) => {
-  for (const n of [node, ...(node.querySelectorAll?.(".seg") ?? [])]) n._dispose?.();
+  for (const n of [node, ...(node.querySelectorAll?.("*") ?? [])]) n._dispose?.();
 };
 
 export function section(parent, build, { lines = 4, label = "讀取中…", cls = "", signal } = {}) {

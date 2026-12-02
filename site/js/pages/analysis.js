@@ -70,7 +70,9 @@ const fullDate = (d) => d.replaceAll("-", "/");
 const underText = (c) => (c.under != null ? `${Math.round(c.under * 100)}%${c.underDays < 240 ? `（${c.underDays} 天）` : ""}`
   : c.n < 200 ? `上市才 ${c.n} 個交易日` : `資料不足（${c.underDays} 天）`);
 const LIGHT_WORD = { green: "綠燈", yellow: "黃燈", red: "紅燈", partial: "半綠", gray: "資料不足" };
-const lightWord = (light) => el("span", { class: `lt-word lt-word-${light}` }, LIGHT_WORD[light] || light);
+// R10：「綠燈」兩個字容易讀成「沒問題」，讀屏與滑鼠停留時把意思說完整（跟舊版燈號的讀屏名稱相同）
+const GREEN_MEANS = "綠燈：評估過、沒觸發";
+const lightWord = (light) => el("span", { class: `lt-word lt-word-${light}`, ...(light === "green" && { role: "img", "aria-label": GREEN_MEANS, title: GREEN_MEANS }) }, LIGHT_WORD[light] || light);
 
 export function checkCard(c) {
   const name = NAMES[c.code] || "";
@@ -183,7 +185,7 @@ async function tsmcCard() {
       && now - timeOf(x) < 48 * 3600e3).slice(0, 5);
     if (items.length) {
       news = el("details", { class: "more" }, el("summary", {}, `主要媒體最近 48 小時（${items.length} 則）`),
-        el("ul", { class: "small" }, items.map((x) => el("li", {}, extLink(x.url || x.link, x.title), el("span", { class: "tiny" }, `　${x.source}・${ago(timeOf(x), now)}`)))));
+        el("ul", { class: "small news-links" }, items.map((x) => el("li", {}, extLink(x.url || x.link, x.title), el("span", { class: "tiny" }, `　${x.source}・${ago(timeOf(x), now)}`)))));
     }
   }
 

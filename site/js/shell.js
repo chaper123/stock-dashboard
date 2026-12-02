@@ -121,8 +121,9 @@ function scrollHint(nav) {
 // 關閉後焦點回到打開它的按鈕。關著的時候用 hidden。linger：退場淡出的毫秒數（動態關時直接收）。
 // fallback：打開它的按鈕不見了時，依序找第一個看得到的
 // 兩個對話框 z-index 相同、靠 DOM 順序疊：raise 的面板打開時把自己（和遮罩）抬到最上面，後打開的才在上面
-// （資料狀態面板裡之後加「到設定」連結時才不會被蓋住）
+// （資料狀態面板裡之後加「到設定」連結時才不會被蓋住）。全部收掉（淡出也做完）後歸回原值，數字不會一直往上加
 let dlgZ = 45;
+const raised = new Set(); // 還看得到的 raise 面板
 function modal(panel, scrim, { opener, first, onToggle, linger = 0, raise = false, fallback = [".tb-state", "#more-btn"] } = {}) {
   const items = () => [...panel.querySelectorAll('a[href], button, summary, input, select, textarea, [tabindex="0"]')].filter((n) => n.tabIndex >= 0 && n.getClientRects().length);
   // 背景：頁面上其他東西。正開著的 <dialog>（記帳的確認框掛在 body 上）不能蓋成 inert
@@ -131,6 +132,10 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0, raise = fals
   const hide = () => {
     panel.hidden = true;
     if (linger) scrim.hidden = true;
+    if (!raise) return;
+    raised.delete(panel);
+    scrim.style.zIndex = panel.style.zIndex = "";
+    if (!raised.size) dlgZ = 45;
   };
   const set = (next, { refocus = true, from = null, focus = null } = {}) => {
     if (next === open) return;
@@ -141,6 +146,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0, raise = fals
       back = from || opener || document.activeElement;
       panel.hidden = false;
       if (raise) {
+        raised.add(panel);
         dlgZ += 2;
         scrim.style.zIndex = String(dlgZ);
         panel.style.zIndex = String(dlgZ + 1);
@@ -370,9 +376,19 @@ function setReadAt(at) {
 
 // 進度與結果給人看的地方：桌機是頂列暫時取代收盤日期那段字，手機與平板是下拉指示器，另外一份寫在資料狀態面板的按鈕旁
 // kind："busy"、"ok"、"warn"，"" 是收掉
-const desktop = () => window.matchMedia("(min-width: 1200px)").matches;
+const WIDE = "(min-width: 1200px)";
+const desktop = () => window.matchMedia(WIDE).matches;
 let ptr = null;
+// 指示顯示著的期間才監看寬度：跨過 1200px 立刻收掉另一邊的指示。還在讀就換成這一邊的樣子；已經是結果了就直接收掉，不在另一邊再演一次
+let unwatch = null;
 function progress(kind, text) {
+  unwatch?.();
+  unwatch = null;
+  if (kind) {
+    const mq = window.matchMedia(WIDE), again = () => (kind === "busy" ? progress(kind, text) : progress("", ""));
+    mq.addEventListener("change", again);
+    unwatch = () => mq.removeEventListener("change", again);
+  }
   const box = $("tb-status"), onDesktop = desktop();
   // 讀取途中寬度跨過 1200px：另一邊留下的指示一律先收掉（桌機的頂列字、手機的下拉指示器），再依現在的寬度顯示
   if (onDesktop) {

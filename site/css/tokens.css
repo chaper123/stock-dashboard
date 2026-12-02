@@ -118,7 +118,7 @@
   --z3-bg: var(--brand-solid); --z3-ink: var(--on-solid);
   --starter-bg: color-mix(in srgb, var(--brand) 8%, var(--card)); --starter-ink: var(--brand-ink);
 
-  --fs-hero: 44px; --fs-stat: 26px; --fs-lead: 18px; --fs-title: 15px; --fs-body: 15px; --fs-sub: 13px; --fs-axis: 12px;
+  --fs-hero: 44px; --fs-stat: 26px; --fs-lead: 18px; --fs-h3: 16px; --fs-title: 15px; --fs-body: 15px; --fs-ui: 14px; --fs-sub: 13px; --fs-axis: 12px;
   --r-1: 28px; --r-2: 22px; --r-3: 14px; --r-ctl: 12px; --r-xs: 6px; --r-pill: 999px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-7: 32px;
   --gap-card: 14px; --card-pad: 18px; --hero-pad: 16px;

@@ -9,7 +9,7 @@
 <h1>報告 Markdown 過濾（site/js/md.js，docs/DESIGN.md 第 10 節「資料安全」）</h1>
 <p>報告全文來自網路，網站顯示前一律經 DOMPurify。這頁用惡意與正常的 Markdown 餵 <code>renderMarkdown</code>，確認危險內容都被擋掉、連結都有 noopener、函式庫缺失時退回純文字。不會連到別的網站（只載入上面兩個函式庫）。</p>
 <script type="module">
-import { test, eq, ok, report } from "./harness.js";
+import { test, atest, eq, ok, report } from "./harness.js";
 import { renderMarkdown, FORBID } from "/site/js/md.js";
 
 // 把結果放進一個容器（不插進文件，不會真的載入東西或執行）
@@ -79,9 +79,49 @@ test("表單元素被擋：form、input、button、textarea、select、label 裡
   eq(FORBID.includes("form") && FORBID.includes("input") && FORBID.includes("img"), true, "FORBID 清單被改動");
 });
 
-test("style 標籤被擋、base 與 meta 與 link 標籤被擋", () => {
-  for (const [md, sel] of [["<style>body{display:none}</style>", "style"], ['<base href="https://evil.example/">', "base"], ['<meta http-equiv="refresh" content="0;url=https://evil.example">', "meta"], ['<link rel="stylesheet" href="https://evil.example/a.css">', "link"]]) {
-    ok(!has(md, sel), `沒擋掉：${md}`);
+// 放在段落中間才驗得到：開頭的 style／meta／link 本來就會被解析器丟到 head，不經過濾也不在輸出裡
+test("style 標籤被擋、base 與 meta 與 link 標籤被擋（夾在段落中間）", () => {
+  for (const [tag, sel] of [["<style>body{display:none}</style>", "style"], ['<base href="https://evil.example/">', "base"], ['<meta http-equiv="refresh" content="0;url=https://evil.example">', "meta"], ['<link rel="stylesheet" href="https://evil.example/a.css">', "link"]]) {
+    const b = box(`<p>前文</p>${tag}<p>後文</p>`);
+    ok(!b.querySelector(sel), `沒擋掉：${tag}`);
+    ok(b.textContent.includes("前文") && b.textContent.includes("後文"), `前後文不見了：${tag}`);
+  }
+});
+
+// 變形注入（mXSS）：序列化後再解析會長出新元素的寫法。照網站的實際情況插進「會執行」的文件，再重新解析一次
+await atest("變形注入：noscript、svg 裡的 style、math＋mglyph、details ontoggle、textarea／xmp 包 img 都不會長出元素或執行", async () => {
+  const payloads = [
+    '<noscript><p title="</noscript><img src=x onerror=window.__x=1>"></noscript>',
+    '<svg></p><style><a id="</style><img src=x onerror=window.__x=1>">',
+    '<math><mtext><table><mglyph><style><img src=x onerror=window.__x=1>',
+    "<details open ontoggle=window.__x=1><summary>甲</summary>乙</details>",
+    "<textarea><img src=x onerror=window.__x=1></textarea>",
+    "<xmp><img src=x onerror=window.__x=1></xmp>",
+    '<form><math><mtext></form><form><mglyph><style></math><img src=x onerror=window.__x=1>',
+  ];
+  const live = document.body.appendChild(document.createElement("div"));
+  live.hidden = true;
+  const check = (md, where) => {
+    ok(!live.querySelector("img, svg, math, style, script, noscript, textarea, xmp"), `${where}長出元素：${md} → ${live.innerHTML}`);
+    ok(!attrNames(live).some((n) => n.startsWith("on")), `${where}有事件屬性：${md}`);
+  };
+  try {
+    delete window.__x;
+    for (const md of payloads) {
+      live.replaceChildren(...[renderMarkdown(`前文\n\n${md}`)].flat());
+      check(md, "插入後");
+      const again = live.innerHTML;
+      live.innerHTML = again; // 重新解析一次
+      check(md, "重新解析後");
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    ok(window.__x === undefined, "被執行了");
+    // 對照：同一個地方放沒過濾的寫法確實會執行，上面的「沒執行」才有意義
+    live.innerHTML = "<details open ontoggle=window.__ctl=1><summary>x</summary></details>";
+    await new Promise((r) => setTimeout(r, 200));
+    ok(window.__ctl === 1, "對照組沒有執行：這一項沒有測到東西");
+  } finally {
+    live.remove();
   }
 });
 

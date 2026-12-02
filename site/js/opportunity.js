@@ -307,10 +307,11 @@ export function evaluateCandidates({ dates, closes, items, core, sat, target = 0
 // 排序：空值（資料不足、沒有資料）一律排最後，同值照日均成交金額名次。dir：1 由小到大，−1 由大到小
 export function sortRows(rows, get, dir = 1) {
   const byRank = (a, b) => (a.rank ?? 0) - (b.rank ?? 0);
+  const empty = (v) => v == null || Number.isNaN(v); // NaN 比照空值
   return [...rows].sort((a, b) => {
     const x = get(a), y = get(b);
-    if (x == null || y == null) return x == null && y == null ? byRank(a, b) : x == null ? 1 : -1;
-    const c = typeof x === "string" ? (x < y ? -1 : x > y ? 1 : 0) : x - y;
+    if (empty(x) || empty(y)) return empty(x) && empty(y) ? byRank(a, b) : empty(x) ? 1 : -1;
+    const c = typeof x === "string" ? x.localeCompare(y, "zh-Hant") : x - y;
     return c ? c * dir : byRank(a, b);
   });
 }

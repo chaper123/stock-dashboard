@@ -974,6 +974,8 @@ await atest("讀取途中寬度跨過 1200：手機→桌機，下拉指示器�
     eq($(".ptr").dataset.state, "loading");
     frame.style.width = "1300px"; // 讀取中拉寬
     await sleep(200);
+    ok($("#view").hasAttribute("aria-busy"), "這時還在讀（沒有等讀完才收）");
+    eq([$(".ptr").dataset.state, $("#main").style.transform, $("#tb-status").hasAttribute("data-stamp")], ["idle", "", true], "一拉寬就改成桌機的樣子");
     await idle();
     await waitFor(() => $(".ptr").dataset.state === "idle" && $("#main").style.transform === "", "指示器收起、內容放回", 6000);
     frame.style.width = "375px";
@@ -995,6 +997,8 @@ await atest("讀取途中寬度跨過 1200：桌機→手機，頂列的「重�
   frame.style.width = "375px";
   await sleep(200);
   try {
+    ok($("#view").hasAttribute("aria-busy"), "這時還在讀（沒有等讀完才收）");
+    eq([$(".ptr").dataset.state, $("#tb-status").hasAttribute("data-stamp"), $("#tb-status").style.getPropertyValue("--stamp")], ["loading", false, ""], "一縮窄就改成手機的樣子");
     await idle();
     await waitFor(() => ["done", "warn"].includes($(".ptr").dataset.state), "手機顯示結果", 5000);
     eq([$("#tb-status").hasAttribute("data-stamp"), $("#tb-status").style.getPropertyValue("--stamp")], [false, ""], "桌機那邊的標示已清掉");
@@ -1029,19 +1033,55 @@ await atest("重讀途中換頁而被丟掉：不顯示「▲ 還在讀取」、
   }
 });
 
-await atest("兩個對話框接力：後打開的在上面（z-index 比先開的高）", async () => {
+await atest("整頁重畫途中真的換頁（hashchange）：下拉不顯示結果、讀屏不念、不改讀取時間", async () => {
+  await load("#/holdings", 375);
+  await sleep(600);
+  win().scrollTo({ top: 0, behavior: "instant" });
+  const slow = await slowData(1500);
+  try {
+    slow.drop();
+    const readAt = $("#read-at").textContent, shown = [];
+    const watch = new (win().MutationObserver)(() => shown.push($(".ptr-txt").textContent));
+    watch.observe($(".ptr"), { childList: true, subtree: true, characterData: true });
+    await swipe($("#view .route"), 0, 300);
+    eq($(".ptr").dataset.state, "loading");
+    await sleep(1200);
+    win().location.hash = "#/analysis";
+    await sleep(3500);
+    await idle();
+    await settle();
+    watch.disconnect();
+    eq(shown.filter((t) => /已更新|部分讀不到|還在讀取/.test(t)), [], "指示器沒出現過結果");
+    eq([$(".ptr").dataset.state, $("#main").style.transform], ["idle", ""], "指示器收起");
+    eq($("#announce").textContent, "", "讀屏沒念");
+    eq($("#read-at").textContent, readAt, "沒有改讀取時間");
+  } finally {
+    slow.restore();
+    frame.style.width = "1280px";
+  }
+});
+
+await atest("兩個對話框接力：後打開的在上面；全部收掉後 z-index 歸回原值，不會越加越高", async () => {
   await load("#/overview", 1280);
   await sleep(400);
   const z = (id) => Number(win().getComputedStyle($(id)).zIndex);
   $("#settings-btn").click();
   await sleep(350);
   const first = z("#settings-dlg");
-  $("#settings-btn").click(); // 關
-  await sleep(350);
-  win().location.hash = "#/data-status";
-  await sleep(500);
-  ok(z("#status-dlg") > first, `後開的資料狀態面板 ${z("#status-dlg")} 應高於先開過的設定 ${first}`);
+  win().location.hash = "#/data-status"; // 設定收起（淡出中）、資料狀態打開
+  await waitFor(() => !$("#status-dlg").hidden, "資料狀態打開", 5000);
+  ok(z("#status-dlg") > first, `接力時後開的 ${z("#status-dlg")} 應高於設定 ${first}`);
   ok(z("#status-scrim") > first, "遮罩也跟著升");
+  await sleep(400);
+  $("#status-dlg .dlg-close").click();
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  for (let i = 0; i < 3; i++) {
+    $("#settings-btn").click();
+    await sleep(350);
+    eq(z("#settings-dlg"), first, `第 ${i + 2} 次打開還是同一個值`);
+    $("#settings-btn").click();
+    await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+  }
 });
 
 await atest("手機「更多」有「設定」：打開同一個對話框、焦點到第一項、Esc 回「更多」", async () => {
