@@ -3,7 +3,7 @@
 import { el, isNum } from "../fmt.js";
 import { DataError } from "../data.js";
 import { errorBox } from "../ui.js";
-import { playOnVisible, discardNumbers, dispose } from "../motion.js";
+import { playOnVisible, discardNumbers, dispose, retireLife } from "../motion.js";
 
 // ── 分類色：顏色跟著標的走，不跟排名；其他標的用灰。只用在 ≥10px 的圖形，不用在文字 ──
 export const CAT = ["009816", "00981A", "VOO", "GOOGL"];
@@ -178,6 +178,6 @@ export function section(parent, build, { lines = 4, label = "讀取中…", cls 
 
 // 一頁的收尾：abort、收掉還在等進場／還在滾的數字、結束各區塊的讀取
 export function endPage(view, boxes) {
-  view.abort();
+  retireLife(view);
   for (const b of boxes) b.cleanup?.();
 }

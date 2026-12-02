@@ -390,6 +390,36 @@ await atest("四頁都沒有印出 null、undefined、false、NaN、[object 這�
   }
 });
 
+// 收尾的 abort() 沒帶 reason 時，瀏覽器會建一個記著呼叫堆疊的 DOMException，堆疊抓著下一頁的容器：整頁重讀幾次就留幾頁
+// （JS 裡量不到回收，所以檢查原因：頁面與元件的收尾一律帶 reason）
+await atest("總覽與四頁換頁、重讀：頁面與元件的收尾 abort() 都帶 reason（舊畫面才收得掉）", async () => {
+  await load("#/overview", 1280);
+  const w = win(), proto = w.AbortController.prototype, real = proto.abort;
+  const bare = [];
+  let total = 0;
+  proto.abort = function (...args) {
+    const from = new w.Error().stack.split("\n")[2] || "";
+    if (/\/js\/(pages\/|motion\.js)/.test(from)) {
+      total++;
+      if (args[0] === undefined) bare.push(from.trim().replace(/^at /, ""));
+    }
+    return real.apply(this, args);
+  };
+  try {
+    for (const hash of ["#/holdings", "#/reports", "#/analysis", "#/opportunity"]) {
+      await go(hash);
+      doc().dispatchEvent(new w.Event("refresh-request"));
+      await sleep(300);
+      await settle();
+      await go("#/overview");
+    }
+    ok(total >= 8, `有攔到收尾（${total} 次）`);
+    eq([...new Set(bare)], [], "沒帶 reason 的收尾");
+  } finally {
+    proto.abort = real;
+  }
+});
+
 // ── 重入：把 window／document／matchMedia 的監聽、計時器、observer 記下來，來回換頁後不能越積越多 ──
 function instrument() {
   const w = win(), live = { window: new Set(), document: new Set(), media: new Set(), timeout: new Set(), interval: new Set(), frame: new Set() };

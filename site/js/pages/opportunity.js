@@ -9,7 +9,7 @@ import { nextDepositDate } from "../discipline.js";
 import { DISCIPLINE as D, NAMES, IS_DEV_CAND } from "../config.js";
 import { el, price, twd, int, pct, tone, shortDate, dateVs, taipeiToday, isNum } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
-import { beginPage, segmented, lifetime } from "../motion.js";
+import { beginPage, segmented, lifetime, retireLife } from "../motion.js";
 import { TIERS, EXPAND_FROM, HORIZONS, tierCrossings, tierReport, baseline, currentEpisode } from "../opportunity.js";
 import { whatIf, WINDOW_DAYS, MIN_DAYS, MIN_DOWN_DAYS, SPLIT_LIMIT, TOP_N, alignCloses, evaluateCandidates, sortRows, rankDiversifiers, rankAggressive, verdict } from "../opportunity.js";
 import { pillRow, fold, dlist, stockCard, sortTable, tableRegion, section, endPage, openOnWide } from "./v2_parts.js";
@@ -396,6 +396,6 @@ async function whatIfCard(signal) {
     out, say,
     el("p", { class: "tiny", id: "whatif-note" }, `只是算術：把你輸入的金額照 ${TARGET_TEXT} 分，不是建議金額，也不會寫進帳本。股數用上面標的價格估（零股、無條件捨去），實際成交價與手續費會不同。`
       + `偏離超過 ±${D.bandPts} 個百分點時，規則是在 4、10 月檢查用新資金補偏低的一檔；這裡一律照 ${TARGET_TEXT} 分。`));
-  c._dispose = () => life.abort();
+  c._dispose = () => retireLife(life);
   return c;
 }

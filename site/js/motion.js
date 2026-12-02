@@ -132,16 +132,19 @@ function observer() {
   }, { threshold: 0.05 });
   return io;
 }
+// 頁面與元件收尾一律用這個，不直接呼叫 abort()：沒有帶 reason 的 abort() 會建一個記著呼叫堆疊的 DOMException，堆疊抓著
+// 正在掛上的下一頁容器，舊頁的 signal 又被舊畫面抓著，一頁串一頁收不掉（整頁重讀幾次就留幾頁）
+export const retireLife = (ctl) => ctl.abort("retired");
 // 一個元件自己的壽命：頁面的 signal abort 時一起結束，元件被換掉時自己 abort（同時把掛在頁面 signal 上的監聽拿掉）。
 // 重新讀取一次重建一批圖，不拿掉的話頁面 signal 上的監聽與它抓著的舊 DOM 會一直累積到離開這一頁
 export function lifetime(parent) {
   const own = new AbortController();
   if (parent?.aborted) {
-    own.abort();
+    retireLife(own);
     return own;
   }
   if (parent) {
-    const follow = () => own.abort();
+    const follow = () => retireLife(own);
     parent.addEventListener("abort", follow, { once: true });
     own.signal.addEventListener("abort", () => parent.removeEventListener("abort", follow), { once: true });
   }
@@ -372,12 +375,12 @@ export function segmented(items, current, pick, label, { radio = false, signal }
   };
   let size = "", attached = false;
   const life = lifetime(signal);
-  box._dispose = () => life.abort();
+  box._dispose = () => retireLife(life);
   if ("ResizeObserver" in window && !life.signal.aborted) { // 已經離開頁面才建出來的：不用看
     const ro = new ResizeObserver(() => {
       // 接上過頁面又被換掉的（重新讀取）就不再看；剛建好還沒接上的要繼續等
       if (!box.isConnected) {
-        if (attached) life.abort();
+        if (attached) retireLife(life);
         return;
       }
       attached = true;

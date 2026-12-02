@@ -3,7 +3,7 @@
 // 規則照 docs/DESIGN.md 5.3：一個 y 軸、2px 線、淡格線、零軸稍深、兩條以上有圖例並在末端標數值、十字線＋深色浮層、
 // 滑鼠／觸控／鍵盤、缺值斷線不內插；每張圖是 role="img" 加一句摘要，另附「看數字」表。
 import { el, isNum, shortDate } from "../fmt.js";
-import { playOnVisible, reduced, tween, cancelTween, lifetime } from "../motion.js";
+import { playOnVisible, reduced, tween, cancelTween, lifetime, retireLife } from "../motion.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...children) => {
@@ -106,7 +106,7 @@ function responsive(wrap, draw, life) {
   const check = () => {
     // 接上過頁面又被換掉的（重新讀取）就不再看；剛建好還沒接上的要繼續等
     if (!wrap.isConnected) {
-      if (attached) life.abort();
+      if (attached) retireLife(life);
       return;
     }
     attached = true;
@@ -174,7 +174,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, sign
   const tip = el("div", { class: "ch-tip", "aria-hidden": "true" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
   const wrap = el("div", { class: "ch-wrap", tabindex: "0", role: "img" }, holder, tip);
-  wrap._dispose = () => life.abort();
+  wrap._dispose = () => retireLife(life);
   const box = el("div", { class: "ch-box" }, wrap, live);
   const say = speaker(live);
   const legend = el("div", { class: "ch-legend" });
@@ -465,7 +465,7 @@ export function barChart({ rows, fmt, label, height = 104, onActive, signal: pag
   const holder = el("div", { class: "ch-svgbox" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
   const wrap = el("div", { class: "ch-wrap bars", tabindex: "0", role: "img" }, holder);
-  wrap._dispose = () => life.abort();
+  wrap._dispose = () => retireLife(life);
   const box = el("div", { class: "ch-box" }, wrap, live);
   const say = speaker(live);
   const ups = rows.filter((r) => r.pnl > 0).length, downs = rows.filter((r) => r.pnl < 0).length;

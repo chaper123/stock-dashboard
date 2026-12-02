@@ -16,7 +16,7 @@ import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
 import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares } from "../fmt.js";
 import { errorBox, notice } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
-import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers } from "../motion.js";
+import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers, retireLife } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
 import { CAT, catVar, sw, byCat, compbarEl } from "./v2_parts.js";
 import { updateBanner, registerReload, reload, latestStatus } from "../shell.js";
@@ -974,7 +974,7 @@ export function render(root, ctx = {}) {
 
 // 收尾：換頁前呼叫。還在路上的讀取回來後看到 signal 已 abort，就不再碰畫面
 function leave(view) {
-  view.abort();
+  retireLife(view);
   if (life !== view) return;
   heroSeq++; // 晚回來的主角卡、走勢圖當成舊的
   registerReload(null);
