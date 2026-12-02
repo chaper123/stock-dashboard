@@ -290,17 +290,6 @@ table.nowrap td { white-space: nowrap; }
 .md-plain { white-space: pre-wrap; font: inherit; font-size: .88rem; }
 .date-head { font-size: .9rem; color: var(--ink-2); margin: 18px 0 8px; font-weight: 600; }
 
-/* K 線 */
-.chip-row { display: flex; gap: 10px; align-items: baseline; }
-.chip-row > .tiny { flex: 0 0 2.5em; }
-.chip-row .chips { margin: 3px 0; }
-.chart-box { position: relative; height: 380px; margin-top: 8px; }
-@media (min-width: 700px) { .chart-box { height: 480px; } }
-.chart-legend { font-size: .82rem; color: var(--ink-2); display: flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 6px; }
-.chart-legend .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 4px; }
-.chart-legend .bx { display: inline-block; width: 12px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
-.ohlc { font-size: .85rem; font-variant-numeric: tabular-nums; min-height: 1.4em; }
-
 /* 決策鏈 */
 .chain { counter-reset: st; position: relative; }
 .station { position: relative; padding-left: 44px; margin-bottom: 14px; }
@@ -360,16 +349,6 @@ td .lt { margin-top: 0; }
 details.card.more > summary { padding: 0; }
 .chain-hl { margin: 0 0 6px; padding-left: 20px; }
 .chain-hl li { margin: 4px 0; }
-
-/* K 線副圖（RSI、KDJ）打開時加高 */
-.chart-box.with-ind { height: 520px; }
-@media (min-width: 700px) { .chart-box.with-ind { height: 640px; } }
-/* 副圖切換與技術面白話（2026-11-07） */
-.ind-row { gap: 8px; margin-top: 6px; align-items: center; }
-.ind-row .chips { margin: 0; }
-.ta-read { margin-top: 10px; }
-.ta-read > strong { font-size: .95rem; }
-.ind-read { display: block; color: var(--ink-2); }
 
 /* 新聞：一則一行（點開看明細） */
 .ev1 { border-top: 1px solid var(--line); }

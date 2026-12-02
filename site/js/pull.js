@@ -9,7 +9,7 @@ import { reduced } from "./motion.js";
 
 export const THRESHOLD = 64, MAX = 96, HOLD = 52, SLOP = 10;
 // 起點在這些東西裡面，手勢是它們自己的（橫捲、拖曳、輸入、圖表）
-const OWN = 'input, textarea, select, [contenteditable], [role="slider"], table, .table-wrap, .chips, .ftabs, .seg, [role="tablist"], [role="radiogroup"], .lw-box, .chart-box, .ch-wrap, canvas';
+const OWN = 'input, textarea, select, [contenteditable], [role="slider"], table, .table-wrap, .chips, .ftabs, .seg, [role="tablist"], [role="radiogroup"], .chart-box, .ch-wrap, canvas';
 const wide = () => window.matchMedia("(min-width: 1200px)").matches;
 const modalOpen = () => !!document.querySelector("#more-sheet.open, #settings-dlg.open, #status-dlg.open, dialog[open]");
 

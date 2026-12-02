@@ -901,7 +901,7 @@ await atest("下拉：不到門檻、頁面不在最上面、橫向、往上、�
 
 await atest("下拉：起點在表格、膠囊列、圖表、滑桿、輸入框裡不觸發（總覽、新聞、持倉、資產、試算）", async () => {
   const spots = [["#/overview", ".table-wrap, table"], ["#/overview", ".seg"], ["#/news", ".ftabs"], ["#/holdings", ".table-wrap, table"],
-    ["#/assets", ".lw-box, .ch-wrap, canvas"], ["#/calc", 'input[type="range"]'], ["#/record", "input, select"]];
+    ["#/assets", ".ch-wrap"], ["#/calc", 'input[type="range"]'], ["#/record", "input, select"]];
   for (const [hash, sel] of spots) {
     const p = await pullSetup(hash);
     try {

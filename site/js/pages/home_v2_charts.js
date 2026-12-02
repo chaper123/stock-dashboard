@@ -22,7 +22,7 @@ const moveWord = (v) => (v > 0 ? "上漲" : v < 0 ? "下跌" : "持平");
 let uid = 0;
 
 // 給讀屏軟體的朗讀區：至少隔 300ms 才換一次，連按方向鍵時只唸最後停下的那天
-function speaker(node) {
+export function speaker(node) {
   let last = 0, timer = 0;
   return (message) => {
     clearTimeout(timer);
@@ -88,6 +88,7 @@ function interact(wrap, tip, { count, idxAt, show, hide, signal }) {
   wrap.addEventListener("focus", () => count() && active < 0 && set(count() - 1));
   wrap.addEventListener("blur", off);
   wrap.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt+← 是瀏覽器的上一頁，不攔
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (step) set((active < 0 ? count() - 1 : active) + step);
     else if (e.key === "Home") set(0);

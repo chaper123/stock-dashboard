@@ -14,7 +14,7 @@ const ROUTES = {
   // 機會頁不放進導覽（九個已滿），從分析頁與首頁市場狀態卡連過來；導覽亮「分析」
   opportunity: { title: "機會", nav: "analysis", fresh: true, load: () => import("./pages/opportunity.js") },
   reports: { title: "報告歷史", fresh: true, load: () => import("./pages/reports.js") },
-  charts: { title: "K 線", load: () => import("./pages/charts.js") },
+  charts: { title: "K 線", fresh: true, load: () => import("./pages/charts.js") },
 };
 // 舊網址：原本的「資金」頁改名「試算」（2026-11-17），#/funds 打開就是試算
 const ALIASES = { funds: "calc" };
@@ -118,7 +118,7 @@ async function route({ first = false, reload = false } = {}) {
     view.style.minHeight = reload ? `${view.offsetHeight}px` : restore ? `${restore.h}px` : "";
     // 總覽的版面（.bento）自己管寬度與間距，v2.css 裡舊版面的修補不套在它身上
     view.classList.toggle("home", key === "overview");
-    // 已換成第 3 段新版面的頁面（reports、analysis、opportunity、holdings）自己管寬度與間距，v2.css 裡舊版面的修補同樣不套
+    // 已換成新版面的頁面（ROUTES 裡 fresh 的）自己管寬度與間距，v2.css 裡舊版面的修補同樣不套
     view.classList.toggle("fresh", !!ROUTES[key].fresh);
     view.replaceChildren(box);
     if (first || reload) return;

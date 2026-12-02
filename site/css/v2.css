@@ -1037,6 +1037,49 @@
   .v2 .asset-hero .chart-ctl .seg[aria-label="期間"] button { padding: 0 2px; }
 }
 
+/* K 線頁（第 4 段）：標的兩排切換鈕、圖、圖例、副圖、看數字 */
+.k-pick { display: grid; gap: 8px; }
+.k-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.k-mkt { flex: none; font-size: var(--fs-sub); color: var(--muted-ink); }
+.k-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
+.k-scroll::-webkit-scrollbar { display: none; }
+.k-scroll.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+/* 不能被擠窄（按鈕有 min-width，格線會照它縮到字疊在一起）：照字寬排，放不下就橫捲 */
+.k-scroll > .seg:where(:not(fieldset)) { width: max-content; max-width: none; }
+.k-card[aria-busy="true"] { opacity: .6; }
+.v2 .kc-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-bottom: 4px; }
+.k-card .ohlc { margin: 4px 0 8px; min-height: 3em; font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
+.k-card .ind-read { display: block; color: var(--ink-2); }
+/* .chart-box：下拉重新整理（pull.js）不從圖上開始 */
+.k-chart { position: relative; height: 380px; margin-top: 8px; border-radius: var(--r-xs); }
+.k-chart.with-ind { height: 520px; }
+@media (min-width: 768px) {
+  .k-chart { height: 480px; }
+  .k-chart.with-ind { height: 640px; }
+}
+/* 手機：垂直滑動是捲頁，水平拖曳才移動十字線 */
+@media (max-width: 767px) { .k-chart { touch-action: pan-y; } }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: var(--fs-sub); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.chart-legend .sw { display: inline-block; width: 18px; height: 3px; margin-right: 4px; vertical-align: 3px; border-radius: 2px; background: var(--ink); }
+.chart-legend .sw.dashed { height: 0; border-radius: 0; background: none; border-top: 3px dashed var(--brand); }
+.chart-legend .k-mark { color: var(--warn-ink); }
+.k-ind { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.k-ind > .tiny { flex: none; }
+/* 副圖六選一：窄的時候 3×2，寬的時候一排 */
+.k-card { container-type: inline-size; }
+.seg.ind-seg { display: grid; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1 1 auto; border-radius: var(--r-3); }
+.v2 .seg.ind-seg button { border-radius: var(--r-ctl); padding: 0 4px; }
+.ind-seg .seg-pill i:nth-child(1) { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.ind-seg .seg-pill i:nth-child(3) { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
+@container (min-width: 480px) { .seg.ind-seg { grid-template-columns: repeat(6, auto); flex: 0 1 auto; border-radius: var(--r-pill); } }
+.ta-read { margin-bottom: 10px; }
+.v2 .k-numbers h3 { margin: 6px 0; }
+.v2 .k-numbers tbody th { font-weight: 400; text-align: left; color: var(--ink); background: none; white-space: nowrap; }
+.v2 .k-numbers th, .v2 .k-numbers td { font-size: var(--fs-sub); }
+@media (max-width: 359px) {
+  .k-period .seg button { padding: 0 4px; }
+}
+
 /* ══ 動態（DESIGN 5.1）══
    全部放在這裡：只有系統沒有要求減少動態、而且根元素沒有 .motion-off（頁內開關、?reduce）時才生效。
    不是先動再關掉；沒有這一段時，每個元件本來就停在最終狀態。 */

@@ -362,7 +362,9 @@ export function segmented(items, current, pick, label, { radio = false, signal }
   // 用小數量（縮放 125%、150% 才不會偏半格）；位置取中心點，按下去的 scale 才不會算進來
   const place = (animate) => {
     const b = buttons.get(active);
-    if (!b || !b.offsetWidth) return;
+    // 這一組裡沒有選中的（K 線的台股、美股兩排共用一個選擇）：底色收掉
+    if (!b) return pill.classList.remove("on");
+    if (!b.offsetWidth) return;
     const size = getComputedStyle(b), edge = getComputedStyle(box);
     const w = parseFloat(size.width), h = parseFloat(size.height);
     const r = b.getBoundingClientRect(), base = box.getBoundingClientRect();

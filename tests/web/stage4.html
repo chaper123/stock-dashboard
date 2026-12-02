@@ -7,7 +7,7 @@
 <iframe id="site" title="受測網站" style="width:375px;height:800px;border:1px solid #888"></iframe>
 <script type="module">
 import { atest, eq, ok, near, report } from "./harness.js";
-import { fixtureFetch, DATES, LAST, BASIS, POOL, OPENING, DEPOSITS, BUYS_SINCE, INCOME_SINCE } from "./fixtures/assets_data.js";
+import { fixtureFetch, DATES, CLOSE, TRADES, LAST, BASIS, POOL, OPENING, DEPOSITS, BUYS_SINCE, INCOME_SINCE } from "./fixtures/assets_data.js";
 
 const frame = document.getElementById("site");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -386,6 +386,298 @@ await atest("資料安全：資產頁用到的原始碼沒有 innerHTML 類寫�
     const code = (await res.text()).split("\n").map((line) => line.replace(/(^|\s)\/\/.*$/, "")).join("\n");
     eq(code.match(/innerHTML|outerHTML\s*=|insertAdjacentHTML|document\.write|\beval\(|new Function/g), null, file);
     eq(code.match(/https?:\/\/(?!www\.w3\.org)[^"'`\s]+/g), null, `${file} 的外部網址`);
+  }
+});
+
+// ── K 線頁 ──
+// 日線、交易紀錄用假資料（NVDA 等四檔故意沒有 → 404）；畫圖函式庫照正式站從 jsdelivr 載入
+const kBox = () => $("#view .k-chart");
+const ohlc = () => $("#view .ohlc").textContent;
+const kSeg = (label) => $$(`#view .seg[aria-label="${label}"] button`);
+const kBtn = (label, text) => kSeg(label).find((b) => b.textContent === text);
+const pressed = (label) => kSeg(label).filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+const chartDrawn = () => !!$("#view .k-chart canvas") && !$("#view .k-card").hasAttribute("aria-busy");
+const loadChart = async (hash, width = 1280, query = "&reduce") => {
+  await load(hash, width, query);
+  await waitFor(chartDrawn, "K 線畫好");
+  await sleep(200);
+};
+const press = async (key, extra = {}) => {
+  const e = new (win().KeyboardEvent)("keydown", { key, bubbles: true, cancelable: true, ...extra });
+  kBox().dispatchEvent(e);
+  await sleep(60);
+  return e;
+};
+const slash = (d) => d.replaceAll("-", "/");
+const mean = (list) => list.reduce((s, x) => s + x, 0) / list.length;
+const noLogo = (list) => list.filter((s) => !s.startsWith("a.「」35×19")); // 函式庫自帶的出處標誌
+const lwRows = () => kBox().querySelectorAll("table tr").length;
+
+await atest("K 線：一個 h1、新版面、兩排標的、期間 5 個預設 6 個月、副圖 6 個、免責與口徑句、沒有警告", async () => {
+  localStorage.removeItem("charts.indicators");
+  await loadChart("#/charts");
+  eq($$("h1").length, 1, "h1");
+  ok($("#view").classList.contains("fresh"), "沒有 .fresh");
+  eq(kSeg("台股標的").map((b) => b.textContent), ["009816", "00981A"]);
+  eq(kSeg("美股標的").map((b) => b.textContent), ["VOO", "GOOGL", "NVDA", "TSLA", "SPCX", "AAPL"]);
+  eq([pressed("台股標的"), pressed("美股標的")], [["009816"], []]);
+  ok($$("#view .k-pick button").every((b) => b.type === "button"), "標的要是真的按鈕");
+  eq(kSeg("期間").map((b) => b.textContent), ["1 個月", "3 個月", "6 個月", "1 年", "全部"]);
+  eq(pressed("期間"), ["6 個月"]);
+  eq(kSeg("副圖").map((b) => b.textContent), ["關", "成交量", "MACD", "DMI", "乖離率", "RSI"]);
+  eq($(".kc-title").textContent, "009816 凱基台灣TOP50");
+  const text = $("#view").textContent;
+  for (const s of ["依自訂規則的訊號，不是投資建議", "技術指標只描述現況，不預測", "不是配置紀律的一部分", "箭頭是交易紀錄的成交"]) ok(text.includes(s), `缺「${s}」`);
+  eq([kBox().getAttribute("role"), kBox().getAttribute("tabindex")], ["img", "0"]);
+  ok($(`#${kBox().getAttribute("aria-describedby")}`).textContent.includes("Esc"), "鍵盤說明");
+  eq($$("#view .notice").map((n) => n.textContent), [], "警告");
+});
+
+await atest("K 線：讀數列、圖例（均線與成交筆數）、摘要句都跟假資料算出來的一樣", async () => {
+  const F = await mod("fmt.js");
+  const closes = CLOSE["009816"], n = DATES.length;
+  const o = closes[n - 2], c = closes[n - 1];
+  ok(ohlc().startsWith(`${slash(LAST)}　開 ${F.price(o)}`), ohlc());
+  ok(ohlc().includes(`收 ${F.price(c)}`), ohlc());
+  const ma = (len) => F.price(+(+mean(closes.slice(-len)).toFixed(4)).toFixed(2));
+  eq($$(".chart-legend > span").map((s) => s.textContent),
+    [`MA20 ${ma(20)}`, `MA60 ${ma(60)}`, `▲ 成交 ${TRADES.filter((t) => t.code === "009816").length} 筆`]);
+  const a = closes[n - 130], chg = ((c - a) / a) * 100;
+  eq(kBox().getAttribute("aria-label"),
+    `009816 凱基台灣TOP50 日 K 線圖，期間 6 個月：${slash(DATES[n - 130])} 到 ${slash(LAST)}，收盤 ${F.price(a)} 到 ${F.price(c)}，${chg > 0 ? "上漲" : "下跌"} ${Math.abs(chg).toFixed(2)}%。`);
+});
+
+await atest("K 線：「看數字」收合——技術面＋20 列數據表（caption、欄與列的 scope、可用鍵盤捲的 region）", async () => {
+  const folded = $("#view details.k-numbers");
+  eq($("summary", folded).textContent, "看數字（技術面、最近 20 個交易日）");
+  ok(!folded.open, "預設收起");
+  ok($(".ta-read h3", folded).textContent.startsWith("技術面（"), "技術面");
+  ok($$(".ta-read dt", folded).length >= 3, "技術面項目");
+  const t = $("table", folded);
+  ok($("caption", t), "caption");
+  ok($$("thead th", t).every((th) => th.getAttribute("scope") === "col"), "欄 scope");
+  eq($$("tbody tr", t).length, 20);
+  ok($$("tbody tr", t).every((tr) => tr.firstElementChild.tagName === "TH" && tr.firstElementChild.getAttribute("scope") === "row"), "列 scope");
+  eq($("tbody th", t).textContent, LAST);
+  const region = t.closest(".table-wrap");
+  eq([region.getAttribute("role"), region.getAttribute("tabindex")], ["region", "0"]);
+  ok(region.getAttribute("aria-label").includes("009816"), "region 名稱");
+});
+
+await atest("K 線：每個期間的摘要起點、Home、End 一致", async () => {
+  const A = await mod("assets.js");
+  const keys = { "1 個月": "1m", "3 個月": "3m", "1 年": "1y", 全部: "all" };
+  for (const name of ["1 個月", "3 個月", "1 年", "全部", "6 個月"]) {
+    kBtn("期間", name).click();
+    await sleep(250);
+    const from = name === "6 個月" ? DATES[DATES.length - 130] : DATES.find((d) => d >= A.periodStart(keys[name], DATES[0], LAST));
+    ok(kBox().getAttribute("aria-label").includes(`期間 ${name}：${slash(from)} 到 ${slash(LAST)}`), `${name}：${kBox().getAttribute("aria-label")}`);
+    await press("Home");
+    eq(ohlc().slice(0, 10), slash(from), `${name} Home`);
+    await press("End");
+    eq(ohlc().slice(0, 10), slash(LAST), `${name} End`);
+    await press("Escape");
+  }
+});
+
+await atest("K 線：鍵盤——←／→ 逐根並播報（含上漲／下跌）、Esc 回到最後一天、Alt+← 不攔", async () => {
+  const last = ohlc();
+  const e = await press("ArrowLeft");
+  ok(e.defaultPrevented, "方向鍵要攔下（不捲頁）");
+  eq(ohlc().slice(0, 10), slash(DATES.at(-2)));
+  await press("ArrowLeft");
+  eq(ohlc().slice(0, 10), slash(DATES.at(-3)));
+  await press("ArrowRight");
+  eq(ohlc().slice(0, 10), slash(DATES.at(-2)));
+  await sleep(450);
+  const said = $("#view .k-card [aria-live]").textContent;
+  ok(said.startsWith(slash(DATES.at(-2))) && /上漲|下跌|持平/.test(said), said);
+  await press("Escape");
+  eq(ohlc(), last, "Esc");
+  const alt = await press("ArrowLeft", { altKey: true });
+  eq([alt.defaultPrevented, ohlc()], [false, last], "Alt+←");
+});
+
+await atest("K 線：換標的留在同一頁——網址跟著換、同一張圖、另一排的底色收掉、焦點不跳走、有播報", async () => {
+  const box = kBox(), card = $("#view .k-card");
+  const voo = kBtn("美股標的", "VOO");
+  voo.focus();
+  voo.click();
+  await waitFor(() => chartDrawn() && $(".kc-title").textContent.startsWith("VOO"), "換成 VOO");
+  await sleep(100);
+  eq(win().location.hash, "#/charts/VOO");
+  ok(kBox() === box && $("#view .k-card") === card, "不整頁重畫");
+  eq(doc().activeElement === voo, true, "焦點");
+  eq([pressed("台股標的"), pressed("美股標的")], [[], ["VOO"]]);
+  eq($('#view .seg[aria-label="台股標的"] .seg-pill').classList.contains("on"), false, "台股那排的底色");
+  eq($$('#view [role="status"]').map((n) => n.textContent).filter((t) => t.startsWith("已換成")), ["已換成 VOO 先鋒標普500 ETF"]);
+  ok($(".chart-legend").textContent.includes("MA50") && $(".chart-legend").textContent.includes("MA200"), "美股均線");
+  ok($(".chart-legend").textContent.includes("MA200 資料不足"), "假資料不到 200 根");
+  eq($$("#view .k-numbers thead th")[6].textContent, "MA50");
+});
+
+await atest("K 線：副圖——同一張圖加一格、關掉收回；選擇記在這個瀏覽器", async () => {
+  const box = kBox(), rows = lwRows(), h = box.getBoundingClientRect().height;
+  for (const [name, word] of [["成交量", "20 日均量"], ["MACD", "DIF"], ["DMI", "ADX"], ["乖離率", "乖離 MA50"], ["RSI", "RSI14"]]) {
+    kBtn("副圖", name).click();
+    await sleep(250);
+    ok(ohlc().includes(word), `${name}：${ohlc()}`);
+    ok(lwRows() > rows, `${name} 沒有第二格`);
+    ok(box.getBoundingClientRect().height > h, `${name} 沒有加高`);
+  }
+  eq(localStorage.getItem("charts.indicators"), "rsi");
+  kBtn("副圖", "關").click();
+  await sleep(250);
+  eq([lwRows(), box.getBoundingClientRect().height, kBox() === box], [rows, h, true], "關掉後");
+  localStorage.removeItem("charts.indicators");
+});
+
+await atest("K 線：換深淺色——圖的底色跟著換，看的範圍不變", async () => {
+  const root = doc().documentElement, before = root.dataset.theme;
+  const painted = (rgb) => $$("#view .k-chart canvas").some((c) => {
+    if (c.width < 200 || c.height < 200) return false;
+    const [r, g, b, a] = c.getContext("2d").getImageData(3, 3, 1, 1).data;
+    return a === 255 && r === rgb[0] && g === rgb[1] && b === rgb[2];
+  });
+  const set = async (theme) => {
+    root.dataset.theme = theme;
+    doc().dispatchEvent(new (win().Event)("themechange"));
+    await sleep(500);
+  };
+  kBtn("期間", "3 個月").click();
+  await sleep(250);
+  await press("Home");
+  const first = ohlc().slice(0, 10);
+  await press("Escape");
+  await set("dark");
+  ok(painted([20, 24, 34]), "深色底 #141822");
+  await set("light");
+  ok(painted([255, 255, 255]), "淺色底");
+  await press("Home");
+  eq(ohlc().slice(0, 10), first, "範圍");
+  await press("Escape");
+  if (before) root.dataset.theme = before;
+  else delete root.dataset.theme;
+  doc().dispatchEvent(new (win().Event)("themechange"));
+  kBtn("期間", "6 個月").click();
+  await sleep(250);
+});
+
+await atest("K 線：日線讀不到——寫原因加重試、舊標的的圖不留著；換回來照常", async () => {
+  kBtn("美股標的", "NVDA").click();
+  await waitFor(() => $("#view .k-host .notice.err"), "錯誤框");
+  ok($("#view .k-host .notice.err").textContent.includes("NVDA 日線"), "原因");
+  eq($("#view .k-host button").getAttribute("aria-label"), "重試：NVDA 的 K 線");
+  ok(!$("#view .k-card"), "舊圖不能留在 NVDA 底下");
+  eq(pressed("美股標的"), ["NVDA"]);
+  kBtn("台股標的", "009816").click();
+  await waitFor(() => $("#view .k-card") && chartDrawn(), "回到 009816");
+  await sleep(300);
+  ok($(".kc-title").textContent.startsWith("009816"), "標題");
+  ok(!$("#view .k-host .notice.err"), "錯誤框收掉");
+  await press("Home");
+  eq(ohlc().slice(0, 10), slash(DATES[DATES.length - 130]), "圖照常可用");
+  await press("Escape");
+});
+
+await atest("K 線：深連結 #/charts/00981A 直接選到那一檔", async () => {
+  await loadChart("#/charts/00981A");
+  eq([pressed("台股標的"), $(".kc-title").textContent.startsWith("00981A")], [["00981A"], true]);
+});
+
+for (const width of [375, 320]) {
+  await atest(`K 線：${width} 寬不橫捲、可點元件 ≥44px（函式庫的出處標誌除外）、手機的圖不吃垂直滑動`, async () => {
+    await loadChart("#/charts", width);
+    for (const d of $$("#view details")) d.open = true;
+    await sleep(300);
+    noHScroll();
+    eq(noLogo(smallTargets()), [], "小於 44px");
+    eq(win().getComputedStyle(kBox()).touchAction, "pan-y");
+    eq(Math.round(kBox().getBoundingClientRect().height), 380);
+  });
+}
+
+await atest("K 線：手機點一下移十字線、水平拖曳跟著走、點別處收起", async () => {
+  await loadChart("#/charts", 375);
+  const last = ohlc(), r = kBox().getBoundingClientRect();
+  const touch = (type, x, y, target = kBox()) => target.dispatchEvent(new (win().PointerEvent)(type, { pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  touch("pointerdown", r.left + r.width * 0.3, r.top + 100);
+  touch("pointerup", r.left + r.width * 0.3, r.top + 100);
+  await sleep(150);
+  const picked = ohlc();
+  ok(picked !== last, `點一下要換到那一天：${picked}`);
+  touch("pointerdown", r.left + r.width * 0.3, r.top + 100);
+  touch("pointermove", r.left + r.width * 0.6, r.top + 104);
+  await sleep(150);
+  ok(ohlc().slice(0, 10) > picked.slice(0, 10), `水平拖曳往右＝往後的日期：${picked.slice(0, 10)}→${ohlc().slice(0, 10)}`);
+  touch("pointerup", r.left + r.width * 0.6, r.top + 104);
+  touch("pointerdown", 5, 5, $(".chart-legend"));
+  await sleep(100);
+  eq(ohlc(), last, "點別處收起");
+});
+
+await atest("K 線：?reduce 的文字跟有動態時一樣，而且沒有任何動畫在跑", async () => {
+  const texts = {};
+  for (const [key, query] of [["move", ""], ["reduce", "&reduce"]]) {
+    localStorage.removeItem("motion");
+    await loadChart("#/charts", 1280, query);
+    await sleep(2600);
+    for (const d of $$("#view details")) d.open = true;
+    await sleep(600);
+    const root = $("#view").cloneNode(true);
+    for (const n of root.querySelectorAll("[role=status], [aria-live], style")) n.remove();
+    texts[key] = root.textContent.replace(/\s+/g, "");
+    if (key === "reduce") eq($("#view").getAnimations({ subtree: true }).length, 0, "動畫數");
+  }
+  eq(texts.move === texts.reduce, true, `兩種模式文字不同（長度 ${texts.move.length}／${texts.reduce.length}）`);
+});
+
+await atest("K 線：直接重讀 8 次，節點、監聽、計時器、ResizeObserver 不增加", async () => {
+  await loadChart("#/charts");
+  const count = instrument();
+  const once = async () => {
+    await reloadOnce();
+    await waitFor(chartDrawn, "重讀後畫好");
+  };
+  for (let i = 0; i < 2; i++) await once();
+  await sleep(2000);
+  const before = count();
+  for (let i = 0; i < 8; i++) await once();
+  await sleep(2000);
+  eq(grown(before, count()), [], "增加的項目");
+  eq($$("#view .k-chart").length, 1, "圖只有一張");
+});
+
+await atest("K 線 ↔ 總覽來回 8 次，監聽、計時器、ResizeObserver、節點不增加；離開後換主題不出錯", async () => {
+  await loadChart("#/charts");
+  const count = instrument();
+  const errors = [];
+  win().addEventListener("error", (e) => errors.push(String(e.message)));
+  const round = async () => {
+    await go("#/overview");
+    doc().dispatchEvent(new (win().Event)("themechange"));
+    await go("#/charts");
+    await waitFor(chartDrawn, "畫好");
+  };
+  await round();
+  await round();
+  await sleep(2000);
+  const before = count();
+  for (let i = 0; i < 8; i++) await round();
+  await sleep(2000);
+  eq(grown(before, count()), [], "增加的項目");
+  eq(errors, [], "主控台錯誤");
+});
+
+await atest("資料安全：K 線頁的原始碼沒有 innerHTML 類寫法；外部網址只有原本那支固定版本＋SRI 的圖表函式庫", async () => {
+  for (const file of ["pages/charts.js", "pages/charts_draw.js", "lw.js"]) {
+    const res = await fetch(`/site/js/${file}`, { cache: "no-store" });
+    ok(res.ok, `讀不到 ${file}`);
+    const code = (await res.text()).split("\n").map((line) => line.replace(/(^|\s)\/\/.*$/, "")).join("\n");
+    eq(code.match(/innerHTML|outerHTML\s*=|insertAdjacentHTML|document\.write|\beval\(|new Function/g), null, file);
+    eq(code.match(/https?:\/\/(?!www\.w3\.org)[^"'`\s]+/g),
+      file === "lw.js" ? ["https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"] : null, `${file} 的外部網址`);
+    if (file === "lw.js") ok(code.includes("s.integrity = LW_SRI"), "要帶 SRI");
   }
 });
 
