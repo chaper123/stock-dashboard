@@ -795,7 +795,7 @@
 .v2 .hl.flagged::before { background: var(--crit); color: var(--bg); }
 /* 短標籤（4～5 個字）不要被右邊的長數值擠成一個字一行 */
 .v2 #view:not(.home, .fresh) .kv .k { min-width: 5em; }
-/* 手機：新版把收合列排成 flex 後原生的 ▸ 會不見；舊版頁面靠它看出可以點開。.ev1、.report-item 本來就沒有箭頭 */
+/* 手機：新版把收合列排成 flex 後原生的 ▸ 會不見；舊版頁面靠它看出可以點開。.ev1 本來就沒有箭頭；.report-item 的記號在下面另外畫 */
 @media (max-width: 767px) { .v2 #view:not(.home, .fresh) details:not(.ev-d, .ev1, .report-item) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
 /* 跟新版元件撞名的舊 class：新聞頁的 .n（總經格標題、分頁則數）、.ev-list */
 .v2 .mt .n, .v2 .ftab .n { white-space: normal; }
@@ -892,7 +892,9 @@
 .v2 .date-head { margin: 0; font-size: 15px; color: var(--ink-2); }
 .day-body { display: grid; gap: 10px; padding: 2px 0 10px; }
 .v2 .report-item { margin: 0; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); }
-.v2 .report-item > summary { min-height: var(--touch-min); }
+.v2 .report-item > summary { min-height: var(--touch-min); position: relative; padding-right: 40px; }
+.v2 .report-item > summary::after { content: "＋"; position: absolute; top: 12px; right: 14px; color: var(--ink-2); }
+.v2 .report-item[open] > summary::after { content: "－"; }
 .report-item .marks { margin: 6px 0 2px; }
 .report-item .badge.b-warn::before { content: "▲ "; }
 .v2 .md { background: var(--card); border-radius: 0 0 var(--r-3) var(--r-3); font-size: 15px; line-height: 1.7; }
@@ -931,6 +933,12 @@
 .cand-list .scards { margin-top: 6px; }
 .v2 details.more > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; min-height: 36px; display: flex; align-items: center; }
 @media (max-width: 767px) { .v2 details.more > summary { min-height: var(--touch-min); } }
+/* 收合列的記號（比照 .fold-inline）：display:flex 會讓原生的 ▸ 不見，要自己畫。list-style 是給舊版頁面手機改回 list-item 時用，才不會出現兩個記號。
+   標題本身用 ::before 畫狀態圖示的（.st-off）記號放後面 */
+.v2 details.more > summary, .v2 .sc-more > summary { list-style: none; gap: 6px; }
+.v2 details.more > summary::-webkit-details-marker, .v2 .sc-more > summary::-webkit-details-marker { display: none; }
+.v2 details.more > summary:not(.st-off)::before, .v2 .sc-more > summary::before, .v2 details.more > summary.st-off::after { content: "＋"; }
+.v2 details.more[open] > summary:not(.st-off)::before, .v2 .sc-more[open] > summary::before, .v2 details.more[open] > summary.st-off::after { content: "－"; }
 /* 三種做法：同一份 DOM。手機用切換鈕一次顯示一個面板，桌面三欄並列、切換鈕不顯示 */
 .ap-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
 .ap { min-width: 0; }

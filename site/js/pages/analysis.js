@@ -39,10 +39,11 @@ export function render(root, ctx = {}) {
 export function riskPills(risks) {
   const n = (l) => risks.filter((r) => r.light === l).length;
   const red = n("red"), yellow = n("yellow"), hit = red + yellow;
+  const judged = risks.length - n("gray"); // 評估過的項數：資料不足的不算；一項都沒評估到就不出綠膠囊
   return [
     hit > 0
       ? { kind: red ? "crit" : "stale", text: `風險燈號：${hit} 項觸發（${[red && `紅燈 ${red}`, yellow && `黃燈 ${yellow}`].filter(Boolean).join("、")}）` }
-      : { kind: "ok", text: `風險燈號：沒有條件觸發（共 ${risks.length} 項）` },
+      : judged > 0 && { kind: "ok", text: `風險燈號：沒有條件觸發（評估 ${judged} 項）` },
     n("partial") > 0 && { kind: "partial", text: `${n("partial")} 項只評估了部分條件` },
     n("gray") > 0 && { kind: "gray", text: `${n("gray")} 項資料不足或讀不到` },
     n("info") > 0 && { kind: "info", text: `${n("info")} 項提醒` },

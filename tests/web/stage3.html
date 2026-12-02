@@ -160,7 +160,7 @@ await atest("分析：一個 h1、新版面、免責行；摘要列一行講完�
   ok($("#view").classList.contains("fresh"), "沒有 .fresh");
   eq($$("#view h1").length, 0, "頁內不能有 h1");
   const t = $(".pill-row").textContent;
-  ok(/風險燈號：(沒有條件觸發（共 \d+ 項）|\d+ 項觸發（)/.test(t), t);
+  ok(/風險燈號：(沒有條件觸發（評估 \d+ 項）|\d+ 項觸發（)|項資料不足或讀不到/.test(t), t);
   eq($(".pill-row").getAttribute("aria-label"), "風險燈號摘要");
   const checkup = await win().eval('import("/site/js/checkup.js")');
   ok($("#view").textContent.includes(checkup.LIGHT_NOTE), "燈號說明（LIGHT_NOTE）要原文放在風險燈號卡裡");
@@ -170,12 +170,47 @@ await atest("分析：一個 h1、新版面、免責行；摘要列一行講完�
 await atest("分析：riskPills 兩種狀態的措辭（沒觸發 vs 有觸發），綠燈不寫成「安全」「正常」", async () => {
   const a = await win().eval('import("/site/js/pages/analysis.js")');
   const none = a.riskPills([{ light: "green" }, { light: "green" }, { light: "partial" }, { light: "gray" }]);
-  eq(none[0].text, "風險燈號：沒有條件觸發（共 4 項）");
+  eq(none[0].text, "風險燈號：沒有條件觸發（評估 3 項）");
   eq([none[1].text, none[2].text], ["1 項只評估了部分條件", "1 項資料不足或讀不到"]);
   const hit = a.riskPills([{ light: "red" }, { light: "yellow" }, { light: "yellow" }, { light: "green" }]);
   eq(hit[0].text, "風險燈號：3 項觸發（紅燈 1、黃燈 2）");
   eq(hit[0].kind, "crit");
   ok(![...none, ...hit].some((x) => x && /安全|正常/.test(x.text)), "不能寫安全／正常");
+});
+
+await atest("分析：riskPills 的綠膠囊只算評估過的項數；全部資料不足時不出綠膠囊", async () => {
+  const a = await win().eval('import("/site/js/pages/analysis.js")');
+  const pills = (...lights) => a.riskPills(lights.map((light) => ({ light }))).filter(Boolean).map((x) => `${x.kind}｜${x.text}`);
+  eq(pills("green", "green", "green", "green", "gray"), ["ok｜風險燈號：沒有條件觸發（評估 4 項）", "gray｜1 項資料不足或讀不到"], "有一項資料不足");
+  eq(pills("gray", "gray", "gray"), ["gray｜3 項資料不足或讀不到"], "全部資料不足");
+});
+
+// 收合列看得出可以點：看得到的 summary 要有原生記號，或 ::before／::after 畫的記號
+const unmarked = () => $$("#view summary").filter((s) => s.getClientRects().length).filter((s) => {
+  const css = (pseudo) => win().getComputedStyle(s, pseudo);
+  const own = css(null), mark = /＋|－|▸|▾/;
+  const native = own.display === "list-item" && own.listStyleType !== "none";
+  return !native && !mark.test(css("::before").content) && !mark.test(css("::after").content);
+}).map((s) => `${s.parentElement.className}「${s.textContent.trim().slice(0, 20)}」`);
+
+await atest("四頁的收合列都有 ＋／－ 或 ▸ 記號（375 與 1280，含展開後裡面的）；手機點擊區 ≥44px", async () => {
+  for (const width of [375, 1280]) {
+    for (const hash of ["#/reports", "#/analysis", "#/opportunity", "#/holdings"]) {
+      await load(hash, width);
+      for (const d of $$("#view details:not(.report-item)")) d.open = true;
+      await sleep(150);
+      ok($$("#view summary").length > 0, `${hash} 找不到收合列`);
+      eq(unmarked(), [], `${hash} ${width}`);
+      if (width === 375) eq(smallTargets(), [], `${hash} 小於 44px`);
+    }
+  }
+  await load("#/holdings", 1280);
+  const more = $("#view details.more > summary");
+  ok(more, "持倉要有「顯示較早的 N 筆」");
+  const before = () => win().getComputedStyle(more, "::before").content;
+  eq(before(), '"＋"', "收合時");
+  more.parentElement.open = true;
+  eq(before(), '"－"', "展開時");
 });
 
 await atest("分析：持股體檢每檔卡片的數字，跟 checkupTable 的數字逐一相同（沒有多、沒有少）", async () => {
