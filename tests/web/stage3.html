@@ -51,12 +51,27 @@ const smallTargets = () => $$("#view :is(a[href], button, summary, input, select
   .map(([n, r]) => `${n.tagName.toLowerCase()}.${n.className}「${(n.textContent || "").trim().slice(0, 14)}」${Math.round(r.width)}×${Math.round(r.height)}`);
 const links = () => $$("#view a[href]").filter((a) => a.getClientRects().length);
 // 買賣訊號字眼。先拿掉：第三方的新聞標題、原本就有的舊句子（匯率燈號解釋「美元變便宜、台幣變強」，講的是換匯結果）
+const findSignal = (raw) => {
+  const text = raw.replaceAll("美元變便宜、台幣變強", "");
+  const bad = text.match(/建議買|建議賣|該買|該賣|買進訊號|賣出訊號|買點|賣點|進場|便宜|機會來了/);
+  return bad && text.slice(Math.max(0, bad.index - 20), bad.index + 20);
+};
 const signalWords = () => {
   const view = $("#view").cloneNode(true);
   for (const n of view.querySelectorAll(".news-links")) n.remove();
-  const text = view.textContent.replaceAll("美元變便宜、台幣變強", "");
-  const bad = text.match(/建議買|建議賣|該買|該賣|買進訊號|賣出訊號|買點|賣點|進場|便宜|機會來了/);
-  return bad && text.slice(Math.max(0, bad.index - 20), bad.index + 20);
+  return findSignal(view.textContent);
+};
+// 假的加權指數（7 欄 CSV）：先有一整段「跌 35% 再回到新高」的歷史，最後離高點 now%，用來走到機會頁的每個分支
+const fakeIndex = (now) => {
+  const path = [[0, 100], [300, 200], [380, 130], [700, 210], [1100, 260], [1130, 260 * (1 + now / 100)]];
+  const rows = ["date,open,high,low,close,volume,value"], end = Date.UTC(2026, 11, 1);
+  for (let i = 0, k = 0; i <= path.at(-1)[0]; i++) {
+    while (i > path[k + 1][0]) k++;
+    const [[x0, y0], [x1, y1]] = [path[k], path[k + 1]];
+    const v = (y0 + ((y1 - y0) * (i - x0)) / (x1 - x0)).toFixed(2);
+    rows.push(`${new Date(end - (path.at(-1)[0] - i) * 864e5).toISOString().slice(0, 10)},${v},${v},${v},${v},1,1`);
+  }
+  return rows.join("\n");
 };
 
 // ── 報告歷史 ──
@@ -208,10 +223,37 @@ await atest("四頁的收合列都有 ＋／－ 或 ▸ 記號（375 與 1280，
   await load("#/holdings", 1280);
   const more = $("#view details.more > summary");
   ok(more, "持倉要有「顯示較早的 N 筆」");
-  const before = () => win().getComputedStyle(more, "::before").content;
-  eq(before(), '"＋"', "收合時");
+  const after = () => win().getComputedStyle(more, "::after").content;
+  eq(after(), '"＋" / ""', "收合時");
   more.parentElement.open = true;
-  eq(before(), '"－"', "展開時");
+  eq(after(), '"－" / ""', "展開時");
+});
+
+await atest("收合記號：整列的收合在右側用 ＋／－，「看數字」「看為什麼」用 ▸／▾；讀屏不念記號（總覽與四頁，375 與 1280）", async () => {
+  const inline = (s) => s.parentElement.matches(".ch-table, .ev-d");
+  for (const width of [375, 1280]) {
+    for (const hash of ["#/overview", "#/reports", "#/analysis", "#/opportunity", "#/holdings"]) {
+      await load(hash, width);
+      for (const d of $$("#view details.fold")) d.open = true; // 總覽收合區裡的內容要展開才長出來
+      await sleep(600);
+      const bad = [];
+      for (const s of $$("#view summary").filter((n) => n.getClientRects().length)) {
+        const [b, a] = ["::before", "::after"].map((p) => win().getComputedStyle(s, p).content);
+        const name = `${s.parentElement.className}「${s.textContent.trim().slice(0, 14)}」 before=${b} after=${a}`;
+        const mark = /[＋－▸▾]/;
+        for (const c of [b, a]) if (mark.test(c) && (!c.includes(" / ") || mark.test(c.split(" / ")[1]))) bad.push(`讀屏會念：${name}`);
+        if (inline(s)) {
+          if (/[＋－]/.test(b + a)) bad.push(`文字式展開不用 ＋／－：${name}`);
+        } else if (/[▸▾]/.test(b + a) || mark.test(b)) bad.push(`整列收合的記號要在右側用 ＋／－：${name}`);
+        else if (mark.test(a)) {
+          // 記號靠右：summary 的排版要能把 ::after 推到最後（flex 或絕對定位）
+          const cs = win().getComputedStyle(s), pos = win().getComputedStyle(s, "::after").position;
+          if (!cs.display.includes("flex") && pos !== "absolute") bad.push(`記號沒有靠右（${cs.display}）：${name}`);
+        }
+      }
+      eq(bad, [], `${hash} ${width}`);
+    }
+  }
 });
 
 await atest("分析：持股體檢每檔卡片的數字，跟 checkupTable 的數字逐一相同（沒有多、沒有少）", async () => {
@@ -270,6 +312,53 @@ await atest("分析：台積電卡沒有相關新聞、也沒有法人／融資�
     const walker = doc().createTreeWalker(card, 4 /* SHOW_TEXT */), bad = [];
     while (walker.nextNode()) if (/^(null|false|undefined)$/.test(walker.currentNode.textContent.trim())) bad.push(walker.currentNode.textContent);
     eq(bad, []);
+  } finally {
+    w.fetch = real;
+    data.clearCache();
+  }
+});
+
+// ── 措辭 ──
+await atest("機會與分析：寫在原始碼裡的字（含今天沒畫到的分支）沒有買賣訊號字眼，引言不寫「沒有觸發」「觸發級距」", async () => {
+  for (const file of ["pages/opportunity.js", "pages/analysis.js", "opportunity.js", "checkup.js", "tsmc.js"]) {
+    const res = await fetch(`/site/js/${file}`, { cache: "no-store" });
+    ok(res.ok, `讀不到 ${file}`);
+    const code = (await res.text()).split("\n").map((line) => line.replace(/(^|\s)\/\/.*$/, "")).join("\n"); // 去掉註解
+    ok(code.length > 1000, `${file} 太短`);
+    eq(findSignal(code), null, `${file} 有買賣訊號字眼`);
+    eq(code.match(/沒有觸發任何|觸發級距/g), null, file);
+  }
+});
+
+await atest("機會與分析：三個分支（還沒到任何級距／只到 −10%／到 −20% 以上）用假指數各畫一次，措辭都對", async () => {
+  await load("#/overview", 1280);
+  const w = win(), data = await w.eval('import("/site/js/data.js")');
+  const real = w.fetch;
+  let now = 0;
+  w.fetch = (url, ...rest) => (/index\/TAIEX\.csv/.test(String(url))
+    ? Promise.resolve(new w.Response(fakeIndex(now), { status: 200 }))
+    : real.call(w, url, ...rest));
+  const branches = [
+    [-5, ["這一段還沒到任何級距（第一級是 −10%）", "目前還沒到 −10%（離高點 −5.0%）", "先看三種做法"], ["還沒到 −10%", "還沒到 −20%", "還沒到 −30%"], "這一段還沒有跌到 −10%"],
+    [-13, ["這一段只到 −10%：很常見，這裡只提醒，不展開。", "先看三種做法"], ["到過 −10%", "還沒到 −20%", "還沒到 −30%"], "這一段到過 −10% 級距"],
+    [-23, ["三種做法（並列）"], ["到過 −10%", "到過 −20%", "還沒到 −30%"], "這一段到過 −20% 級距"],
+  ];
+  try {
+    for (const [dd, says, pills, onAnalysis] of branches) {
+      now = dd;
+      data.clearCache();
+      await go("#/opportunity");
+      const text = $("#view").textContent;
+      for (const s of says) ok(text.includes(s), `${dd}%：機會頁缺「${s}」`);
+      if (dd === -23) ok(!text.includes("先看三種做法") && !text.includes("不展開"), "到 −20% 以上就直接展開");
+      eq($$(".pill-row[aria-label='這一段到過的級距'] .stat").map((n) => n.textContent.replace(/（.*$/, "")), pills, `${dd}% 膠囊`);
+      eq(signalWords(), null, `${dd}% 機會頁`);
+      eq(text.match(/沒有觸發任何|觸發級距/g), null, `${dd}% 機會頁`);
+      await go("#/analysis");
+      ok($("#view").textContent.includes(onAnalysis), `${dd}%：分析頁缺「${onAnalysis}」`);
+      eq(signalWords(), null, `${dd}% 分析頁`);
+      await go("#/overview");
+    }
   } finally {
     w.fetch = real;
     data.clearCache();

@@ -58,7 +58,7 @@ async function whereCard({ ep }) {
   const near = (d) => dateVs(d, ep.last.date);
   const hits = ep.hits.filter((h) => h.hit);
   const lead = ep.top === 0
-    ? `加權指數離高點 ${pct(ep.dd)}（${shortDate(ep.last.date)} 收盤），這一段還沒有跌到 −${TIERS[0]}%，沒有觸發任何級距。`
+    ? `加權指數離高點 ${pct(ep.dd)}（${shortDate(ep.last.date)} 收盤），這一段還沒到任何級距（第一級是 −${TIERS[0]}%）。`
     : `這一段從 ${near(ep.peak.date)} 的高點 ${price(ep.peak.value)} 回落，${hits.map((h, i) => `${near(h.hit.date)} ${i ? "" : "收盤第一次"}跌到 −${h.tier}%`).join("、")}；`
       + `最深 ${pct(ep.lowDd)}（${near(ep.low.date)}），現在 ${pct(ep.dd)}（${shortDate(ep.last.date)} 收盤）。`;
 
@@ -190,7 +190,7 @@ async function approachesCard({ ep, reports }, signal) {
   const body = [wrap, el("p", { class: "tiny" }, "三種做法只列做法、根據、好處、代價，不寫建議選哪一種；決定之後照常到記帳頁記錄。歷史數字來自上面的表，樣本很少。")];
   if (reachedNow) return card("三種做法（並列）", body);
   return card("三種做法（並列）",
-    notice("info", ep.top === 0 ? `目前沒有觸發級距（離高點 ${pct(ep.dd)}）。` : `這一段只到 −${TIERS[0]}%：很常見，這裡只提醒，不展開。`),
+    notice("info", ep.top === 0 ? `目前還沒到 −${TIERS[0]}%（離高點 ${pct(ep.dd)}）。` : `這一段只到 −${TIERS[0]}%：很常見，這裡只提醒，不展開。`),
     el("details", { class: "more" }, el("summary", {}, `先看三種做法（用 −${T}% 的歷史當例子）`), body));
 }
 

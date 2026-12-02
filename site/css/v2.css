@@ -355,7 +355,7 @@
 .tip-r { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; }
 .tip-diff { border-top: 1px solid var(--tip-line); margin-top: 2px; padding-top: 2px; }
 .ch-table > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); padding: 6px 0; min-height: 24px; }
-.ch-table table { font-size: 12px; }
+.ch-table table, .ch-table th { font-size: var(--fs-sub); }
 .ch-table .table-wrap.short { max-height: 240px; overflow: auto; }
 .v2 .ch-table tbody th { font-weight: 400; text-align: left; color: var(--ink); background: none; white-space: nowrap; }
 
@@ -373,7 +373,7 @@
 .stackbar .bar { display: flex; gap: 2px; height: 16px; border-radius: 8px; overflow: hidden; }
 .stackbar .bar span { display: block; }
 .stackbar .target { position: absolute; top: 0; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
-.stackbar .target span { position: absolute; top: -2px; right: 6px; font-size: 11px; white-space: nowrap; color: var(--ink-2); }
+.stackbar .target span { position: absolute; top: -2px; right: 6px; font-size: var(--fs-axis); white-space: nowrap; color: var(--ink-2); }
 .compbar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 8px; }
 .compbar span { display: block; }
 
@@ -408,13 +408,18 @@
 .dev-num { font-size: 22px; font-weight: 700; line-height: 1.3; }
 .verdict { margin: 4px 0 8px; font-size: 14px; color: var(--ink-2); }
 .v2 .kv { font-size: 14px; border-bottom-color: color-mix(in srgb, var(--ink) 10%, transparent); }
-/* 首頁的 kv 左邊都是短標籤、不換行；舊版頁面的左邊常帶一整段說明，要能換行 */
+/* 首頁的 kv 左邊都是短標籤、不換行；舊版頁面的左邊常帶一整段說明，要能換行。
+   窄螢幕或加大文字間距時右邊放不下，就整塊換到下一行（靠右） */
+.v2 .bento .kv { flex-wrap: wrap; }
 .v2 .bento .kv .k { flex: none; white-space: nowrap; }
-.v2 .bento .kv .v { min-width: 0; }
+.v2 .bento .kv .v { flex: 1 1 6em; min-width: min-content; }
+/* 左邊帶一行小字的列（市場狀態）：左邊讓出寬度、小字可以折行，右邊照內容寬 */
+.v2 .bento .kv:has(> .k > .tiny) > .k { flex: 1 1 9em; min-width: 0; white-space: normal; }
+.v2 .bento .kv:has(> .k > .tiny) > .v { flex: 0 0 auto; margin-left: auto; }
 .v2 .kv .v { text-align: right; }
 .fold-inline > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); min-height: 32px; display: flex; align-items: center; gap: 6px; }
-.fold-inline > summary::before { content: "＋"; }
-.fold-inline[open] > summary::before { content: "－"; }
+.fold-inline > summary::after { content: "＋"; content: "＋" / ""; margin-left: auto; flex: none; }
+.fold-inline[open] > summary::after { content: "－"; content: "－" / ""; }
 
 /* ── 短卡 ─────────────────────────────────────────────── */
 .v2 .card.kpi { display: flex; flex-direction: column; gap: 6px; }
@@ -465,8 +470,8 @@
 .ev-code small { font-weight: 400; margin-left: 4px; color: var(--ink-2); }
 .ev-d > summary { display: block; list-style: none; cursor: pointer; border-radius: var(--r-xs); }
 .ev-d > summary::-webkit-details-marker { display: none; }
-.ev-d > summary::after { content: "看為什麼 ▸"; display: block; margin-top: 4px; font-size: var(--fs-sub); color: var(--brand-ink); }
-.ev-d[open] > summary::after { content: "收起 ▾"; }
+.ev-d > summary::after { content: "看為什麼 ▸"; content: "看為什麼 ▸" / "看為什麼"; display: block; margin-top: 4px; font-size: var(--fs-sub); color: var(--brand-ink); }
+.ev-d[open] > summary::after { content: "收起 ▾"; content: "收起 ▾" / "收起"; }
 .ev-act { display: block; margin-bottom: 6px; }
 .ev-act .stat { white-space: normal; border-radius: var(--r-ctl); }
 .ev-title { display: block; line-height: 1.6; }
@@ -507,8 +512,8 @@
 }
 .fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px; font-weight: 650; border-radius: 16px; }
 .fold > summary::-webkit-details-marker { display: none; }
-.fold > summary::after { content: "＋"; margin-left: auto; color: var(--ink-2); }
-.fold[open] > summary::after { content: "－"; }
+.fold > summary::after { content: "＋"; content: "＋" / ""; margin-left: auto; color: var(--ink-2); }
+.fold[open] > summary::after { content: "－"; content: "－" / ""; }
 .fold-pill { min-width: 0; }
 .fold-pill .stat { font-weight: 600; white-space: normal; }
 .fold-go { margin: 8px 6px 0; }
@@ -703,7 +708,7 @@
   .kpi .sub { font-size: 12px; line-height: 1.5; }
   .ring-box { width: 62px; height: 62px; }
   .ev-lead { margin-bottom: 6px; }
-  .v2 .card .tiny { font-size: 12px; }
+  .v2 .card .tiny { font-size: var(--fs-sub); }
   .macro .tiny { display: none; }
   .macro .card h3, .v2 .macro h3 { margin: 6px 0 4px; }
   .macro .table-wrap { margin: 4px 0 0; }
@@ -741,17 +746,22 @@
   .a-lead { margin-inline: -4px; }
   /* 「為什麼」放在最後一行的右邊，不另外占一行 */
   .ev-d > summary { position: relative; }
-  .ev-d > summary::after { content: "▸ 為什麼"; position: absolute; right: 0; bottom: 0; margin: 0; line-height: 1.55; }
-  .ev-d[open] > summary::after { content: "▾ 收起"; }
+  .ev-d > summary::after { content: "▸ 為什麼"; content: "▸ 為什麼" / "為什麼"; position: absolute; right: 0; bottom: 0; margin: 0; line-height: 1.55; }
+  .ev-d[open] > summary::after { content: "▾ 收起"; content: "▾ 收起" / "收起"; }
   .ev-d > summary > :last-child { padding-right: 5.5em; }
   .a-lead { margin: -6px 0; }
   .macro tbody { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .macro tr { padding: 3px 8px; }
-  .macro td:first-child { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .macro td:first-child { overflow-wrap: anywhere; }
   .macro td:nth-child(2) { font-size: 14px; }
   .fold > summary { min-height: 44px; }
   .fold-list { gap: 6px; }
   .sk-hero { min-height: 240px; } .sk-dca, .sk-day, .sk-cash { min-height: 180px; } .sk-vs { min-height: 300px; }
+}
+/* 320 寬：總經三欄放不下名稱，改兩欄（第 10 格也回到一般格子） */
+@media (max-width: 359px) {
+  .macro tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .macro tbody tr:nth-child(10):last-child { grid-column: auto; flex-direction: column; justify-content: flex-start; align-items: stretch; }
 }
 
 
@@ -760,8 +770,8 @@
   .v2 .tb-state, .v2 .seg button, .v2 .chart-ctl .seg button, .v2 .kpi .seg button, .v2 .show-all, .v2 .card .btn { min-height: var(--touch-min); }
   .v2 .more-link { min-height: var(--touch-min); margin: -12px 0; }
   .v2 .fold-inline > summary, .v2 .ch-table > summary, .v2 .fold > summary, .v2 .card details:not(.ev-d) > summary { min-height: var(--touch-min); display: flex; align-items: center; gap: 6px; }
-  .v2 .ch-table > summary::before { content: "▸"; }
-  .v2 .ch-table[open] > summary::before { content: "▾"; }
+  .v2 .ch-table > summary::before { content: "▸"; content: "▸" / ""; }
+  .v2 .ch-table[open] > summary::before { content: "▾"; content: "▾" / ""; }
   .v2 .card .linkish { min-height: var(--touch-min); }
   /* 收合區舊卡片裡自成一段的連結（不是句中連結） */
   .v2 .a-more .fold-body p > a:only-child { display: inline-flex; align-items: center; min-height: var(--touch-min); }
@@ -796,7 +806,7 @@
 /* 短標籤（4～5 個字）不要被右邊的長數值擠成一個字一行 */
 .v2 #view:not(.home, .fresh) .kv .k { min-width: 5em; }
 /* 手機：新版把收合列排成 flex 後原生的 ▸ 會不見；舊版頁面靠它看出可以點開。.ev1 本來就沒有箭頭；.report-item 的記號在下面另外畫 */
-@media (max-width: 767px) { .v2 #view:not(.home, .fresh) details:not(.ev-d, .ev1, .report-item) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
+@media (max-width: 767px) { .v2 #view:not(.home, .fresh) details:not(.ev-d, .ev1, .report-item, .more) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
 /* 跟新版元件撞名的舊 class：新聞頁的 .n（總經格標題、分頁則數）、.ev-list */
 .v2 .mt .n, .v2 .ftab .n { white-space: normal; }
 .v2 .mt .n::after, .v2 .ftab .n::after { content: none; }
@@ -836,8 +846,8 @@
 .stat.s-gray::before { content: "◌"; content: "◌" / ""; color: var(--muted-ink); }
 .calc-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: var(--fs-ui); font-weight: 600; color: var(--ink-2); border-radius: var(--r-xs); }
 .calc-fold > summary::-webkit-details-marker { display: none; }
-.calc-fold > summary::before { content: "＋"; flex: none; width: 1.2em; text-align: center; }
-.calc-fold[open] > summary::before { content: "－"; }
+.calc-fold > summary::after { content: "＋"; content: "＋" / ""; flex: none; width: 1.2em; margin-left: auto; text-align: center; }
+.calc-fold[open] > summary::after { content: "－"; content: "－" / ""; }
 .fold-in { padding: 2px 0 6px; }
 .fold-in > :first-child { margin-top: 0; }
 @media (max-width: 767px) { .v2 .calc-fold > summary { min-height: var(--touch-min); } }
@@ -885,16 +895,16 @@
 .v2 .seg-links a { display: inline-flex; align-items: center; justify-content: center; min-width: 56px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; text-decoration: none; color: var(--ink-2); }
 .v2 .seg-links a[aria-current="page"] { color: var(--ink); background: var(--pill-fill); box-shadow: inset 0 0 0 1.5px var(--brand); }
 @media (max-width: 767px) { .v2 .seg-links a { min-height: var(--touch-min); } }
-.day > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 44px; border-radius: var(--r-xs); }
+.day > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 44px; padding-right: 15px; border-radius: var(--r-xs); }
 .day > summary::-webkit-details-marker { display: none; }
-.day > summary::before { content: "▸"; color: var(--ink-2); }
-.day[open] > summary::before { content: "▾"; }
+.day > summary::after { content: "＋"; content: "＋" / ""; margin-left: auto; color: var(--ink-2); }
+.day[open] > summary::after { content: "－"; content: "－" / ""; }
 .v2 .date-head { margin: 0; font-size: var(--fs-title); color: var(--ink-2); }
 .day-body { display: grid; gap: 10px; padding: 2px 0 10px; }
 .v2 .report-item { margin: 0; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); }
 .v2 .report-item > summary { min-height: var(--touch-min); position: relative; padding-right: 40px; }
-.v2 .report-item > summary::after { content: "＋"; position: absolute; top: 12px; right: 14px; color: var(--ink-2); }
-.v2 .report-item[open] > summary::after { content: "－"; }
+.v2 .report-item > summary::after { content: "＋"; content: "＋" / ""; position: absolute; top: 12px; right: 14px; color: var(--ink-2); }
+.v2 .report-item[open] > summary::after { content: "－"; content: "－" / ""; }
 .report-item .marks { margin: 6px 0 2px; }
 .report-item .badge.b-warn::before { content: "▲ "; }
 .v2 .md { background: var(--card); border-radius: 0 0 var(--r-3) var(--r-3); font-size: var(--fs-body); line-height: 1.7; }
@@ -927,20 +937,20 @@
 @media (min-width: 1200px) { .cand-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cand-list > summary { cursor: pointer; list-style: none; min-height: 36px; display: flex; align-items: center; gap: 6px; }
 .cand-list > summary::-webkit-details-marker { display: none; }
-.cand-list > summary::before { content: "▸"; color: var(--ink-2); }
-.cand-list[open] > summary::before { content: "▾"; }
+.cand-list > summary::after { content: "＋"; content: "＋" / ""; margin-left: auto; flex: none; color: var(--ink-2); }
+.cand-list[open] > summary::after { content: "－"; content: "－" / ""; }
 .cand-list > summary h3 { margin: 0; font-size: var(--fs-title); }
 .cand-list > summary h3 small { margin-left: 6px; font-size: var(--fs-sub); font-weight: 400; color: var(--ink-2); }
 @media (max-width: 767px) { .cand-list > summary { min-height: var(--touch-min); } }
 .cand-list .scards { margin-top: 6px; }
 .v2 details.more > summary { cursor: pointer; color: var(--ink-2); font-size: var(--fs-ui); min-height: 36px; display: flex; align-items: center; }
 @media (max-width: 767px) { .v2 details.more > summary { min-height: var(--touch-min); } }
-/* 收合列的記號（比照 .fold-inline）：display:flex 會讓原生的 ▸ 不見，要自己畫。list-style 是給舊版頁面手機改回 list-item 時用，才不會出現兩個記號。
-   標題本身用 ::before 畫狀態圖示的（.st-off）記號放後面 */
+/* 收合列的記號（DESIGN 第 9 節）：整列的收合一律右側 ＋／－；只有句中文字式的展開（看數字、看為什麼）用 ▸／▾。
+   display:flex 會讓原生的 ▸ 不見，要自己畫。記號是裝飾，讀屏不念（開合狀態它自己會報） */
 .v2 details.more > summary, .v2 .sc-more > summary { list-style: none; gap: 6px; }
 .v2 details.more > summary::-webkit-details-marker, .v2 .sc-more > summary::-webkit-details-marker { display: none; }
-.v2 details.more > summary:not(.st-off)::before, .v2 .sc-more > summary::before, .v2 details.more > summary.st-off::after { content: "＋"; }
-.v2 details.more[open] > summary:not(.st-off)::before, .v2 .sc-more[open] > summary::before, .v2 details.more[open] > summary.st-off::after { content: "－"; }
+.v2 details.more > summary::after, .v2 .sc-more > summary::after { content: "＋"; content: "＋" / ""; margin-left: auto; flex: none; padding-left: 6px; }
+.v2 details.more[open] > summary::after, .v2 .sc-more[open] > summary::after { content: "－"; content: "－" / ""; }
 /* 三種做法：同一份 DOM。手機用切換鈕一次顯示一個面板，桌面三欄並列、切換鈕不顯示 */
 .ap-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
 .ap { min-width: 0; }

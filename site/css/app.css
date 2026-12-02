@@ -208,7 +208,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 16px 16px 24px; outline: none
 .health li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: .88rem; }
 .health li:last-child { border-bottom: 0; }
 .health li > span:first-child { flex-shrink: 0; white-space: nowrap; }
-.health li > span:last-child { text-align: right; min-width: 0; }
+.health li > span:last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 /* 左邊文字比較長的清單（近期除權息）：左邊可以換行，右邊的日期不換行 */
 .health.wrap li > span:first-child { flex-shrink: 1; white-space: normal; }
 .health.wrap li > span:last-child { flex-shrink: 0; white-space: nowrap; }
@@ -253,7 +253,7 @@ details.more > summary { cursor: pointer; color: var(--ink-2); font-size: .9rem;
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0; }
 table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--ink-2); font-weight: 600; font-size: .8rem; white-space: nowrap; }
+th { color: var(--ink-2); font-weight: 600; font-size: var(--fs-ui, 14px); white-space: nowrap; }
 td.r, th.r { text-align: right; }
 table.nowrap td { white-space: nowrap; }
 

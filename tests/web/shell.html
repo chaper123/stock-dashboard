@@ -619,6 +619,25 @@ function abortCounter() {
   };
   return () => entries.filter((e) => !e.gone && !e.signal.aborted).length;
 }
+// 外部資料（帳本 Sheets、market-data）每個網址只抓一次，之後重播同一份（含失敗）：總覽的節點數跟著讀到什麼走，
+// 來源偶爾回錯誤時，前後兩次量到的畫面不一樣，看起來像累積
+const freezeData = () => {
+  const w = win(), real = w.fetch, memo = new Map();
+  w.fetch = async (input, init = {}) => {
+    const url = String(input?.url ?? input);
+    if (!/^https?:/.test(url) || url.startsWith(w.location.origin)) return real.call(w, input, init);
+    if (!memo.has(url)) {
+      memo.set(url, real.call(w, input, { ...init, signal: undefined })
+        .then(async (r) => ({ status: r.status, body: await r.text() }), (error) => ({ error })));
+    }
+    const got = await memo.get(url);
+    if (got.error) throw got.error;
+    return new w.Response(got.body, { status: got.status });
+  };
+  return () => { w.fetch = real; };
+};
+// 沒有在重讀、也沒有看得到的骨架或讀取中：量之前先確定畫面停下來了
+const calm = () => waitFor(() => !$("#view").hasAttribute("aria-busy") && drawn(), "畫面讀完", 45000);
 const slowData = async (ms = 250) => {
   const data = await win().eval('import("/site/js/data.js")'), perf = await win().eval('import("/site/js/perf.js")');
   const real = win().fetch;
@@ -629,30 +648,39 @@ const slowData = async (ms = 250) => {
 await atest("總覽重新讀取 20 次：頁面 signal 的 abort 監聽、ResizeObserver、document 監聽、計時器都不增加", async () => {
   localStorage.removeItem("motion");
   await load("#/overview");
-  const count = instrument(), aborts = abortCounter();
-  const once = async () => {
-    fireReload();
-    await sleep(50);
-    await idle();
-    await sleep(300);
-  };
-  await once(); // 第一次重讀會把進場的暫時狀態換掉，從第二次起量
-  await sleep(7000);
-  const before = { ...count(), abort: aborts() }, nodes0 = doc().querySelectorAll("*").length;
-  for (let i = 0; i < 20; i++) await once();
-  await sleep(7000);
-  const after = { ...count(), abort: aborts() }, nodes1 = doc().querySelectorAll("*").length;
-  ok(nodes1 <= nodes0 + 8, `節點數越積越多：${nodes0}→${nodes1}`);
-  ok(before.resize > 0 && before.abort > 0, `計數器沒作用：${JSON.stringify(before)}`);
-  const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
-  eq(grown, [], "越積越多的");
-  eq([after.resizeOrphans, after.intersectionOrphans, after.interval], [0, 0, 0], `重讀後 ${JSON.stringify(after)}`);
+  const unfreeze = freezeData();
+  try {
+    const count = instrument(), aborts = abortCounter();
+    const once = async () => {
+      fireReload();
+      await sleep(50);
+      await idle();
+      await calm();
+      await sleep(300);
+    };
+    await once(); // 第一次重讀會把進場的暫時狀態換掉（固定資料也在這次抓進來），從第二次起量
+    await sleep(7000);
+    await calm();
+    const before = { ...count(), abort: aborts() }, nodes0 = doc().querySelectorAll("*").length;
+    for (let i = 0; i < 20; i++) await once();
+    await sleep(7000);
+    await calm();
+    const after = { ...count(), abort: aborts() }, nodes1 = doc().querySelectorAll("*").length;
+    ok(nodes1 <= nodes0 + 8, `節點數越積越多：${nodes0}→${nodes1}`);
+    ok(before.resize > 0 && before.abort > 0, `計數器沒作用：${JSON.stringify(before)}`);
+    const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+    eq(grown, [], "越積越多的");
+    eq([after.resizeOrphans, after.intersectionOrphans, after.interval], [0, 0, 0], `重讀後 ${JSON.stringify(after)}`);
+  } finally {
+    unfreeze();
+  }
 });
 
 await atest("在總覽停 150ms 就離開，來回 15 次：ResizeObserver、監聽回到基準，已脫離頁面的不留", async () => {
   localStorage.removeItem("motion");
   await load("#/holdings");
-  const slow = await slowData(250);
+  const unfreeze = freezeData();
+  const slow = await slowData(250); // 疊在固定資料上面：每一輪還是慢慢讀
   try {
     const count = instrument(), aborts = abortCounter();
     const round = async () => {
@@ -669,12 +697,14 @@ await atest("在總覽停 150ms 就離開，來回 15 次：ResizeObserver、監
     for (let i = 0; i < 15; i++) await round();
     await settle();
     await sleep(10000);
+    await calm();
     const after = { ...count(), abort: aborts() };
     const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
     eq(grown, [], "越積越多的");
     eq([after.resizeOrphans, after.intersectionOrphans], [0, 0], `離開後 ${JSON.stringify(after)}`);
   } finally {
     slow.restore();
+    unfreeze();
   }
 });
 
