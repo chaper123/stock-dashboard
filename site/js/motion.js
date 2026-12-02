@@ -280,7 +280,7 @@ export function number(key, values, format, { ms = 1000, className = "", still =
   if (key) {
     const entry = { values, text };
     memory.set(key, entry);
-    wrap._mem = { key, entry }; // 這個結果被丟掉時（discardNumbers）只收回自己寫的那一筆
+    wrap._mem = { key, entry, prev }; // 這個結果被丟掉時（discardNumbers）只收回自己寫的那一筆，還原成寫入前的樣子
   }
   if (reduced() || !values.some(finite)) return wrap;
   if (prev) {
@@ -314,7 +314,9 @@ export function number(key, values, format, { ms = 1000, className = "", still =
 export function discardNumbers(root) {
   for (const n of [root, ...(root.querySelectorAll?.(".n") ?? [])]) {
     const m = n._mem;
-    if (m && memory.get(m.key) === m.entry) memory.delete(m.key);
+    if (!m || memory.get(m.key) !== m.entry) continue; // 新頁寫過的不動
+    if (m.prev) memory.set(m.key, m.prev);
+    else memory.delete(m.key);
   }
 }
 

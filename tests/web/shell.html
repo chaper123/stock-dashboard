@@ -638,10 +638,11 @@ await atest("總覽重新讀取 20 次：頁面 signal 的 abort 監聽、Resize
   };
   await once(); // 第一次重讀會把進場的暫時狀態換掉，從第二次起量
   await sleep(7000);
-  const before = { ...count(), abort: aborts() };
+  const before = { ...count(), abort: aborts() }, nodes0 = doc().querySelectorAll("*").length;
   for (let i = 0; i < 20; i++) await once();
   await sleep(7000);
-  const after = { ...count(), abort: aborts() };
+  const after = { ...count(), abort: aborts() }, nodes1 = doc().querySelectorAll("*").length;
+  ok(nodes1 <= nodes0 + 8, `節點數越積越多：${nodes0}→${nodes1}`);
   ok(before.resize > 0 && before.abort > 0, `計數器沒作用：${JSON.stringify(before)}`);
   const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
   eq(grown, [], "越積越多的");
@@ -910,6 +911,137 @@ await atest("桌機重新讀取：頂列暫時取代收盤日期那段字，沒�
   await waitFor(() => /^"(✓ 已更新|▲ 部分讀不到) \d\d:\d\d"$/.test(win().getComputedStyle($(".tb-state + .tb-item"), "::after").content), "完成的字", 5000);
   eq($(".tb-state + .tb-item").getBoundingClientRect().width, before, "頂列寬度變了");
   await waitFor(() => !$("#tb-status").hasAttribute("data-stamp"), "收掉", 5000);
+});
+
+await atest("下拉：touchcancel（系統收回手勢）會取消，內容彈回、不重新讀取", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const s = await swipe(target, 0, 300, { release: false });
+    eq(s.mid.state, "ready", "拉過門檻");
+    touch("touchcancel", target, 180, 600);
+    await sleep(300);
+    eq([$(".ptr").dataset.state, $("#main").style.transform, p.runs], ["idle", "", 0], "取消後");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉：多指時抬起第二根手指不算放手", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const s = await swipe(target, 0, 300, { release: false });
+    const e = new (win().Event)("touchend", { bubbles: true, cancelable: true });
+    Object.defineProperties(e, { touches: { value: [{ identifier: 0, target, clientX: 180, clientY: 600 }] }, changedTouches: { value: [{ identifier: 1, target, clientX: 210, clientY: 600 }] } });
+    target.dispatchEvent(e);
+    eq([$(".ptr").dataset.state, p.runs], ["ready", 0], "還有一根手指在螢幕上：還在拉");
+    s.end();
+    await idle();
+    eq(p.runs, 1);
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉結果（✓ 已更新）顯示的 2.2 秒內又開始拉：計時器到了不收掉正在拖的畫面", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    await swipe(target, 0, 300);
+    await idle();
+    await waitFor(() => ["done", "warn"].includes($(".ptr").dataset.state), "結果顯示", 5000);
+    const again = await swipe(target, 0, 300, { release: false }); // 結果還在，新的手勢接手
+    eq(again.mid.state, "ready", "拖動接手");
+    await sleep(2600); // 結果的 2.2 秒計時器在這段時間到
+    eq([$(".ptr").dataset.state, $("#main").style.transform], ["ready", "translateY(96px)"], "拖動期間畫面不被收掉");
+    again.end();
+    eq($(".ptr").dataset.state, "loading");
+    await idle();
+    eq(p.runs, 2, "第二次拉也讀了");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("讀取途中寬度跨過 1200：手機→桌機，下拉指示器與內容位移不卡住", async () => {
+  const p = await pullSetup();
+  try {
+    win().eval("void 0");
+    const shell = await win().eval('import("/site/js/shell.js")');
+    shell.registerReload(() => new Promise((r) => setTimeout(r, 1200)));
+    await swipe(plain(), 0, 300);
+    eq($(".ptr").dataset.state, "loading");
+    frame.style.width = "1300px"; // 讀取中拉寬
+    await sleep(200);
+    await idle();
+    await waitFor(() => $(".ptr").dataset.state === "idle" && $("#main").style.transform === "", "指示器收起、內容放回", 6000);
+    frame.style.width = "375px";
+    await sleep(200);
+    eq([$(".ptr").dataset.state, $("#main").style.transform], ["idle", ""], "縮回手機寬度也不卡著");
+  } finally {
+    p.restore();
+    frame.style.width = "1280px";
+  }
+});
+
+await atest("讀取途中寬度跨過 1200：桌機→手機，頂列的「重新讀取中…」不會永久蓋住收盤日期", async () => {
+  await load("#/overview", 1300);
+  await sleep(600);
+  const shell = await win().eval('import("/site/js/shell.js")');
+  shell.registerReload(() => new Promise((r) => setTimeout(r, 1200)));
+  fireReload();
+  ok($("#tb-status").hasAttribute("data-stamp"), "桌機讀取中有暫時標示");
+  frame.style.width = "375px";
+  await sleep(200);
+  try {
+    await idle();
+    await waitFor(() => ["done", "warn"].includes($(".ptr").dataset.state), "手機顯示結果", 5000);
+    eq([$("#tb-status").hasAttribute("data-stamp"), $("#tb-status").style.getPropertyValue("--stamp")], [false, ""], "桌機那邊的標示已清掉");
+    frame.style.width = "1300px";
+    await sleep(200);
+    await waitFor(() => $(".ptr").dataset.state === "idle", "指示器收起", 5000);
+    eq($("#tb-status").hasAttribute("data-stamp"), false, "拉寬回來，頂列收盤日期沒被蓋住");
+  } finally {
+    frame.style.width = "1280px";
+  }
+});
+
+await atest("重讀途中換頁而被丟掉：不顯示「▲ 還在讀取」、讀屏不念、不記讀取時間", async () => {
+  await load("#/overview", 1280);
+  await sleep(600);
+  const slow = await slowData(400);
+  try {
+    slow.drop();
+    const readAt = $("#read-at").textContent;
+    fireReload();
+    await sleep(120);
+    win().location.hash = "#/holdings";
+    await sleep(1500);
+    await idle();
+    await settle();
+    ok(!/還在讀取/.test($("#status-reload-msg").textContent + $("#announce").textContent + win().getComputedStyle($(".tb-state + .tb-item"), "::after").content), "不該出現「還在讀取」");
+    eq($("#announce").textContent, "", "讀屏沒念");
+    eq($("#tb-status").hasAttribute("data-stamp"), false, "頂列標示收起");
+    eq($("#read-at").textContent, readAt, "沒有記讀取時間");
+  } finally {
+    slow.restore();
+  }
+});
+
+await atest("兩個對話框接力：後打開的在上面（z-index 比先開的高）", async () => {
+  await load("#/overview", 1280);
+  await sleep(400);
+  const z = (id) => Number(win().getComputedStyle($(id)).zIndex);
+  $("#settings-btn").click();
+  await sleep(350);
+  const first = z("#settings-dlg");
+  $("#settings-btn").click(); // 關
+  await sleep(350);
+  win().location.hash = "#/data-status";
+  await sleep(500);
+  ok(z("#status-dlg") > first, `後開的資料狀態面板 ${z("#status-dlg")} 應高於先開過的設定 ${first}`);
+  ok(z("#status-scrim") > first, "遮罩也跟著升");
 });
 
 await atest("手機「更多」有「設定」：打開同一個對話框、焦點到第一項、Esc 回「更多」", async () => {

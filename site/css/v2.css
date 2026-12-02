@@ -691,7 +691,7 @@
   .v2 .card h3.sub-h { margin: 6px 0 2px; }
   .more-link { margin: -8px 0; }
   /* 頁尾兩段（免責、資料來源）在手機接成一段，內容不變、高度跟只有免責那一行的示意頁一樣 */
-  .v2 .foot { font-size: 10.5px; line-height: 1.4; padding: 0 14px 4px; }
+  .v2 .foot { font-size: 11px; line-height: 1.4; padding: 0 14px 2px; }
   .v2 .foot p { display: inline; margin: 0; }
   .v2 .foot p + p::before { content: " "; }
   .a-more .k-head .tiny { display: none; }

@@ -60,17 +60,20 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
   let seq = 0, loaded = false;
   const run = async () => {
     const token = ++seq;
+    let made = [], attached = false;
     if (!loaded) box.replaceChildren(skeleton(lines, label, `${bare ? "" : "card "}sk-${area}`));
     else box.setAttribute("aria-busy", "true");
     try {
-      const made = [await build()].flat().filter(Boolean);
+      made = [await build()].flat().filter(Boolean);
       if (token !== seq || signal.aborted) return signal.aborted ? discard(made) : made.forEach(retire); // 比較舊的結果晚回來、或已經離開這一頁：丟掉
       for (const old of box.children) retire(old);
       box.replaceChildren(...made);
+      attached = true;
       if (!loaded) for (const card of box.children) reveal(card);
       loaded = true;
       after?.(box);
     } catch (e) {
+      if (!attached) made.forEach(retire); // 圖建好之後才丟例外：已建出來、還沒放上畫面的圖要收掉（尺寸監看與監聽）
       if (token !== seq || signal.aborted) return;
       if (!(e instanceof DataError)) console.error(e);
       loaded = false;
@@ -919,7 +922,7 @@ async function reloadHome() {
   const runs = blocks.map((run) => run());
   await Promise.allSettled([latestStatus(), ...runs]);
   await heroRest;
-  if (signal.aborted) return false; // 途中換頁了：這次沒讀完這一頁（外框不能寫「已更新」），新的那一頁是剛畫的
+  if (signal.aborted) return { aborted: true }; // 途中換頁了：這次沒讀完這一頁，外框不寫「已更新」也不寫「還在讀取」（沒有在讀），直接收起指示；新的那一頁是剛畫的
   // 讀不到不一定是整塊錯誤框：卡片裡的失敗膠囊、提示、已實現的「讀不到」也算
   const failed = [...root.querySelectorAll(".notice, .stat.s-fail, .st-fail, .hero-facts .muted")]
     .some((n) => !n.closest(".a-states") && (n.matches(".err, .s-fail, .st-fail") || n.textContent.includes("讀不到")));

@@ -82,7 +82,8 @@ export function initPull({ reload, busy }) {
     t.offset = Math.min(MAX, Math.max(0, (dy - SLOP) / 2));
     pulling(t.offset);
   };
-  const onEnd = () => {
+  const onEnd = (e) => {
+    if (e?.touches?.length) return; // 還有別的手指在螢幕上：這不是放手
     const done = t;
     stop();
     if (!done?.on) return;
@@ -110,6 +111,11 @@ export function initPull({ reload, busy }) {
     if (t || wide() || busy() || modalOpen() || e.touches.length !== 1 || window.scrollY > 0) return;
     const target = e.target;
     if (!target?.closest || target.closest(OWN) || scrollsSideways(target)) return;
+    // 結果（已更新／部分讀不到）還在顯示的 2.2 秒內又開始拉：先收掉結果，讓拖動接手，計時器到了也不會收掉正在拖的畫面
+    if (node.dataset.state === "done" || node.dataset.state === "warn") {
+      node.dataset.state = "idle";
+      place(0, false);
+    }
     t = { x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, offset: 0 };
     document.addEventListener("touchmove", onMove, { passive: false });
     document.addEventListener("touchend", onEnd);
@@ -127,7 +133,9 @@ export function initPull({ reload, busy }) {
       show(warn ? "warn" : "done", text, "");
       place(HOLD, false);
     },
+    active: () => node.dataset.state !== "idle",
     hide() {
+      if (t?.on) return; // 手勢進行中：舊的計時器不能收掉正在拖的畫面
       node.dataset.state = "idle";
       place(0, false);
       back();

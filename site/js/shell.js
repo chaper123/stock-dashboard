@@ -120,7 +120,10 @@ function scrollHint(nav) {
 // 打開時焦點進面板、Tab 只在裡面循環、背景 inert；Esc、點外面（遮罩）、面板裡的「關閉」都能關，
 // 關閉後焦點回到打開它的按鈕。關著的時候用 hidden。linger：退場淡出的毫秒數（動態關時直接收）。
 // fallback：打開它的按鈕不見了時，依序找第一個看得到的
-function modal(panel, scrim, { opener, first, onToggle, linger = 0, fallback = [".tb-state", "#more-btn"] } = {}) {
+// 兩個對話框 z-index 相同、靠 DOM 順序疊：raise 的面板打開時把自己（和遮罩）抬到最上面，後打開的才在上面
+// （資料狀態面板裡之後加「到設定」連結時才不會被蓋住）
+let dlgZ = 45;
+function modal(panel, scrim, { opener, first, onToggle, linger = 0, raise = false, fallback = [".tb-state", "#more-btn"] } = {}) {
   const items = () => [...panel.querySelectorAll('a[href], button, summary, input, select, textarea, [tabindex="0"]')].filter((n) => n.tabIndex >= 0 && n.getClientRects().length);
   // 背景：頁面上其他東西。正開著的 <dialog>（記帳的確認框掛在 body 上）不能蓋成 inert
   const behind = () => [...document.body.children].filter((n) => n !== panel && n !== scrim && n.tagName !== "SCRIPT" && !n.matches("dialog[open]"));
@@ -137,6 +140,11 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0, fallback = [
     if (open) {
       back = from || opener || document.activeElement;
       panel.hidden = false;
+      if (raise) {
+        dlgZ += 2;
+        scrim.style.zIndex = String(dlgZ);
+        panel.style.zIndex = String(dlgZ + 1);
+      }
       if (linger) scrim.hidden = false;
       panel.inert = false;
       scrim.inert = false; // 面板接力：前一個面板開著時把這個遮罩設成了 inert，這裡一併放開，點遮罩才收得起來
@@ -213,7 +221,7 @@ let fugleForm = null;
 const FIELDS = { fugle: "fugle-key" };
 function initSettings() {
   const dlg = $("settings-dlg");
-  setSettings = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: 250, // 250ms＝tokens 的 --dur-base
+  setSettings = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: 250, raise: true, // 250ms＝tokens 的 --dur-base
     fallback: ['[data-open="settings"]', "#settings-btn", ".tb-state", "#more-btn"] });
   dlg.querySelector(".dlg-close").addEventListener("click", () => setSettings(false));
   fugleForm = fugleSettings();
@@ -237,7 +245,7 @@ let setStatusPanel = () => {};
 let statusSeq = 0;
 function initDataStatus() {
   const dlg = $("status-dlg");
-  setStatusPanel = modal(dlg, $("status-scrim"), { first: dlg.querySelector(".dlg-close"), linger: 250 });
+  setStatusPanel = modal(dlg, $("status-scrim"), { first: dlg.querySelector(".dlg-close"), linger: 250, raise: true });
   dlg.querySelector(".dlg-close").addEventListener("click", () => setStatusPanel(false));
 }
 
@@ -365,13 +373,20 @@ function setReadAt(at) {
 const desktop = () => window.matchMedia("(min-width: 1200px)").matches;
 let ptr = null;
 function progress(kind, text) {
-  const box = $("tb-status");
-  if (desktop()) {
+  const box = $("tb-status"), onDesktop = desktop();
+  // 讀取途中寬度跨過 1200px：另一邊留下的指示一律先收掉（桌機的頂列字、手機的下拉指示器），再依現在的寬度顯示
+  if (onDesktop) {
+    if (ptr.active()) ptr.hide();
     box.toggleAttribute("data-stamp", !!kind);
-    box.style.setProperty("--stamp", JSON.stringify(text));
-  } else if (kind === "busy") ptr.loading();
-  else if (kind) ptr.done(text, kind === "warn");
-  else ptr.hide();
+    if (kind) box.style.setProperty("--stamp", JSON.stringify(text));
+    else box.style.removeProperty("--stamp");
+  } else {
+    box.removeAttribute("data-stamp");
+    box.style.removeProperty("--stamp");
+    if (kind === "busy") ptr.loading();
+    else if (kind) ptr.done(text, kind === "warn");
+    else ptr.hide();
+  }
   $("status-reload-msg").textContent = text;
 }
 
@@ -391,7 +406,7 @@ export async function reload() {
     return;
   }
   const view = $("view"), say = $("announce"), button = $("status-reload");
-  let finished = false, broke = false, outcome = null;
+  let finished = false, broke = false, outcome = null, completed = false;
   reloading = true;
   try {
     view.setAttribute("aria-busy", "true");
@@ -430,10 +445,17 @@ export async function reload() {
       // 指示器至少轉 600ms。這段等待也在迴圈裡：期間進來的要求要接著再讀一次
       if (!again) await wait(Math.max(0, 600 - (performance.now() - started)));
     } while (again);
+    completed = true;
   } finally {
     view.removeAttribute("aria-busy");
     button.removeAttribute("aria-disabled");
     reloading = false;
+    if (!completed) progress("", ""); // 途中出了意外：保底收起指示，不留「重新讀取中…」
+  }
+  // 途中換頁而被丟掉的重讀：沒有讀完任何一頁，不顯示結果、不記讀取時間、讀屏不念
+  if (outcome?.aborted) {
+    progress("", "");
+    return;
   }
   const at = new Date();
   const failed = outcome?.failed ?? !!$("view").querySelector(".notice.err, .stat.s-fail, .st-fail");
