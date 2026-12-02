@@ -6,8 +6,8 @@ import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, Data
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
 import { loadPerformance } from "../perf.js";
 import { discipline, dcaFor } from "../discipline.js";
-import { PERIODS, periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js";
-import { loadAssetTrend } from "./assets_charts.js";
+import { periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js";
+import { periodGroup, loadAssetTrend, trendView } from "./trend.js";
 import { twCard, usMacroCard, calendarCard, dividendEventsCard, backgroundCard, healthCard } from "./market_cards.js";
 import { loadNewsView, newsWhen, laterNsf } from "../news.js";
 import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst } from "../status.js";
@@ -115,19 +115,11 @@ const more = (href, label) => el("a", { class: "more-link", href }, label, el("s
 const stat = (kind, label, attrs = {}) => el(attrs.href ? "a" : "span", { class: `stat s-${kind}`, ...attrs }, label);
 
 // ── 期間（主角卡與「組合對大盤」共用一個選擇）：起點用資產頁同一個函式 periodStart ──
-const PERIOD_KEYS = [["1m", "1 個月"], ["3m", "3 個月"], ["1y", "1 年"], ["all", "全部"]];
-const periodName = (k) => PERIOD_KEYS.find(([x]) => x === k)?.[1] ?? PERIODS.find(([x]) => x === k)?.[1];
-let period = "3m";
-// { at: 掛監聽的元素, fn }。重新讀取時舊圖的監聽要留到新圖換上才拿掉，途中按期間才有反應
-const listeners = new Set();
-const onPeriod = (at, fn) => listeners.add({ at, fn });
+const periods = periodGroup([["1m", "1 個月"], ["3m", "3 個月"], ["1y", "1 年"], ["all", "全部"]], "3m");
 // 卡片要丟掉時拿掉它掛的監聽。走勢圖會在主角卡與手機卡之間搬家，只跟著它自己一起拿掉
 function retire(root) {
   const mine = (n) => root === trendNode || !trendNode?.contains(n);
-  for (const l of listeners) {
-    if (!mine(l.at)) continue;
-    if (root.contains(l.at)) listeners.delete(l);
-  }
+  periods.drop(root, (n) => !mine(n));
   // 圖與膠囊列自己的監看（尺寸、document 的監聽）跟著拿掉，不然每重新讀取一次就多留一批舊圖的 DOM
   if (root.querySelectorAll) for (const n of [root, ...root.querySelectorAll(".ch-wrap, .seg")]) if (mine(n)) n._dispose?.();
 }
@@ -136,17 +128,6 @@ const discard = (nodes) => nodes.forEach((n) => {
   retire(n);
   discardNumbers(n);
 });
-// 每個膠囊列都跟著同一個期間走
-function periodSeg(signal) {
-  const seg = segmented(PERIOD_KEYS, period, setPeriod, "期間", { signal });
-  onPeriod(seg, () => seg.set(period));
-  return seg;
-}
-function setPeriod(k) {
-  if (k === period) return;
-  period = k;
-  for (const { fn } of listeners) fn();
-}
 
 // ── 問候縮成頂列的一行小字（手機隱藏）。資料狀態膠囊與收盤日由 shell.js 畫 ──
 function hello() {
@@ -302,23 +283,13 @@ function placeTrend() {
   trendCell.hidden = !mobile;
 }
 
-// 總資產走勢（DESIGN 7.2）：兩種模式，預設「持倉市值」。
-// 持倉市值：市值線＋真正的投入成本（perf.days 的 invested，跟資產頁的走勢卡同一份），從首筆買進起。
-// 總資產：總資產線＋cash.js 的 line（基準日的資產＋之後入金，不是投入成本）；基準日才有資料，起點更早的期間停用。
+// 總資產走勢（DESIGN 7.2）：兩種模式，預設「持倉市值」；圖與期間切換在 trend.js。
 // 右上角的期間損益跟資產頁「累計損益與每日損益」同一期間完全相同（periodStart＋periodPnl），兩種模式都用它
-let trendMode = "hold"; // 重新讀取後停在原本的算法
-let hintSeq = 0; // 重新讀取途中新舊兩張圖同時在，id 不能重複
+const trendState = { mode: "hold" }; // 重新讀取後停在原本的算法
 async function trendPart() {
   const { signal } = life;
   const [perf, trend] = await Promise.all([loadPerformance(), loadAssetTrend()]);
   if (signal.aborted) return null; // 等資料的時候離開了這一頁：不建圖、不掛監看
-  const a = trend.a;
-  const totalOk = !!a?.ok && a.hasCash;
-  const why = totalOk ? "" : trend.error ? `讀取失敗：${trend.error}` : a?.ok ? a.cashReason : `缺 ${[...trend.unread, ...(a?.missing ?? [])].join("、")}`;
-  const base = totalOk ? shortDate(a.first.date) : "";
-  const anchorName = `${base} 資產＋之後入金`;
-  // 這個期間的起點早於基準日：總資產模式沒有那一段資料
-  const early = (k) => !totalOk || periodStart(k, perf.first, perf.last) < a.first.date;
 
   // 期間損益：金額＝資產頁同一個算法；百分比＝金額 ÷（期間起點市值＋之後淨買進），全部＝金額 ÷ 累計淨投入
   const gain = (start) => {
@@ -331,35 +302,15 @@ async function trendPart() {
     return [cum, cost > 0 ? (cum / cost) * 100 : NaN];
   };
   // 所有期間在載入時一次算好，按下去不用再算
-  const table = Object.fromEntries(PERIOD_KEYS.map(([k]) => {
-    const start = periodStart(k, perf.first, perf.last);
-    return [k, {
-      gain: gain(start),
-      hold: perf.days.filter((x) => x.date >= start).map((x) => ({ date: x.date, values: [x.value, x.invested] })),
-      total: early(k) ? null : a.days.filter((x) => x.date >= start).map((x) => ({ date: x.date, values: [x.total, x.line] })),
-    }];
-  }));
+  const gains = Object.fromEntries(periods.keys.map(([k]) => [k, gain(periodStart(k, perf.first, perf.last))]));
 
-  let mode = trendMode === "total" && totalOk && !early(period) ? "total" : "hold";
-  const rows = () => table[period][mode] ?? table[period].hold;
-  const shown = () => (mode === "total" && table[period].total ? "total" : "hold");
-  const data = () => ({ points: rows(), period: periodName(period), between: true,
-    diffLabel: shown() === "total" ? "兩線差距" : "市值減投入成本",
-    series: [{ name: shown() === "total" ? "總資產" : "持倉市值", color: "var(--hero-line)" },
-      { name: shown() === "total" ? anchorName : "投入成本", color: "var(--ink-2)", dashed: true }] });
-
-  const chart = lineChart({ signal, get: data, label: "總資產走勢折線圖", height: narrow() ? 120 : 180, fmt: { axis: axisTwd, value: twd, diff: sTwd } });
   const note = el("p", { class: "tiny" });
   const gainFmt = ([g, p]) => (isNum(g) ? `${sTwd(g)}${isNum(p) ? `（${pct(p)}）` : ""}` : "—");
-  const first = table[period].gain;
+  const first = gains[periods.key];
   const gapNum = number("trend.gap", first, gainFmt, { className: tone(first[0]) });
-  const hintId = `trend-hint-${++hintSeq}`;
-  const hint = el("p", { class: "tiny seg-hint", id: hintId, hidden: true }, totalOk ? `總資產從 ${base} 起才有資料` : "");
-  const lack = !totalOk && notice("info", `總資產先不畫：${why}。缺的資料不補 0。`);
-  if (lack) lack.id = `${hintId}-lack`;
   const text = () => {
     note.textContent = [
-      shown() === "total" ? `實線是持倉市值＋可用資金；虛線是 ${base} 的總資產加上之後的入金，不是投入成本。`
+      t.shown() === "total" ? `實線是持倉市值＋可用資金；虛線是 ${t.base} 的總資產加上之後的入金，不是投入成本。`
         : "實線是持倉市值（不含可用資金）；虛線是投入成本（累計買進減賣出的台幣金額）。",
       "兩線之間的淡色：實線在虛線上面填漲色、在下面填跌色。",
       "期間損益跟資產頁「累計損益與每日損益」同一期間的數字相同（含已實現與股利，從期間第一個交易日收盤起算），不是兩線的差距；",
@@ -367,59 +318,30 @@ async function trendPart() {
       `算到 ${ymd(perf.last)} 收盤，跟上面的即時價可能有一點差。`,
     ].join("");
   };
-  const apply = () => {
-    chart.update();
-    const v = table[period].gain;
-    gapNum.className = `n ${tone(v[0])}`;
-    roll(gapNum, "trend.gap", v, gainFmt);
-    text();
-  };
 
-  const seg = periodSeg(signal);
-  // 總資產模式下，起點早於基準日的期間按鈕變灰
-  const gate = () => {
-    const on = mode === "total";
-    let any = false;
-    for (const [k] of PERIOD_KEYS) {
-      const off = on && early(k);
-      any ||= off;
-      seg.disable(k, off ? `總資產從 ${base} 起才有資料` : "", hintId);
-    }
-    hint.hidden = !any;
-  };
-  const modeSeg = segmented([["hold", "持倉市值"], ["total", "總資產"]], mode, (k) => {
-    mode = trendMode = k;
-    // 目前的期間在總資產模式沒有資料：換到還有資料的最長期間
-    const ok = PERIOD_KEYS.map(([x]) => x).filter((x) => !early(x));
-    const jump = k === "total" && early(period) ? ok.at(-1) : null;
-    gate();
-    if (jump) setPeriod(jump);
-    else apply();
-  }, "走勢的算法", { signal });
-  // 沒有任何期間可看（基準日太近）或缺資料：總資產按鈕停用
-  if (!totalOk || PERIOD_KEYS.every(([k]) => early(k))) {
-    modeSeg.disable("total", totalOk ? `總資產從 ${base} 起才有資料` : "缺資料，總資產先不算", totalOk ? hintId : lack.id);
-  }
-  gate();
-  text();
-  // 別的卡片（組合對大盤）選了總資產沒有資料的期間：退回持倉市值，保留使用者選的期間
-  onPeriod(seg, () => {
-    if (mode === "total" && early(period)) {
-      mode = trendMode = "hold";
-      modeSeg.set(mode);
-    }
-    gate();
-    apply();
+  const t = trendView({
+    perf, trend, periods, signal, state: trendState,
+    modeOptions: [["hold", "持倉市值"], ["total", "總資產"]], modeLabel: "走勢的算法",
+    anchorName: (base) => `${base} 資產＋之後入金`,
+    lackText: (why) => `總資產先不畫：${why}。缺的資料不補 0。`,
+    onApply: () => {
+      const v = gains[periods.key];
+      gapNum.className = `n ${tone(v[0])}`;
+      roll(gapNum, "trend.gap", v, gainFmt);
+      text();
+    },
+    chart: { label: "總資產走勢折線圖", height: narrow() ? 120 : 180, fmt: { axis: axisTwd, value: twd, diff: sTwd } },
   });
+  text();
 
   return [
     el("h3", { class: "sr-only" }, "總資產走勢"),
     el("div", { class: "chart-head" },
-      el("div", { class: "chart-ctl" }, modeSeg, seg),
+      el("div", { class: "chart-ctl" }, t.modeSeg, t.seg),
       el("div", { class: "chart-title" }, el("span", {}, "期間損益"), el("b", { "data-check": "period-pnl" }, gapNum))),
-    hint,
-    lack,
-    chart.legend, chart.node, withNote(chart.table, note),
+    t.hint,
+    t.lack,
+    t.chart.legend, t.chart.node, withNote(t.chart.table, note),
   ];
 }
 
@@ -577,26 +499,26 @@ async function vsTile() {
   const mine = perf.days.map((x) => x.index);
   const trOk = Array.isArray(tr);
   const bench = trOk ? valuesAt(tr, dates) : null;
-  const table = Object.fromEntries(PERIOD_KEYS.map(([k]) => {
+  const table = Object.fromEntries(periods.keys.map(([k]) => {
     const i0 = Math.max(0, dates.findIndex((d) => d >= periodStart(k, perf.first, perf.last)));
     const a = rebase(mine, i0).slice(i0);
     const b = bench ? rebase(bench, i0).slice(i0) : null;
     return [k, { a, b, points: a.map((v, i) => ({ date: dates[i0 + i], values: b ? [v, b[i]] : [v] })) }];
   }));
-  const calc = () => table[period];
+  const calc = () => table[periods.key];
   const series = [{ name: "我的組合", color: "var(--ink)" }, ...(trOk ? [{ name: "加權報酬指數", color: "var(--series-bench)" }] : [])];
   const diffFmt = (v) => `${pp(v, 1)} 個百分點`;
-  const chart = lineChart({ signal, get: () => ({ points: calc().points, series, diffLabel: "差距", period: periodName(period) }), label: "組合與加權報酬指數的累積報酬折線圖",
+  const chart = lineChart({ signal, get: () => ({ points: calc().points, series, diffLabel: "差距", period: periods.name() }), label: "組合與加權報酬指數的累積報酬折線圖",
     height: narrow() ? 88 : 104, compact: true, fmt: { axis: (v) => pct(v, 0), value: (v) => pct(v), end: (v) => pct(v), diff: diffFmt } });
 
   const first = calc();
   const mineNum = number("vs.mine", [first.a.at(-1)], ([v]) => pct(v), { className: tone(first.a.at(-1)) });
   const benchNum = trOk ? number("vs.bench", [first.b.at(-1)], ([v]) => pct(v), { className: tone(first.b.at(-1)) }) : null;
   const diffNum = trOk ? number("vs.diff", [first.a.at(-1) - first.b.at(-1)], ([v]) => diffFmt(v)) : null;
-  const title = el("span", {}, periodName(period));
+  const title = el("span", {}, periods.name());
   const apply = () => {
     const c = calc();
-    title.textContent = periodName(period);
+    title.textContent = periods.name();
     mineNum.className = `n ${tone(c.a.at(-1))}`;
     roll(mineNum, "vs.mine", [c.a.at(-1)], ([v]) => pct(v));
     if (benchNum) {
@@ -606,8 +528,8 @@ async function vsTile() {
     }
     chart.update();
   };
-  const seg = periodSeg(signal);
-  onPeriod(seg, apply);
+  const seg = periods.seg(signal);
+  periods.on(seg, apply);
 
   const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}。` : "");
   return el("section", { class: "card kpi hov" },
@@ -939,7 +861,7 @@ export function render(root, ctx = {}) {
   try {
     home = el("div", { class: "bento" });
     blocks = [];
-    listeners.clear();
+    periods.clear();
     trendNode = null;
     heroRest = Promise.resolve();
     trendCard = el("section", { class: "card hov trend-card" });
@@ -979,7 +901,7 @@ function leave(view) {
   heroSeq++; // 晚回來的主角卡、走勢圖當成舊的
   registerReload(null);
   if (home) dispose(home);
-  listeners.clear();
+  periods.clear();
   blocks = [];
   trendNode = trendCell = trendCard = null;
   home = null;
