@@ -9,7 +9,7 @@ import { loadCheckup, loadRisks, riskList, LIGHT_NOTE } from "../checkup.js";
 import { sortItems, timeOf, ago } from "../headlines.js";
 import { currentEpisode, TIERS } from "../opportunity.js";
 import { NAMES } from "../config.js";
-import { el, price, int, pct, shortDate, dateVs, extLink, tone } from "../fmt.js";
+import { el, price, int, pct, shortDate, dateVs, extLink, tone, signMark, zeroed } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { loadStatus, statusLine } from "../status.js";
 import { beginPage } from "../motion.js";
@@ -101,7 +101,7 @@ async function oppEntry() {
 
 // ── 台積電 ──
 const lots = (shares) => shares / 1000;
-const sgn = (v, f = (x) => int(Math.round(x))) => `${v >= 0 ? "+" : "−"}${f(Math.abs(v))}`;
+const sgn = (v, f = (x) => int(Math.round(x))) => `${signMark(v, 0)}${f(Math.abs(v))}`;
 const sinceNote = (first) => `資料從 ${shortDate(first)} 起`;
 
 async function tsmcCard() {
@@ -124,7 +124,7 @@ async function tsmcCard() {
   const chg = (last.close / prev.close - 1) * 100;
   const pk = fromPeak(bars.slice(-250).map((b) => ({ date: b.time, value: b.close }))); // 近一年（約 250 個交易日）
   const b20 = bias(bars, 20).get(last.time), b60 = bias(bars, 60).get(last.time);
-  const rows = [["股價", [price(last.close), " ", el("span", { class: tone(chg) }, `（${chg >= 0 ? "+" : "−"}${Math.abs(chg).toFixed(2)}%）`)],
+  const rows = [["股價", [price(last.close), " ", el("span", { class: tone(zeroed(chg, 2)) }, `（${signMark(chg, 2)}${Math.abs(chg).toFixed(2)}%）`)],
     `${shortDate(last.time)} ${qNote || "收盤"}；近一年高點 ${dateVs(pk.peak.date, last.time)} ${price(pk.peak.value)}，離高點 ${pk.dd < 0 ? "−" : ""}${Math.abs(pk.dd).toFixed(1)}%`
     + (b20 != null ? `；比 MA20 ${b20 >= 0 ? "高" : "低"} ${Math.abs(b20).toFixed(1)}%、MA60 ${b60 >= 0 ? "高" : "低"} ${Math.abs(b60 ?? 0).toFixed(1)}%` : "")]];
 
@@ -132,8 +132,8 @@ async function tsmcCard() {
   if (adrR.status === "fulfilled" && fxR.status === "fulfilled") {
     const a = adrPremium(adrR.value, fxR.value, barsR.value);
     if (a) {
-      rows.push(["ADR 溢價", `${a.prem >= 0 ? "+" : "−"}${Math.abs(a.prem).toFixed(1)}%`,
-        `TSM ${shortDate(a.adr.time)} 紐約收盤 ${a.adr.close.toFixed(2)} 美元 × ${a.fx.value.toFixed(2)} ÷ 5 ＝ ${price(a.converted)}，對台股 ${shortDate(a.tw.time)} 收盤 ${price(a.tw.close)}；紐約比台股晚 13 小時收盤，常常先反映隔夜消息`, tone(a.prem)]);
+      rows.push(["ADR 溢價", `${signMark(a.prem, 1)}${Math.abs(a.prem).toFixed(1)}%`,
+        `TSM ${shortDate(a.adr.time)} 紐約收盤 ${a.adr.close.toFixed(2)} 美元 × ${a.fx.value.toFixed(2)} ÷ 5 ＝ ${price(a.converted)}，對台股 ${shortDate(a.tw.time)} 收盤 ${price(a.tw.close)}；紐約比台股晚 13 小時收盤，常常先反映隔夜消息`, tone(zeroed(a.prem, 1))]);
     }
   } else failed.push("ADR");
 
@@ -160,11 +160,11 @@ async function tsmcCard() {
   // 集保股權分散：千張大戶、50 張以下散戶
   if (holdR.status === "fulfilled" && holdR.value.length) {
     const { latest, now, before } = holderStats(holdR.value);
-    const d = (a, b) => (b == null ? "" : `（比上週 ${a - b >= 0 ? "+" : "−"}${Math.abs(a - b).toFixed(2)} 個百分點）`);
+    const d = (a, b) => (b == null ? "" : `（比上週 ${signMark(a - b, 2)}${Math.abs(a - b).toFixed(2)} 個百分點）`);
     rows.push(["大戶與散戶", `千張大戶 ${now.big?.toFixed(2)}%`,
       `${shortDate(latest)} 集保：千張以上大戶 ${int(now.bigN)} 人持有 ${now.big?.toFixed(2)}%${d(now.big, before?.big)}；50 張以下散戶 ${int(now.smallN)} 人持有 ${now.small.toFixed(2)}%${d(now.small, before?.small)}`
       + (before ? "" : "。每週一份，從 2026-11 起累積，下週起才有變化")]);
-    if (before) who.push(`千張大戶 ${now.big - before.big >= 0 ? "+" : "−"}${Math.abs(now.big - before.big).toFixed(2)} 個百分點`);
+    if (before) who.push(`千張大戶 ${signMark(now.big - before.big, 2)}${Math.abs(now.big - before.big).toFixed(2)} 個百分點`);
   } else failed.push("集保股權分散");
 
   // 月營收
@@ -173,7 +173,7 @@ async function tsmcCard() {
     const l = r.at(-1), p = r.at(-2);
     const ly = r.find((x) => x.month === `${Number(l.month.slice(0, 4)) - 1}${l.month.slice(4)}`);
     const yi = (v) => `${(v / 1e8).toLocaleString("zh-TW", { maximumFractionDigits: 0 })} 億`;
-    const g = (a, b) => (b ? `${a >= b ? "+" : "−"}${Math.abs((a / b - 1) * 100).toFixed(1)}%` : "—");
+    const g = (a, b) => (b ? `${signMark((a / b - 1) * 100, 1)}${Math.abs((a / b - 1) * 100).toFixed(1)}%` : "—");
     rows.push(["月營收", `${l.month.replace("-", "/")} ${yi(l.revenue)}`, `比上月 ${g(l.revenue, p?.revenue)}、比去年同月 ${g(l.revenue, ly?.revenue)}（每月 10 日前公布上個月）`]);
   } else failed.push("月營收");
 

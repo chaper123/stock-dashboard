@@ -4,7 +4,7 @@
 // 2026-10-30 轉型後拿掉買區色帶（PIVOT 第 7 節）。畫圖在 charts_draw.js。
 import { loadDaily, loadTrades, DataError } from "../data.js";
 import { fugleQuote, fugleUsable, fugleClosed, fugleBar, FUGLE_NOTE } from "../fugle.js";
-import { el, price, shortDate } from "../fmt.js";
+import { el, price, shortDate, signMark, tone, zeroed } from "../fmt.js";
 import { sma, rsi14, macd, dmi, bias, volAvg, fmtVol, describe } from "../ta.js";
 import { pageHeader, notice } from "../ui.js";
 import { MA, NAMES, MARKET_LABEL, TRACK } from "../config.js";
@@ -47,8 +47,8 @@ function indPref() {
 
 const slash = (d) => d.replaceAll("-", "/");
 const monthDay = (d) => d.slice(5).replace("-", "/");
-const signOf = (v) => (v >= 0 ? "+" : "−");
-const moveWord = (v) => (v > 0 ? "上漲" : v < 0 ? "下跌" : "持平");
+// 漲跌幅顯示到兩位小數；到兩位還是 0 就算持平
+const moveWord = (v) => (zeroed(v, 2) > 0 ? "上漲" : zeroed(v, 2) < 0 ? "下跌" : "持平");
 
 // 游標那天的副圖讀數
 export function readText(ind, calc, bar, [n1, n2], market) {
@@ -68,12 +68,16 @@ export function readText(ind, calc, bar, [n1, n2], market) {
   return "";
 }
 
-// 圖給讀屏軟體的一句話：標的、期間、起訖日與收盤
-export function summaryText(pick, bars, key) {
+// 這個期間的起訖收盤與漲跌
+function spanOf(bars, key) {
   const a = bars[startIndex(bars, key)], b = bars.at(-1);
   const chg = ((b.close - a.close) / a.close) * 100;
-  return `${pick.code} ${NAMES[pick.code] || ""} 日 K 線圖，期間 ${periodName(key)}：${slash(a.time)} 到 ${slash(b.time)}，`
-    + `收盤 ${price(a.close)} 到 ${price(b.close)}，${moveWord(chg)} ${Math.abs(chg).toFixed(2)}%。`;
+  return { a, b, move: `收盤 ${price(a.close)} 到 ${price(b.close)}，${moveWord(chg)} ${Math.abs(chg).toFixed(2)}%` };
+}
+// 圖給讀屏軟體的一句話：標的、期間、起訖日與收盤
+export function summaryText(pick, bars, key) {
+  const { a, b, move } = spanOf(bars, key);
+  return `${pick.code} ${NAMES[pick.code] || ""} 日 K 線圖，期間 ${periodName(key)}：${slash(a.time)} 到 ${slash(b.time)}，${move}。`;
 }
 
 // 一檔要用的資料與算好的指標。日線讀不到就丟例外；交易紀錄讀不到只是沒有成交標記
@@ -138,27 +142,23 @@ export function render(root, ctx = {}) {
   const said = el("p", { class: "sr-only", role: "status" });
   root.append(grid, said);
 
-  // ── 標的：台股、美股各一排切換鈕，放不下就橫捲 ──
+  // ── 標的：台股、美股各一組切換鈕。手機排成一排、寬一點分兩排，放不下就橫捲（同一個橫捲區） ──
   const phone = window.matchMedia(PHONE);
-  const scrollers = [], pickers = ["tw", "us"].map((market) => {
+  const pickers = ["tw", "us"].map((market) => {
     const seg = segmented(TRACK[market].map((code) => [code, code]), pick.code, (code) => choose(code), `${MARKET_LABEL[market]}標的`, { signal });
-    const scroller = el("div", { class: "k-scroll" }, seg);
-    scrollers.push(scroller);
-    return { seg, row: el("div", { class: "k-row" }, el("span", { class: "k-mkt" }, MARKET_LABEL[market]), scroller) };
+    return { seg, row: el("div", { class: "k-row" }, el("span", { class: "k-mkt" }, MARKET_LABEL[market]), seg) };
   });
+  const scroller = el("div", { class: "k-scroll" }, el("div", { class: "k-rows" }, pickers.map((p) => p.row)));
   // 右邊還有沒露出的標的：右緣淡出提示
-  const hint = () => {
-    for (const s of scrollers) s.classList.toggle("more-right", s.scrollWidth - s.clientWidth - s.scrollLeft > 1);
-  };
-  for (const s of scrollers) s.addEventListener("scroll", hint, { passive: true, signal });
+  const hint = () => scroller.classList.toggle("more-right", scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1);
+  scroller.addEventListener("scroll", hint, { passive: true, signal });
   window.addEventListener("resize", hint, { signal });
   // 深連結指到排在後面的標的：橫捲到看得到
   const timer = setTimeout(() => {
-    for (const s of scrollers) {
-      const on = s.querySelector('button[aria-pressed="true"]');
-      if (!on) continue;
-      const a = on.getBoundingClientRect(), b = s.getBoundingClientRect();
-      if (a.right > b.right || a.left < b.left) s.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+    const on = scroller.querySelector('button[aria-pressed="true"]');
+    if (on) {
+      const a = on.getBoundingClientRect(), b = scroller.getBoundingClientRect();
+      if (a.right > b.right || a.left < b.left) scroller.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
     }
     hint();
   }, 0);
@@ -166,7 +166,7 @@ export function render(root, ctx = {}) {
 
   const host = el("div", { class: "c12 k-host" });
   const warn = el("div", { class: "c12 k-warn" });
-  grid.append(el("section", { class: "card c12 k-pick", "aria-label": "選擇標的" }, pickers.map((p) => p.row)), host, warn);
+  grid.append(el("section", { class: "card c12 k-pick", "aria-label": "選擇標的" }, scroller), host, warn);
 
   // ── 圖卡：建一次，換標的只換內容 ──
   let kc = null, model = null, ind = indPref();
@@ -189,6 +189,7 @@ export function render(root, ctx = {}) {
       if (signal.aborted || !model) return;
       drop();
       frame();
+      said.textContent = `期間：${periodName(k)}，${spanOf(model.bars, k).move}`;
     });
   }, "期間", { signal });
   const indSeg = segmented(IND, ind, (k) => {
@@ -223,8 +224,8 @@ export function render(root, ctx = {}) {
     const bar = bars[i], prev = bars[i - 1]?.close;
     const chg = prev ? ((bar.close - prev) / prev) * 100 : null;
     ohlc.replaceChildren(el("span", {}, `${slash(bar.time)}　開 ${price(bar.open)}　高 ${price(bar.high)}　低 ${price(bar.low)}　收 `,
-      el("strong", { class: chg == null ? "" : chg >= 0 ? "up" : "down" }, price(bar.close)),
-      chg == null ? "" : `（${signOf(chg)}${Math.abs(chg).toFixed(2)}%）`,
+      el("strong", { class: chg == null ? "" : tone(zeroed(chg, 2)) }, price(bar.close)),
+      chg == null ? "" : `（${signMark(chg, 2)}${Math.abs(chg).toFixed(2)}%）`,
       `　量 ${fmtVol(bar.volume, market)}`),
       el("span", { class: "ind-read" }, readText(ind, calc, bar, mas, market)));
   }

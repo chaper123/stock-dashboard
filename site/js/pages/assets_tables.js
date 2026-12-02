@@ -79,6 +79,7 @@ export async function stocksCard({ periods, signal }) {
     el("p", { class: "tiny" }, "全部用收盤價對收盤價的價格報酬，不含股利（跟對照的加權指數、S&P 500 價格指數一致，所以含配息的 ETF 會比「投資報酬率對比較標的」那張卡低一點）；"
       + "美股用美元價格，不含匯率。這是每一檔自己的報酬，不是你的實際損益（不看你什麼時候買、買多少）。"));
   periods.on(card, draw);
+  card._dispose = () => periods.drop(card);
   return card;
 }
 

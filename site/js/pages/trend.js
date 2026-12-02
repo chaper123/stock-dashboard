@@ -81,9 +81,11 @@ export async function loadAssetTrend() {
 // 持倉市值：市值線＋真正的投入成本（perf.days 的 invested），從首筆買進起。
 // 總資產：總資產線＋cash.js 的 line（基準日的資產＋之後入金，不是投入成本）；基準日才有資料，起點更早的期間停用。
 // needCash：可用資金算不出來時總資產就不給選（總覽）；false 時總資產照樣可選，只有持倉市值一條線（資產頁，cashReason 由頁面寫出來）
+// 目前的期間在總資產模式沒有資料時：暫時換成可用的最長期間並寫明，使用者原本選的記在 state.keep，切回持倉市值就還原。
+// describe()（可省）：換期間時要播報的一句（資產頁：期間與期間損益）。回傳的 said 要由呼叫端放進頁面
 let hintSeq = 0; // 重新讀取途中新舊兩張圖同時在，id 不能重複
 
-export function trendView({ perf, trend, periods, state, signal, needCash = true, modeOptions, modeLabel, anchorName, lackText, onApply, chart }) {
+export function trendView({ perf, trend, periods, state, signal, needCash = true, modeOptions, modeLabel, anchorName, lackText, onApply, describe, chart }) {
   const a = trend.a;
   const totalOk = !!a?.ok && (!needCash || a.hasCash);
   const why = totalOk ? "" : trend.error ? `讀取失敗：${trend.error}` : a?.ok ? a.cashReason : `缺 ${[...trend.unread, ...(a?.missing ?? [])].join("、")}`;
@@ -100,6 +102,11 @@ export function trendView({ perf, trend, periods, state, signal, needCash = true
   }));
 
   let mode = state.mode === "total" && totalOk && !early(periods.key) ? "total" : "hold";
+  const forget = () => (state.keep = state.temp = null);
+  // 暫時的期間只在總資產模式、而且畫面上還是那個期間時算數
+  if (mode !== "total" || periods.key !== state.temp) forget();
+  const baseText = () => `總資產從 ${base} 起才有資料`;
+  const tempText = () => `${baseText()}，期間暫時改成 ${periods.name()}（切回持倉市值會回到「${periods.name(state.keep)}」）`;
   const rows = () => table[periods.key][mode] ?? table[periods.key].hold;
   const shown = () => (mode === "total" && table[periods.key].total ? "total" : "hold");
   const data = () => {
@@ -110,9 +117,19 @@ export function trendView({ perf, trend, periods, state, signal, needCash = true
         ...(two ? [{ name: total ? anchorName(base) : "投入成本", color: "var(--ink-2)", dashed: true }] : [])] };
   };
 
-  const view = lineChart({ signal, get: data, ...chart });
+  // 金額顯示到元：差距欄用顯示的兩個數相減
+  const view = lineChart({ signal, get: data, ...chart, fmt: { ...chart.fmt, round: Math.round } });
   const hintId = `trend-hint-${++hintSeq}`;
-  const hint = el("p", { class: "tiny seg-hint", id: hintId, hidden: true }, totalOk ? `總資產從 ${base} 起才有資料` : "");
+  const hint = el("p", { class: "tiny seg-hint", id: hintId, hidden: true }, totalOk ? baseText() : "");
+  const said = el("p", { class: "sr-only", role: "status" });
+  let announced = periods.key, switching = false;
+  // 期間真的換了才播（切算法但期間沒變不重複念）
+  const announce = (lead) => {
+    const changed = periods.key !== announced;
+    announced = periods.key;
+    const text = [lead, changed && describe?.()].filter(Boolean).join("。");
+    if (text) said.textContent = text;
+  };
   const lack = !totalOk && notice("info", lackText(why));
   if (lack) lack.id = `${hintId}-lack`;
   const apply = () => {
@@ -128,18 +145,34 @@ export function trendView({ perf, trend, periods, state, signal, needCash = true
     for (const [k] of periods.keys) {
       const off = on && early(k);
       any ||= off;
-      seg.disable(k, off ? `總資產從 ${base} 起才有資料` : "", hintId);
+      seg.disable(k, off ? baseText() : "", hintId);
     }
     hint.hidden = !any;
+    if (totalOk) hint.textContent = state.keep ? tempText() : baseText();
   };
   const modeSeg = segmented(modeOptions, mode, (k) => {
     mode = state.mode = k;
-    // 目前的期間在總資產模式沒有資料：換到還有資料的最長期間
+    // 目前的期間在總資產模式沒有資料：暫時換到還有資料的最長期間；切回持倉市值時換回原本選的
     const ok = periods.keys.map(([x]) => x).filter((x) => !early(x));
-    const jump = k === "total" && early(periods.key) ? ok.at(-1) : null;
-    gate();
-    if (jump) periods.set(jump);
-    else apply();
+    let jump = null, back = false;
+    if (k === "total" && early(periods.key)) {
+      jump = ok.at(-1);
+      state.keep = periods.key;
+      state.temp = jump;
+    } else if (k === "hold" && state.keep && periods.key === state.temp) {
+      jump = state.keep;
+      back = true;
+    }
+    if (k === "hold") forget();
+    if (jump) {
+      switching = true; // 這次換期間由下面一次念完
+      periods.set(jump); // 監聽裡會 gate() 與重畫
+      switching = false;
+    } else {
+      gate();
+      apply();
+    }
+    announce(jump && (back ? `期間改回「${periods.name()}」` : tempText()));
   }, modeLabel, { signal });
   // 沒有任何期間可看（基準日太近）或缺資料：總資產按鈕停用
   if (!totalOk || periods.keys.every(([k]) => early(k))) {
@@ -148,6 +181,8 @@ export function trendView({ perf, trend, periods, state, signal, needCash = true
   gate();
   // 別的卡片選了總資產沒有資料的期間：退回持倉市值，保留使用者選的期間
   periods.on(seg, () => {
+    // 使用者自己換了期間：不再是暫時的，之後切回持倉市值不用還原
+    if (state.temp && periods.key !== state.temp) forget();
     if (mode === "total" && early(periods.key)) {
       mode = state.mode = "hold";
       modeSeg.set(mode);
@@ -155,6 +190,10 @@ export function trendView({ perf, trend, periods, state, signal, needCash = true
     gate();
     apply();
   });
+  // 排在上面那個監聽後面：畫面與數字換好才播報
+  periods.on(seg, () => {
+    if (!switching) announce();
+  });
 
-  return { chart: view, modeSeg, seg, hint, lack, shown, totalOk, base };
+  return { chart: view, modeSeg, seg, hint, lack, said, shown, totalOk, base };
 }

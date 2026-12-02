@@ -337,6 +337,7 @@ async function trendPart() {
       el("div", { class: "chart-ctl" }, t.modeSeg, t.seg),
       el("div", { class: "chart-title" }, el("span", {}, "期間損益"), el("b", { "data-check": "period-pnl" }, gapNum))),
     t.hint,
+    t.said,
     t.lack,
     t.chart.legend, t.chart.node, withNote(t.chart.table, note),
   ];

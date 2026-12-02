@@ -3,7 +3,7 @@
 import { loadDaily, loadIndex, loadDividends } from "../data.js";
 import { loadPerformance, attribution } from "../perf.js";
 import { periodStart, periodPnl, daysFrom, valuesAt, etfIndex, rebase } from "../assets.js";
-import { el, twd, pct, signed, tone, shortDate, shares, isNum } from "../fmt.js";
+import { el, twd, pct, signed, tone, shortDate, shares, isNum, signMark, zeroed } from "../fmt.js";
 import { notice } from "../ui.js";
 import { NAMES, NO_DIVIDEND } from "../config.js";
 import { loadStatus, statusLine } from "../status.js";
@@ -15,12 +15,20 @@ import { lineChart, barChart } from "./home_v2_charts.js";
 const md = (d) => shortDate(d);
 const ymd = (d) => d.replaceAll("-", "/");
 const narrow = () => window.matchMedia("(max-width: 767px)").matches;
-const pp = (x, d = 1) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
+const pp = (x, d = 1) => `${signMark(x, d)}${Math.abs(x).toFixed(d)}`;
 const diffPoints = (v) => `${pp(v)} 個百分點`;
 // 卡片上寫目前的期間：「期間：3 個月（2026/09/01～2026/12/01）」
+const baseDay = (perf, periods) => daysFrom(perf.days, periodStart(periods.key, perf.first, perf.last))[0]?.date;
 const rangeText = (perf, periods) => {
-  const base = daysFrom(perf.days, periodStart(periods.key, perf.first, perf.last))[0]?.date;
+  const base = baseDay(perf, periods);
   return base ? `期間：${periods.name()}（${ymd(base)}～${ymd(perf.last)}）` : `期間：${periods.name()}`;
+};
+// 主卡的圖例旁邊放短的（期間名稱就是上面按下去的那顆）；跨年才寫年份
+const spanText = (perf, periods) => {
+  const base = baseDay(perf, periods);
+  if (!base) return "";
+  const day = base.slice(0, 4) === perf.last.slice(0, 4) ? md : ymd;
+  return `期間 ${day(base)}～${day(perf.last)}`;
 };
 
 // ── 資產走勢（ASSETS_PAGE 2.1）──
@@ -72,7 +80,7 @@ export async function trendCard({ periods, signal }) {
     const gain = gains[periods.key];
     gapNum.className = `n ${tone(gain)}`;
     roll(gapNum, "assets.gain", [gain], gainText);
-    range.textContent = `${rangeText(perf, periods)}（從期間第一個交易日的收盤算起）`;
+    range.textContent = spanText(perf, periods);
     const start = periodStart(periods.key, perf.first, perf.last);
     const count = kind === "total" ? a.days.filter((x) => x.date >= start).length : daysFrom(perf.days, start).length;
     notes.replaceChildren(...[
@@ -97,28 +105,34 @@ export async function trendCard({ periods, signal }) {
     anchorName: () => "對照線",
     lackText: () => `總資產先不畫：${missing()}。缺的資料不補 0，補上後會自動出現。`,
     onApply: apply,
+    describe: () => `期間：${periods.name()}，期間損益 ${gainText([gains[periods.key]])}`,
     chart: { label: "資產走勢折線圖", height: narrow() ? 200 : 280, fmt: { axis: axisTwd, value: twd, diff: sTwd }, onActive: (p) => show(p?.date ?? perf.last) },
   });
   apply();
 
-  return el("section", { class: "card hero asset-hero" },
-    el("h2", {}, "資產走勢"),
-    label,
-    head,
-    el("div", { class: "chart-head" },
-      el("div", { class: "chart-ctl" }, t.modeSeg, t.seg),
+  // 手機上圖要早點出現：標題跟期間損益一列、標籤跟金額一列、期間跟圖例一列
+  const card = el("section", { class: "card hero asset-hero" },
+    el("div", { class: "asset-top" },
+      el("h2", {}, "資產走勢"),
       el("div", { class: "chart-title" }, el("span", {}, "期間損益"), el("b", { "data-check": "period-pnl" }, gapNum))),
+    el("div", { class: "asset-now" }, label, head),
+    el("div", { class: "chart-head" }, el("div", { class: "chart-ctl" }, t.modeSeg, t.seg)),
     t.hint,
-    range,
+    t.said,
     t.lack,
-    t.chart.legend, t.chart.node,
+    el("div", { class: "asset-key" }, t.chart.legend, range),
+    t.chart.node,
     info,
     notes,
     withNote(t.chart.table, how));
+  card._dispose = () => periods.drop(card); // 重新讀取換掉這張卡時，掛在期間上的監聽跟著拿掉
+  return card;
 }
 
 // ── 累計損益與每日損益（ASSETS_PAGE 2.2）──
-// 每根長條窄於 2px（一格寬不到 4px）時改成每週加總：同一週（週一到週五）的每日損益加起來，日期寫那週的第一個交易日
+// 每根長條窄於 2px（一格寬不到 4px）時改成每週加總：同一週（週一到週五）的每日損益加起來，日期寫那週的第一個交易日。
+// 加的是顯示出來的每日金額（四捨五入到元，同 signed()：絕對值進位再加正負號），使用者拿日曆的格子加起來會一樣
+const shown = (v) => Math.sign(v) * Math.round(Math.abs(v));
 export function groupBars(rows, width) {
   if (!rows.length || width / rows.length >= 4) return { rows: rows.map((r) => ({ date: r.date, pnl: r.pnl })), unit: "天" };
   const weeks = new Map();
@@ -126,7 +140,7 @@ export function groupBars(rows, width) {
     const day = new Date(`${r.date}T00:00:00Z`);
     const monday = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
     const w = weeks.get(monday) || { date: r.date, pnl: null };
-    if (isNum(r.pnl)) w.pnl = (w.pnl ?? 0) + r.pnl;
+    if (isNum(r.pnl)) w.pnl = (w.pnl ?? 0) + shown(r.pnl);
     weeks.set(monday, w);
   }
   return { rows: [...weeks.values()], unit: "週" };
@@ -169,6 +183,7 @@ export async function pnlCard({ periods, signal }) {
   let unit = "天";
   const daily = barChart({
     signal, height: narrow() ? 104 : 128, fmt: sTwd, label: "損益長條圖",
+    note: "各列四捨五入到元，加總可能跟期間損益差 1～2 元。",
     get: (width) => groupBars(rows(), width),
     onGroup: (u) => {
       unit = u;
@@ -200,6 +215,7 @@ export async function pnlCard({ periods, signal }) {
     fold("口徑：損益怎麼算", [el("p", { class: "tiny" }, "損益含手續費與匯率變動、含已領的台股 ETF 現金股利（稅前）、美股配息（扣稅後實收）與手續費折抵。每日損益＝當天收盤市值 − 前一天收盤市值 − 當天投入（賣出算負的）＋ 當天股利與其他入帳；"
       + "累計損益從期間的第一天歸 0（選「全部」時第一天買進當天的損益也算），所以全部期間的累計損益＝持倉市值 − 累計投入 ＋ 已領股利與其他入帳。")]));
   periods.on(card, apply);
+  card._dispose = () => periods.drop(card);
   return card;
 }
 
@@ -311,8 +327,8 @@ export async function compareCard({ periods, signal }) {
       el("p", { class: "small" }, `這段期間${lose ? "落後" : "領先"}大盤（加權報酬指數）${Math.abs(at.diff).toFixed(1)} 個百分點（時間加權）。各檔的影響（個百分點）：`),
       el("ul", { class: "small" }, at.by.map((x) => el("li", {},
         `${x.code} ${NAMES[x.code] || ""}${x.market === "us" ? "（含匯率）" : ""}：`,
-        el("strong", { class: tone(x.pp) }, pp(x.pp)))),
-        Math.abs(at.other) >= 0.05 && el("li", {}, "其他（買進當天成交價與收盤價的差、手續費）：", el("strong", { class: tone(at.other) }, pp(at.other)))),
+        el("strong", { class: tone(zeroed(x.pp, 1)) }, pp(x.pp)))),
+        Math.abs(at.other) >= 0.05 && el("li", {}, "其他（買進當天成交價與收盤價的差、手續費）：", el("strong", { class: tone(zeroed(at.other, 1)) }, pp(at.other)))),
       el("p", { class: "small" }, `同樣的錢在同樣的日子改買加權報酬指數，現在約 ${twd(at.same)}；你的組合是 ${twd(at.value)}，${gap >= 0 ? "多" : "少"} ${twd(Math.abs(gap))}（這個差距也包含投入時點的影響）。`),
       el("p", { class: "tiny" }, "每一檔＝它每天占組合的比重 ×（它當天的報酬 − 大盤當天的報酬），整段期間加總；負數是把你拉離大盤、正數是幫你超前。加總等於上面的差距。美股的報酬含美元兌台幣的變化。"));
   };
@@ -362,6 +378,7 @@ export async function compareCard({ periods, signal }) {
       + `組合裡有美股，跟台股比較的差距也包含台美配置與匯率，不等於選股能力。算到 ${perf.last}。`)]),
     perfMethod(perf));
   periods.on(card, apply);
+  card._dispose = () => periods.drop(card);
   return card;
 }
 

@@ -357,6 +357,8 @@
 .ch-table > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); padding: 6px 0; min-height: 24px; }
 .ch-table table, .ch-table th { font-size: var(--fs-sub); }
 .ch-table .table-wrap.short { max-height: 240px; overflow: auto; }
+.v2 .ch-table caption.ch-cap { caption-side: top; text-align: left; font-size: var(--fs-axis); color: var(--ink-2); padding: 2px 0 4px; white-space: normal; }
+.ch-wrap.bars .ch-zero { stroke: var(--control-line); }
 .v2 .ch-table tbody th { font-weight: 400; text-align: left; color: var(--ink); background: none; white-space: nowrap; }
 
 /* 長條：由零線長出來；滑過時其他變暗 */
@@ -390,7 +392,7 @@
 .g-track { stroke: color-mix(in srgb, var(--ink) 12%, transparent); stroke-width: 8; stroke-linecap: round; }
 .g-band { stroke: color-mix(in srgb, var(--brand) 80%, transparent); stroke-width: 8; }
 .g-tick { stroke: var(--card); stroke-width: 1.5; }
-.g-t { fill: var(--ink-2); font-size: 11px; }
+.g-t { fill: var(--ink-2); font-size: 12px; }
 .g-needle { transform: rotate(var(--angle)); transform-origin: 60px 60px; }
 .g-needle line { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
 .g-needle circle { fill: var(--ink); }
@@ -467,7 +469,7 @@
 .ev-codes > * { margin-right: 6px; vertical-align: 1px; }
 .ev-text, .ev-for span { overflow-wrap: anywhere; }
 .ev-code { flex: none; white-space: nowrap; display: inline-flex; align-items: center; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: var(--r-pill); background: var(--card); border: 1px solid var(--line); }
-.ev-code small { font-weight: 400; margin-left: 4px; color: var(--ink-2); }
+.ev-code small { font-size: inherit; font-weight: 400; margin-left: 4px; color: var(--ink-2); } /* small 預設會再縮到 10px */
 .ev-d > summary { display: block; list-style: none; cursor: pointer; border-radius: var(--r-xs); }
 .ev-d > summary::-webkit-details-marker { display: none; }
 .ev-d > summary::after { content: "看為什麼 ▸"; content: "看為什麼 ▸" / "看為什麼"; display: block; margin-top: 4px; font-size: var(--fs-sub); color: var(--brand-ink); }
@@ -560,7 +562,7 @@
 .more-dot { position: absolute; top: -1px; right: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--nav-ring); }
 .more-dot[data-kind="fail"] { background: var(--crit); }
 .more-dot[hidden] { display: none; }
-.more-cur { font-size: 10px; font-weight: 400; line-height: 1; color: var(--ink-2); }
+.more-cur { font-size: 12px; font-weight: 400; line-height: 1; color: var(--ink-2); }
 .more-cur:empty { display: none; }
 .fab { position: absolute; left: 50%; top: calc(-1 * var(--fab-lift)); width: var(--fab-size); height: var(--fab-size); margin-left: calc(var(--fab-size) / -2); border-radius: 50%; display: grid; place-items: center;
   color: var(--fab-ink); background: var(--fab-bg); box-shadow: 0 0 0 4px var(--nav-ring), var(--fab-shadow); }
@@ -986,17 +988,29 @@
 .card.hero .hero-facts .k > span + span { color: var(--ink-2); font-size: 12px; }
 
 /* 資產頁（第 4 段）：走勢主卡、比較標的、個股表現、報酬日曆 */
-.asset-hero .chart-head { margin-top: 8px; }
-.v2 .asset-range { margin: 6px 0 0; }
+.asset-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; }
+.v2 .asset-top h2 { margin: 0; font-size: var(--fs-title); font-weight: 650; }
+.asset-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 4px 0 8px; }
+.asset-now .hero-value { margin: 0; }
+.asset-key { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; margin: 8px 0 2px; }
+.asset-key .ch-legend { margin: 0; }
+.v2 .asset-key .asset-range { margin: 0 0 0 auto; }
+/* 「看數字」的收合跟其他卡的口徑收合（.calc-fold）同一個樣子：＋／－ 在右邊，不用原生三角形 */
+.v2 .assets-pg .ch-table > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0; font-size: var(--fs-ui); font-weight: 600; color: var(--ink-2); border-radius: var(--r-xs); }
+.v2 .assets-pg .ch-table > summary::-webkit-details-marker { display: none; }
+.v2 .assets-pg .ch-table > summary::before { content: none; }
+.v2 .assets-pg .ch-table > summary::after { content: "＋"; content: "＋" / ""; flex: none; width: 1.2em; margin-left: auto; text-align: center; }
+.v2 .assets-pg .ch-table[open] > summary::after { content: "－"; content: "－" / ""; }
+@media (max-width: 767px) {
+  .v2 .assets-pg .ch-table > summary { min-height: var(--touch-min); }
+  /* 切換鈕字級跟 K 線一致（總覽的 12px 不在這裡動） */
+  .v2 .assets-pg .chart-ctl .seg button { font-size: 13px; }
+}
 .asset-info { margin: 6px 0 0; min-height: 1.5em; font-variant-numeric: tabular-nums; }
 .pnl-card .asset-info { border-top: 1px dashed color-mix(in srgb, var(--ink) 12%, transparent); padding-top: 6px; }
-.compare-card { container-type: inline-size; }
-/* 比較標的四選一：窄的時候 2×2，寬的時候一排；選項上帶報酬，字可以換行 */
-.seg.bench-seg { display: grid; grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; box-sizing: border-box; border-radius: var(--r-3); margin: 6px 0; }
-.v2 .seg.bench-seg button { white-space: normal; line-height: 1.35; padding: 4px 6px; border-radius: var(--r-ctl); }
-.bench-seg .seg-pill i:nth-child(1) { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
-.bench-seg .seg-pill i:nth-child(3) { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
-@container (min-width: 520px) { .seg.bench-seg { grid-template-columns: repeat(4, auto); border-radius: var(--r-pill); } }
+/* 比較標的四選一：跟其他切換鈕同一種膠囊，一排放不下就換行（選項上帶報酬，單一顆太長時字可以折） */
+.seg.bench-seg { display: flex; flex-wrap: wrap; row-gap: 3px; width: 100%; box-sizing: border-box; border-radius: 26px; margin: 6px 0; }
+.v2 .seg.bench-seg button { flex: 1 1 auto; white-space: normal; line-height: 1.35; padding-block: 4px; }
 .stocks-card td:first-child { white-space: normal; }
 .v2 .stocks-card th, .v2 .stocks-card td { padding-left: 4px; padding-right: 4px; }
 .stocks-card .idx-name { font-style: italic; }
@@ -1020,32 +1034,39 @@
 .v2 .cal th, .v2 .cal td { padding: 0; border: 0; background: none; }
 .v2 .cal th { text-align: center; font-size: var(--fs-axis); font-weight: 600; color: var(--ink-2); padding: 2px 0; }
 .v2 .cal .cal-wh { width: 19%; }
-.v2 .cal td { border-radius: var(--r-xs); vertical-align: top; overflow: hidden; }
+.v2 .cal td { border-radius: var(--r-xs); vertical-align: top; }
 .v2 .cal td.gain { background: color-mix(in srgb, var(--up) 18%, transparent); }
 .v2 .cal td.loss { background: color-mix(in srgb, var(--down) 18%, transparent); }
-.cal-v { display: flex; flex-direction: column; gap: 1px; min-height: 56px; padding: 3px 2px 2px; font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow: hidden; }
+.cal-v { display: flex; flex-direction: column; gap: 1px; min-height: 56px; padding: 3px 2px 2px; font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .cal-d { color: var(--ink-2); }
-.cal-c.off .cal-d { color: var(--muted-ink); opacity: .6; }
-.cal-p { font-weight: 700; white-space: nowrap; }
-.cal-r { white-space: nowrap; }
+.cal-c.off .cal-d { color: var(--muted-ink); }
+/* 放不下（320 寬、使用者加大字距）就折行，不截掉 */
+.cal-p { font-weight: 700; overflow-wrap: anywhere; }
+.cal-r { overflow-wrap: anywhere; }
+/* 淡紅、淡綠底上的小字：漲跌色往文字色靠一點，對比才有 4.5 */
+.v2 .cal .cal-v .up { color: color-mix(in srgb, var(--up) 80%, var(--ink)); }
+.v2 .cal .cal-v .down { color: color-mix(in srgb, var(--down) 80%, var(--ink)); }
 .cal-w .cal-p { margin-top: 12px; }
 @media (min-width: 560px) { .cal-v { font-size: 13px; min-height: 64px; padding: 4px 6px; } }
 @media (max-width: 359px) {
-  .cal-v { font-size: 10px; padding-inline: 1px; }
+  /* 320 寬維持 11px：日曆多用卡片左右的留白，格距縮成 1px */
+  .cal-v { padding-inline: 0; }
+  .cal-body { margin-inline: -10px; }
+  .v2 .cal { border-spacing: 1px; }
   /* 320 寬要放得下六顆期間鈕、每顆仍 ≥44px：這排多用卡片左右的留白 */
   .v2 .asset-hero .chart-ctl .seg[aria-label="期間"] { margin-inline: -6px; max-width: calc(100% + 12px); padding: 2px; }
   .v2 .asset-hero .chart-ctl .seg[aria-label="期間"] button { padding: 0 2px; }
 }
 
-/* K 線頁（第 4 段）：標的兩排切換鈕、圖、圖例、副圖、看數字 */
-.k-pick { display: grid; gap: 8px; }
-.k-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* K 線頁（第 4 段）：標的切換鈕、圖、圖例、副圖、看數字 */
+.k-rows { display: grid; gap: 8px; width: max-content; }
+.k-row { display: flex; align-items: center; gap: 8px; }
 .k-mkt { flex: none; font-size: var(--fs-sub); color: var(--muted-ink); }
-.k-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
+.k-scroll { min-width: 0; overflow-x: auto; padding: 3px 0; scrollbar-width: none; }
 .k-scroll::-webkit-scrollbar { display: none; }
 .k-scroll.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
 /* 不能被擠窄（按鈕有 min-width，格線會照它縮到字疊在一起）：照字寬排，放不下就橫捲 */
-.k-scroll > .seg:where(:not(fieldset)) { width: max-content; max-width: none; }
+.k-row > .seg:where(:not(fieldset)) { width: max-content; max-width: none; }
 .k-card[aria-busy="true"] { opacity: .6; }
 .v2 .kc-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-bottom: 4px; }
 .k-card .ohlc { margin: 4px 0 8px; min-height: 3em; font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
@@ -1057,8 +1078,16 @@
   .k-chart { height: 480px; }
   .k-chart.with-ind { height: 640px; }
 }
-/* 手機：垂直滑動是捲頁，水平拖曳才移動十字線 */
-@media (max-width: 767px) { .k-chart { touch-action: pan-y; } }
+@media (max-width: 767px) {
+  /* 手機：垂直滑動是捲頁，水平拖曳才移動十字線 */
+  .k-chart { touch-action: pan-y; }
+  /* 圖要早點出現：兩個市場排成一排橫捲，標的卡、抬頭與讀數收緊 */
+  .k-rows { display: flex; gap: 14px; }
+  .v2 .pg .card.k-pick { padding: 5px 12px; }
+  .v2 .kc-title { margin-bottom: 0; }
+  .k-card .ohlc { margin: 2px 0 4px; }
+  .k-chart { margin-top: 4px; }
+}
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: var(--fs-sub); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .chart-legend .sw { display: inline-block; width: 18px; height: 3px; margin-right: 4px; vertical-align: 3px; border-radius: 2px; background: var(--ink); }
 .chart-legend .sw.dashed { height: 0; border-radius: 0; background: none; border-top: 3px dashed var(--brand); }

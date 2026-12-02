@@ -38,6 +38,13 @@ export function signed(v, f = int) {
   if (!isNum(v)) return "—";
   return `${v > 0 ? "+" : v < 0 ? "−" : "±"}${f(Math.abs(v))}`;
 }
+// 平盤（DESIGN 4.3）：顯示到 d 位小數是 0 的漲跌不帶正負號、用中性色。zeroed 給 tone() 用，signMark 給自己排版的百分比、張數用
+export const zeroed = (v, d) => (Number(Math.abs(v).toFixed(d)) === 0 ? 0 : v);
+export const signMark = (v, d) => {
+  const x = zeroed(v, d);
+  return x === 0 ? "" : x > 0 ? "+" : "−";
+};
+
 // 台股習慣：紅漲綠跌
 export const tone = (v) => (!isNum(v) || v === 0 ? "flat" : v > 0 ? "up" : "down");
 

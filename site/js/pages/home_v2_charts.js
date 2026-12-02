@@ -129,10 +129,10 @@ function responsive(wrap, draw, life) {
   setTimeout(check, 0);
 }
 
-// 「看數字」表：有標題列與列標題，橫捲的容器可以用鍵盤捲
-function dataTable(label, columns, rows, cls = "") {
+// 「看數字」表：有標題列與列標題，橫捲的容器可以用鍵盤捲。note：抽樣、加總這類說明，寫在 caption 裡（看得到）
+function dataTable(label, columns, rows, { cls = "", note = "" } = {}) {
   return el("div", { class: `table-wrap ${cls}`, tabindex: "0", role: "region", "aria-label": `${label}的數字表` }, el("table", {},
-    el("caption", { class: "sr-only" }, label),
+    note ? el("caption", { class: "ch-cap" }, el("span", { class: "sr-only" }, label), note) : el("caption", { class: "sr-only" }, label),
     el("thead", {}, el("tr", {}, columns.map((c, k) => el("th", { scope: "col", class: k ? "r" : "" }, c)))),
     el("tbody", {}, rows.map(([first, ...cells]) => el("tr", {}, el("th", { scope: "row" }, first),
       cells.map((c) => el("td", { class: `r ${c.cls || ""}` }, c.text ?? c)))))));
@@ -169,6 +169,7 @@ function mixFrame(a, b, k) {
 //   between：兩條線之間填漲跌色；baseline（數字，單一條線時）：線跟這個值之間填漲跌色，縱軸一定含它
 // onActive(point | null)：十字線停在哪一天（null＝收起）
 // fmt.axis(v)、fmt.value(v)、fmt.diff(d)、fmt.end(v)（線末端的短寫法，沒給就用 axis）
+//   fmt.round(v)（可省）：value 顯示時的四捨五入；有給的話差距＝兩個四捨五入後的數相減，同一列自己減得起來
 // compact：窄卡的迷你圖，沒有座標軸，只在線的末端標數值
 export function lineChart({ get, fmt, label, height = 190, compact = false, onActive, signal: page }) {
   // 每張圖自己的壽命：頁面收尾或這張圖被換掉（wrap._dispose，home_v2 的 retire 呼叫）時，document 的監聽、尺寸監看、補間一起拿掉
@@ -186,6 +187,8 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
   table.append(el("summary", {}, "看數字"), tableBody);
   const id = `ch${++uid}`;
   const endFmt = fmt.end || fmt.axis;
+  const round = fmt.round || ((v) => v);
+  const gap = (p) => round(p.values[0]) - round(p.values[1]);
   let data = get(), geo = null, tipLeft = null;
   let width = 0, frame = null, parts = null; // frame：畫面上正在顯示的形狀；連按時下一次從這裡變
   let morphing = false; // 變形途中不畫十字線（位置是新圖的，對不上途中的曲線），到位後補畫
@@ -209,8 +212,9 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
     const R = labelled ? Math.max(...ends.map((e) => e.text.length)) * 7 + 12 : 10;
     const base = series.length === 1 && isNum(data.baseline) ? data.baseline : null;
     let lo = Math.min(...vals, ...(base == null ? [] : [base])), hi = Math.max(...vals, ...(base == null ? [] : [base]));
+    const nonneg = lo >= 0;
     const pad = (hi - lo || Math.abs(hi) || 1) * 0.12;
-    lo -= pad;
+    lo = nonneg ? Math.max(0, lo - pad) : lo - pad; // 資料全都 ≥0：下限不低於 0
     hi += pad;
     const step = niceStep(hi - lo, compact ? 2 : 4);
     lo = Math.floor(lo / step) * step;
@@ -233,7 +237,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
         axis.append(text({ class: "ch-axis-t", x: x(i), y: H - 5, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, shortDate(points[i].date)));
       }
     }
-    if (lo < 0 && hi > 0) axis.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
+    if (lo <= 0 && hi > 0) axis.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
     // 缺值不內插：遇到沒有值就斷開
     const path = (k) => points.map((p, i) => (isNum(p.values[k]) ? `${i && isNum(points[i - 1].values[k]) ? "L" : "M"}${x(i).toFixed(1)},${y(p.values[k]).toFixed(1)}` : "")).join("");
     // 兩線之間（或線與基準值之間）的面積：資產線在投入成本上面填漲色（賺）、下面填跌色（賠），不填整條線下面
@@ -397,7 +401,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
       dot.setAttribute("cx", isNum(p.values[k]) ? xx : -20);
       dot.setAttribute("cy", isNum(p.values[k]) ? geo.y(p.values[k]) : -20);
     });
-    const diff = series.length > 1 && isNum(p.values[0]) && isNum(p.values[1]) ? p.values[0] - p.values[1] : null;
+    const diff = series.length > 1 && isNum(p.values[0]) && isNum(p.values[1]) ? gap(p) : null;
     tip.replaceChildren(el("div", { class: "tip-d" }, ymd(p.date)),
       ...series.map((s, k) => el("div", { class: "tip-r" }, el("span", {}, el("i", { class: "ch-key", style: { background: s.color } }), s.name),
         el("b", {}, isNum(p.values[k]) ? fmt.value(p.values[k]) : "—"))),
@@ -432,17 +436,17 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
     const { points, series, diffLabel, period } = data;
     const first = points[0], last = points.at(-1);
     wrap.setAttribute("aria-label", first
-      ? `${label}${period ? `，${period}` : ""}，${ymd(first.date)} 到 ${ymd(last.date)}：${series.map((s, k) => `${s.name}從 ${valueText(first.values[k])} 到 ${valueText(last.values[k])}`).join("；")}。按左右鍵看每一天，Esc 收起。`
+      ? `${label}${period ? `，${period}` : ""}，${ymd(first.date)} 到 ${ymd(last.date)}：${series.map((s, k) => `${s.name}從 ${valueText(first.values[k])} 到 ${valueText(last.values[k])}`).join("；")}。按左右鍵看每一天，Home、End 到頭尾，Esc 收起。`
       : `${label}：這段期間沒有資料。`);
     legend.replaceChildren(...(series.length > 1 ? series.map((s) => el("span", {},
       el("i", { class: `ch-key${s.dashed ? " dashed" : ""}`, style: s.dashed ? { borderColor: s.color } : { background: s.color } }), s.name)) : []));
     const every = points.length > 24 ? 5 : 1;
-    const rows = points.filter((_, i) => i % every === 0 || i === points.length - 1);
+    const rows = points.filter((_, i) => i % every === 0 || i === points.length - 1).reverse(); // 由新到舊
     tableBody.replaceChildren(
       dataTable(label, ["日期", ...series.map((s) => s.name), ...(series.length > 1 ? [diffLabel] : [])],
         rows.map((p) => [ymd(p.date), ...series.map((_, k) => (isNum(p.values[k]) ? fmt.value(p.values[k]) : "—")),
-          ...(series.length > 1 ? [isNum(p.values[0]) && isNum(p.values[1]) ? fmt.diff(p.values[0] - p.values[1]) : "—"] : [])])),
-      every > 1 ? el("p", { class: "tiny" }, "每 5 個交易日一列，加最後一天。") : "");
+          ...(series.length > 1 ? [isNum(p.values[0]) && isNum(p.values[1]) ? fmt.diff(gap(p)) : "—"] : [])]),
+        { note: every > 1 ? "（每 5 個交易日一列，含最後一天）" : "" }));
   };
   meta();
   playOnVisible(wrap);
@@ -471,7 +475,8 @@ function barPath(x, y0, w, h, up) {
 
 // ── 每日損益長條：由零軸長出來（負的往下），滑過時其他變暗、onActive 換標題 ──
 // rows：[{ date, pnl }]；或 get(寬度) → { rows, unit: "天"|"週" }（資料跟著寬度換，onGroup(unit) 讓外面改標題），update() 重新取資料
-export function barChart({ rows: fixed, get, fmt, label, height = 104, onActive, onGroup, signal: page }) {
+// note：數字表 caption 的附註（例如四捨五入的說明）
+export function barChart({ rows: fixed, get, fmt, label, height = 104, onActive, onGroup, note = "", signal: page }) {
   const life = lifetime(page), signal = life.signal; // 見 lineChart
   const holder = el("div", { class: "ch-svgbox" });
   const live = el("div", { class: "sr-only", "aria-live": "polite" });
@@ -482,12 +487,13 @@ export function barChart({ rows: fixed, get, fmt, label, height = 104, onActive,
   let rows = fixed ?? [], unit = "天", width = 0;
   const day = (r) => (isNum(r.pnl) ? `${moveWord(r.pnl)} ${fmt(r.pnl)}` : "沒有資料");
   const numbers = () => dataTable(label, unit === "週" ? ["週（第一個交易日）", "當週損益"] : ["日期", "當天損益"],
-    rows.slice().reverse().map((r) => [ymd(r.date), { text: isNum(r.pnl) ? fmt(r.pnl) : "—", cls: r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : "flat" }]), "short");
+    rows.slice().reverse().map((r) => [ymd(r.date), { text: isNum(r.pnl) ? fmt(r.pnl) : "—", cls: r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : "flat" }]),
+    { cls: "short", note: `${unit === "週" ? "（每週加總）" : ""}${note}` });
   const describe = () => {
     const ups = rows.filter((r) => r.pnl > 0).length, downs = rows.filter((r) => r.pnl < 0).length;
     const one = unit === "週" ? "週" : "天";
     wrap.setAttribute("aria-label", rows.length
-      ? `${label}${unit === "週" ? "（每週加總）" : ""}，${ymd(rows[0].date)} 到 ${ymd(rows.at(-1).date)}：上漲 ${ups} ${one}、下跌 ${downs} ${one}，第一${one}${day(rows[0])}，最後一${one}${day(rows.at(-1))}。按左右鍵看每一${one}，Esc 收起。`
+      ? `${label}${unit === "週" ? "（每週加總）" : ""}，${ymd(rows[0].date)} 到 ${ymd(rows.at(-1).date)}：上漲 ${ups} ${one}、下跌 ${downs} ${one}，第一${one}${day(rows[0])}，最後一${one}${day(rows.at(-1))}。按左右鍵看每一${one}，Home、End 到頭尾，Esc 收起。`
       : `${label}：沒有資料。`);
   };
   const table = el("details", { class: "ch-table" }, el("summary", {}, "看數字"));

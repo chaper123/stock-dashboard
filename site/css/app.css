@@ -171,9 +171,9 @@ main { max-width: 1040px; margin: 0 auto; padding: 16px 16px 24px; outline: none
 .fg { text-align: center; max-width: 300px; margin: 4px auto 0; }
 .fg-gauge { width: 100%; height: auto; display: block; }
 .fg-band { stroke: var(--surface); stroke-width: 2; }
-.fg-band-label { fill: #fff; font-size: 12px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.fg-band-label { fill: #fff; font-size: 13px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
 .fg-tick { fill: var(--muted); }
-.fg-num { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+.fg-num { fill: var(--muted); font-size: 14px; text-anchor: middle; }
 .fg-needle { fill: var(--ink); }
 .fg-hub { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
 .fg-value { fill: var(--ink); font-size: 32px; font-weight: 700; text-anchor: middle; }
@@ -213,7 +213,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 16px 16px 24px; outline: none
 .health.wrap li > span:first-child { flex-shrink: 1; white-space: normal; }
 .health.wrap li > span:last-child { flex-shrink: 0; white-space: nowrap; }
 .st-ok::before { content: "● "; color: var(--good); }
-.st-stale::before { content: "▲ "; color: var(--warn); }
+.st-stale::before { content: "▲ "; content: "▲ " / ""; color: var(--warn); }
 .st-fail::before { content: "✕ "; color: var(--crit); }
 .st-off::before { content: "◌ "; color: var(--muted); }
 /* 卡片裡的資料狀態列（R14）：只在不是正常時出現 */
