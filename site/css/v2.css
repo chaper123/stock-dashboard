@@ -897,6 +897,52 @@
 .md h3, .md h4, .md h5, .md h6 { font-size: 15px; margin: 14px 0 6px; line-height: 1.4; }
 .md h3 { font-size: 16px; }
 
+/* 分析與機會頁（第 3 段二）：燈號文字帶圖示、入口卡、摘要卡網格、三種做法並列、候選清單、加碼試算 */
+.v2 .lt-word::before { content: "● "; }
+.v2 .lt-word-yellow::before { content: "▲ "; }
+.v2 .lt-word-red::before { content: "✕ "; }
+.v2 .lt-word-partial::before { content: "◐ "; }
+.v2 .lt-word-gray::before { content: "◌ "; }
+.go-card { display: block; padding: 10px 12px; margin: 4px 0; border: 1px solid var(--line-2); border-radius: var(--r-3); color: var(--brand-ink); font-weight: 600; text-decoration: none; line-height: 1.5; }
+.go-card:hover { background: var(--pill-fill); }
+@media (max-width: 767px) { .go-card { min-height: var(--touch-min); display: flex; align-items: center; } }
+.back-link { display: inline-flex; align-items: center; min-height: 36px; margin: 0 0 8px; color: var(--brand-ink); font-size: 14px; text-decoration: none; border-radius: var(--r-xs); }
+@media (max-width: 767px) { .back-link { min-height: var(--touch-min); } }
+.where-lead { margin: 4px 0 8px; line-height: 1.6; }
+.scards.one { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) { .scards.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .scards.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.scard > * { min-width: 0; }
+.sc-title .rank { color: var(--ink-2); font-weight: 600; margin-right: 2px; }
+.sc-lead small { color: var(--ink-2); font-weight: 400; }
+.cand-lists { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); margin: 8px 0; }
+.cand-lists > * { min-width: 0; }
+@media (min-width: 1200px) { .cand-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cand-list > summary { cursor: pointer; list-style: none; min-height: 36px; display: flex; align-items: center; gap: 6px; }
+.cand-list > summary::-webkit-details-marker { display: none; }
+.cand-list > summary::before { content: "▸"; color: var(--ink-2); }
+.cand-list[open] > summary::before { content: "▾"; }
+.cand-list > summary h3 { margin: 0; font-size: 15px; }
+.cand-list > summary h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--ink-2); }
+@media (max-width: 767px) { .cand-list > summary { min-height: var(--touch-min); } }
+.cand-list .scards { margin-top: 6px; }
+.v2 details.more > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; min-height: 36px; display: flex; align-items: center; }
+@media (max-width: 767px) { .v2 details.more > summary { min-height: var(--touch-min); } }
+/* 三種做法：同一份 DOM。手機用切換鈕一次顯示一個面板，桌面三欄並列、切換鈕不顯示 */
+.ap-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
+.ap { min-width: 0; }
+.ap h3 { margin: 0 0 4px; font-size: 16px; }
+.ap h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--ink-2); }
+.ap .dlist .dl-row { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 767px) { .ap:not(.on) { display: none; } }
+@media (min-width: 768px) {
+  .ap-seg { display: none; }
+  .ap-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.whatif-out { margin: 8px 0; }
+.v2 .field input { min-height: 40px; }
+@media (max-width: 767px) { .v2 .field input { min-height: var(--touch-min); } }
+
 /* ══ 動態（DESIGN 5.1）══
    全部放在這裡：只有系統沒有要求減少動態、而且根元素沒有 .motion-off（頁內開關、?reduce）時才生效。
    不是先動再關掉；沒有這一段時，每個元件本來就停在最終狀態。 */
