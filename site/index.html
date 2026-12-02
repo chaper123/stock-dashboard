@@ -60,12 +60,9 @@
   <header class="topbar">
     <div class="tb-title"><h1 id="page-title" tabindex="-1">股票儀表板</h1><span id="hello" class="tb-hello"></span></div>
     <div id="tb-status" class="tb-status"><span class="tiny">讀取資料狀態…</span></div>
-    <div class="tb-actions">
-      <span id="reloaded" class="reloaded"></span>
-      <span id="announce" class="sr-only" role="status"></span>
-      <span id="read-at" class="sr-only"></span>
-      <button id="refresh" class="icon-btn" type="button" aria-label="重新讀取所有資料" aria-describedby="read-at"><span class="spin-ico" aria-hidden="true">↻</span></button>
-    </div>
+    <!-- 頂列沒有重新讀取鈕（DESIGN 5.2）：手機下拉、資料狀態面板的按鈕；桌機用 F5 -->
+    <span id="announce" class="sr-only" role="status"></span>
+    <span id="read-at" class="sr-only"></span>
   </header>
   <div id="banner" class="banner" role="status" hidden></div>
   <main id="main" tabindex="-1">
@@ -98,13 +95,14 @@
   <a href="#/calc" data-route="calc"><svg class="ico" aria-hidden="true"><use href="#i-calc"/></svg>試算</a>
   <hr class="sheet-sep">
   <button type="button" class="sheet-data" data-open="data-status" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-data"/></svg>資料狀態<span id="more-status" class="stat s-disabled">讀取中</span></button>
+  <button type="button" class="sheet-set" data-open="settings" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg>設定</button>
   <div class="sheet-settings" role="group" aria-label="顯示設定">
     <button type="button" data-act="motion"><span class="lbl">動態：開</span></button>
     <button type="button" data-act="theme"><span aria-hidden="true">◐ </span><span class="lbl">跟系統</span></button>
   </div>
   <button type="button" class="sheet-close">✕ 關閉</button>
 </div>
-<!-- 設定。平板、桌面從側欄打開；各寬度的「到設定填寫」也打開這一個。之後的其他設定各自加一區 section -->
+<!-- 設定。平板、桌面從側欄打開，手機從「更多」打開；各寬度的「到設定填寫」也打開這一個。之後的其他設定各自加一區 section -->
 <div id="settings-scrim" class="dlg-scrim" aria-hidden="true" hidden></div>
 <div id="settings-dlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
   <div class="dlg-head">
@@ -130,7 +128,7 @@
     <div id="set-fugle"></div>
   </section>
 </div>
-<!-- 資料狀態：頂列膠囊與「更多」打開；清單由 shell.js 讀進來 -->
+<!-- 資料狀態：頂列膠囊與「更多」打開；清單由 shell.js 讀進來。「重新讀取」是手機下拉的替代（WCAG 2.5.1），各寬度都有 -->
 <div id="status-scrim" class="dlg-scrim" aria-hidden="true" hidden></div>
 <div id="status-dlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="status-title" hidden>
   <div class="dlg-head">
@@ -138,6 +136,10 @@
     <button type="button" class="dlg-close" aria-label="關閉資料狀態"><span aria-hidden="true">✕</span></button>
   </div>
   <p id="status-read-at" class="tiny"></p>
+  <div class="dlg-act">
+    <button type="button" id="status-reload" class="btn">重新讀取</button>
+    <p id="status-reload-msg" class="tiny" role="status"></p>
+  </div>
   <div id="status-body" role="region" aria-label="各項資料" tabindex="0"></div>
 </div>
 </body>

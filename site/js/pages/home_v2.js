@@ -903,7 +903,7 @@ function arrange() {
   placeTrend();
 }
 
-// ↻ 與 refresh-request（shell.js 清完快取後呼叫）：各區塊重算，舊畫面留著、新的算好才換上，數字從舊值滾到新值。
+// 重新讀取（下拉、資料狀態面板的按鈕、refresh-request；shell.js 清完快取後呼叫）：各區塊重算，舊畫面留著、新的算好才換上，數字從舊值滾到新值。
 // 回傳給外框：有沒有讀不到的、完成後讀屏要念什麼
 async function reloadHome() {
   const { signal } = life, root = home;

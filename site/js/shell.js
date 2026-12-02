@@ -1,5 +1,6 @@
-// 全站外框（docs/DESIGN.md 第 6、10 節）：側欄／底部導覽、「更多」、設定、資料狀態、↻ 重新讀取、離線橫幅、換頁轉場。
-// 九頁共用，只在載入時 initShell() 一次；每次換頁由 app.js 呼叫 setPage()。各頁可用 registerReload() 接手 ↻（沒接手就整頁重畫）。
+// 全站外框（docs/DESIGN.md 第 6、10 節）：側欄／底部導覽、「更多」、設定、資料狀態、重新讀取、離線橫幅、換頁轉場。
+// 九頁共用，只在載入時 initShell() 一次；每次換頁由 app.js 呼叫 setPage()。各頁可用 registerReload() 接手重新讀取（沒接手就整頁重畫）。
+// 重新讀取沒有頂列按鈕：手機與平板下拉（pull.js）、資料狀態面板的按鈕、refresh-request，三個入口都走 reload()。
 import { clearCache, offlineSources, loadSettings } from "./data.js";
 import { clearFugle, fugleSettings } from "./fugle.js";
 import { clearPrivate } from "./private.js";
@@ -11,6 +12,7 @@ import { IS_DEV } from "./config.js";
 import { el, shortDate, taipeiTime } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
 import { reduced, motionLock, setMotion, onMotionChange, segmented, swap, markReloaded } from "./motion.js";
+import { initPull } from "./pull.js";
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -220,7 +222,12 @@ function initSettings() {
 
 function openSettings(from, field) {
   fugleForm.redraw();
-  setSettings(true, { from, focus: $(FIELDS[field]) });
+  let at = from;
+  if ($("more-sheet").contains(at)) { // 從「更多」打開的：選單會收起，關掉後焦點回「更多」
+    at = $("more-btn");
+    setMore(false, { refocus: false });
+  }
+  setSettings(true, { from: at, focus: $(FIELDS[field]) });
 }
 
 // ── 資料狀態面板 ─────────────────────────────────────
@@ -288,8 +295,9 @@ async function topStatus() {
   const k = worst(kinds.filter(Boolean));
   if (token !== topSeq) return k; // 舊的一次晚回來
   const hadFocus = box.contains(document.activeElement);
-  box.replaceChildren(el("button", { type: "button", class: "tb-state", "data-open": "data-status", "aria-haspopup": "dialog", "aria-label": `資料狀態：${WORST_LABEL[k]}，點一下看每一項`, title: "看每一項資料的時間與狀態" },
-    stat(k, WORST_LABEL[k])), ...items);
+  box.replaceChildren(el("button", { type: "button", class: "tb-state", "data-open": "data-status", "aria-haspopup": "dialog", "aria-describedby": "read-at",
+    "aria-label": `資料狀態：${WORST_LABEL[k]}，點一下看每一項`, title: stateTitle() },
+  stat(k, WORST_LABEL[k])), ...items);
   if (hadFocus) box.querySelector(".tb-state").focus();
   markData(k);
   return k;
@@ -337,30 +345,33 @@ export function updateBanner() {
   bar.replaceChildren(...parts.map((p) => el("div", {}, p)));
 }
 
-// ── ↻ 重新讀取 ───────────────────────────────────────
-// 「讀取於 hh:mm」平常不占頂列：放在 ↻ 的 title、說明文字，以及資料狀態面板
+// ── 重新讀取 ─────────────────────────────────────────
+// 「讀取於 hh:mm」平常不占頂列：放在狀態膠囊的 title 與說明（aria-describedby）、資料狀態面板
 const clock = (at) => taipeiTime(at.toISOString()).slice(6);
+let readAt = "";
+const stateTitle = () => `${readAt ? `${readAt}・` : ""}看每一項資料的時間與狀態`;
 function setReadAt(at) {
-  const text = `讀取於 ${clock(at)}`;
-  $("refresh").title = text;
-  $("read-at").textContent = text;
-  $("status-read-at").textContent = text;
-  for (const n of document.querySelectorAll(".read-at-line")) n.textContent = text; // 總覽收合區裡的那一行
+  readAt = `讀取於 ${clock(at)}`;
+  const pill = document.querySelector(".tb-state");
+  if (pill) pill.title = stateTitle();
+  $("read-at").textContent = readAt;
+  $("status-read-at").textContent = readAt;
+  for (const n of document.querySelectorAll(".read-at-line")) n.textContent = readAt; // 總覽收合區裡的那一行
 }
 
-// ↻ 旁邊只有重讀途中與剛完成時才有字（空字串＝收掉）
-function stamp(text, { flash = false, at = null } = {}) {
-  const r = $("reloaded");
-  r.textContent = at ? `${text} ${clock(at)}` : text;
-  // 手機頂列沒有位置另放一行：暫時蓋掉收盤日期那行（CSS 讀 --stamp）
+// 進度與結果給人看的地方：桌機是頂列暫時取代收盤日期那段字，手機與平板是下拉指示器，另外一份寫在資料狀態面板的按鈕旁
+// kind："busy"、"ok"、"warn"，"" 是收掉
+const desktop = () => window.matchMedia("(min-width: 1200px)").matches;
+let ptr = null;
+function progress(kind, text) {
   const box = $("tb-status");
-  box.toggleAttribute("data-stamp", !!text);
-  box.style.setProperty("--stamp", JSON.stringify(r.textContent));
-  r.classList.remove("flash");
-  if (flash) {
-    void r.offsetWidth;
-    r.classList.add("flash");
-  }
+  if (desktop()) {
+    box.toggleAttribute("data-stamp", !!kind);
+    box.style.setProperty("--stamp", JSON.stringify(text));
+  } else if (kind === "busy") ptr.loading();
+  else if (kind) ptr.done(text, kind === "warn");
+  else ptr.hide();
+  $("status-reload-msg").textContent = text;
 }
 
 // 目前頁註冊的重讀函式（回傳 Promise，做完才算讀完）；換頁時清掉。沒有註冊就整頁重畫。
@@ -378,14 +389,14 @@ export async function reload() {
     again = true;
     return;
   }
-  const btn = $("refresh"), say = $("announce");
+  const view = $("view"), say = $("announce"), button = $("status-reload");
   let finished = false, broke = false, outcome = null;
   reloading = true;
   try {
-    btn.setAttribute("aria-busy", "true");
-    btn.setAttribute("aria-disabled", "true");
+    view.setAttribute("aria-busy", "true");
+    button.setAttribute("aria-disabled", "true");
     clearTimeout(stampTimer);
-    stamp("重新讀取中…");
+    progress("busy", "重新讀取中…");
     say.textContent = "";
     const started = performance.now();
     do {
@@ -409,12 +420,12 @@ export async function reload() {
         broke = true;
         console.error(e);
       }
-      // 圖示至少轉 600ms。這段等待也在迴圈裡：期間進來的要求要接著再讀一次
+      // 指示器至少轉 600ms。這段等待也在迴圈裡：期間進來的要求要接著再讀一次
       if (!again) await wait(Math.max(0, 600 - (performance.now() - started)));
     } while (again);
   } finally {
-    btn.removeAttribute("aria-busy");
-    btn.removeAttribute("aria-disabled");
+    view.removeAttribute("aria-busy");
+    button.removeAttribute("aria-disabled");
     reloading = false;
   }
   const at = new Date();
@@ -422,8 +433,9 @@ export async function reload() {
   const partly = broke || !finished || failed || offlineSources().length > 0;
   setReadAt(at);
   if ($("status-dlg").classList.contains("open")) fillDataStatus();
-  stamp(!finished && !broke ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新", { flash: true, at });
-  stampTimer = setTimeout(() => stamp(""), 2200);
+  const label = !finished && !broke ? "▲ 還在讀取" : partly ? "▲ 部分讀不到" : "✓ 已更新";
+  progress(partly ? "warn" : "ok", `${label} ${clock(at)}`);
+  stampTimer = setTimeout(() => progress("", ""), 2200);
   say.textContent = !finished && !broke ? "還在讀取。" : outcome?.say ? outcome.say(partly) : partly ? "重新讀取完成，部分資料讀不到。" : "重新讀取完成。";
 }
 
@@ -471,7 +483,8 @@ export function initShell(opts) {
   new ResizeObserver(() => document.documentElement.style.setProperty("--topbar-h", `${topbar.offsetHeight}px`)).observe(topbar);
   window.addEventListener("pageshow", () => inks.forEach((i) => i.reset()));
 
-  $("refresh").addEventListener("click", () => !reloading && reload());
+  ptr = initPull({ reload, busy: () => reloading });
+  $("status-reload").addEventListener("click", () => !reloading && reload()); // 連按只跑一次
   document.addEventListener("refresh-request", reload); // 富果金鑰、GitHub token、記帳寫入後、台股盤中卡的「↻ 更新」
 
   document.addEventListener("click", (e) => {

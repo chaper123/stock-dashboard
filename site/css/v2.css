@@ -10,6 +10,8 @@
   padding-bottom: calc(var(--nav-h) + var(--fab-lift) + var(--sp-1) + env(safe-area-inset-bottom)); /* 底部導覽＋凸起的記帳鈕 */
   overflow-x: clip;
 }
+/* 關掉瀏覽器自己的下拉重新整理與橡皮筋：下拉重新整理由 pull.js 做，瀏覽器、安裝成 App 時行為一樣 */
+:root.v2, .v2 body { overscroll-behavior-y: none; }
 @media (min-width: 768px) { .v2 body { padding-bottom: 0; } }
 .v2 { font-variant-numeric: tabular-nums; }
 :where(.v2) a { color: var(--brand-ink); }
@@ -113,15 +115,15 @@
 .tb-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .tb-title h1 { margin: 0; font-size: 20px; line-height: 1.2; }
 .tb-hello { font-size: 13px; color: var(--muted-ink); display: none; }
-.tb-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .tb-status { order: 3; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; min-height: 28px; }
 .tb-item { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .tb-item b { color: var(--ink); font-weight: 600; }
 .tb-item.opt { display: none; }
-.reloaded { font-size: 12px; color: var(--muted-ink); white-space: nowrap; }
-.icon-btn { min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: var(--r-ctl); border: 1px solid var(--control-line); background: var(--card); color: var(--ink-2); cursor: pointer; font-size: 18px; line-height: 1; }
-.spin-ico { display: inline-block; }
-.v2 .icon-btn[aria-busy="true"] { cursor: progress; }
+/* 重新讀取的結果暫時取代收盤日期那段字（桌機；手機與平板用下拉指示器）。版面高度、寬度都不變 */
+@media (min-width: 1200px) {
+  .tb-status[data-stamp] .tb-state + .tb-item { visibility: hidden; position: relative; }
+  .tb-status[data-stamp] .tb-state + .tb-item::after { content: var(--stamp); visibility: visible; position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 600; color: var(--ink); }
+}
 @media (min-width: 768px) {
   .topbar { padding: 12px 20px; }
   .tb-hello { display: inline; }
@@ -558,10 +560,12 @@
 .fab { position: absolute; left: 50%; top: calc(-1 * var(--fab-lift)); width: var(--fab-size); height: var(--fab-size); margin-left: calc(var(--fab-size) / -2); border-radius: 50%; display: grid; place-items: center;
   color: var(--fab-ink); background: var(--fab-bg); box-shadow: 0 0 0 4px var(--nav-ring), var(--fab-shadow); }
 .fab .ico { width: 28px; height: 28px; stroke-width: 2.4; }
-.scrim { position: fixed; inset: 0; z-index: 35; background: var(--scrim); opacity: 0; pointer-events: none; }
+/* 遮罩與選單都壓在底部導覽（z-index 40）上面：開著選單時導覽也要變暗、點不到 */
+.scrim { position: fixed; inset: 0; z-index: 41; background: var(--scrim); opacity: 0; pointer-events: none; }
 .scrim.open { opacity: 1; pointer-events: auto; }
 /* 選單直接接在底部導覽上面（中間不留縫，壓暗的頁面文字才不會露出來）；下緣內距讓出凸起的記帳鈕 */
-.sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: 38; padding: 10px 10px calc(var(--fab-lift) + 12px);
+.sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: 42; padding: 10px 10px calc(var(--fab-lift) + 12px);
+  max-height: calc(100vh - var(--nav-h) - 16px); max-height: calc(100dvh - var(--nav-h) - 16px); overflow-y: auto; overscroll-behavior: contain;
   border-radius: 22px 22px 0 0; border: 1px solid var(--line-2); border-bottom: 0; background: var(--card);
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; opacity: 0; transform: translateY(14px); }
 .sheet[hidden] { display: none; }
@@ -570,7 +574,7 @@
   border: 0; background: var(--raised); color: var(--ink); text-decoration: none; font-size: 13px; cursor: pointer; }
 .v2 .sheet [aria-current="page"] { font-weight: 700; outline: 2px solid var(--brand); outline-offset: -2px; }
 .sheet-sep { grid-column: 1 / -1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line-2); }
-.v2 .sheet .sheet-data { grid-column: 1 / -1; flex-direction: row; gap: 10px; min-height: 48px; }
+.v2 .sheet .sheet-data, .v2 .sheet .sheet-set { grid-column: 1 / -1; flex-direction: row; gap: 10px; min-height: 48px; }
 .sheet-settings { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .v2 .sheet .sheet-settings button, .v2 .sheet .sheet-close { flex-direction: row; min-height: var(--touch-min); }
 .v2 .sheet .sheet-close { grid-column: 1 / -1; }
@@ -626,8 +630,22 @@
 .v2 .fugle-link .linkish { margin: 0; }
 /* 資料狀態面板（各寬度）：標題和關閉鈕固定，清單自己捲 */
 #status-read-at { margin: 0 0 4px; }
+.dlg-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 8px; }
+.dlg-act p { margin: 0; }
+.v2 .dlg .btn { min-height: var(--touch-min); margin: 0; padding: 6px 18px; }
+.v2 .dlg .btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
 @media screen { #status-dlg:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); } }
 #status-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 10px; }
+
+/* ── 下拉重新整理的指示器（pull.js）：在頂列下方正中，從頂列底下跟著手指滑出來 ──
+   放在 .col 裡、z-index 比頂列低，所以是從頂列底下露出來；位置用 --ptr-o（0～96px）；沒在拉時由 data-state 決定顯示 */
+.ptr { position: fixed; left: 50%; top: var(--topbar-h, 66px); z-index: 20; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: var(--r-pill);
+  border: 1px solid var(--line-2); background: var(--nav-bg); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transform: translate(-50%, calc(var(--ptr-o, 0px) - 44px)); }
+.ptr[data-state="idle"] { opacity: 0; }
+.ptr[data-state="ready"] { border-color: var(--brand); }
+.ptr-ico { display: inline-block; font-size: 16px; line-height: 1; }
+.ptr.no-ico .ptr-ico { display: none; }
 
 /* ── hover 的顏色變化（不含位移）：只在滑鼠裝置 ──────── */
 @media (hover: hover) {
@@ -636,7 +654,7 @@
   .fold > summary:hover, .v2 .side-nav a:not(.rec):hover, .v2 .side-set:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
   .v2 .dlg-close:hover { border-color: var(--brand); color: var(--ink); }
   .v2 .side-nav a.rec:hover { box-shadow: var(--fab-shadow); }
-  .icon-btn:hover, .v2 a.pill-link:hover { border-color: var(--brand); color: var(--ink); }
+  .v2 a.pill-link:hover { border-color: var(--brand); color: var(--ink); }
   .v2 .seg button:hover { color: var(--ink); }
   .more-link:hover { text-decoration: underline; }
 }
@@ -648,15 +666,11 @@
   /* 鍵盤焦點與錨點不能停在底部導覽（含凸起的記帳鈕）下面（WCAG 2.4.11）；頂列那一邊見下面「焦點與錨點」 */
   :root.v2 { scroll-padding-bottom: calc(var(--nav-h) + var(--fab-lift) + 8px + env(safe-area-inset-bottom)); }
   .topbar { gap: 4px 10px; padding-bottom: 8px; padding-top: calc(8px + env(safe-area-inset-top)); }
-  /* 手機頂列一排：狀態膠囊、收盤日期與 ↻；頁名只給讀屏軟體（底部導覽看得到在哪一頁） */
+  /* 手機頂列一排：狀態膠囊與收盤日期；頁名只給讀屏軟體（底部導覽看得到在哪一頁） */
   .topbar { flex-wrap: nowrap; }
   .tb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tb-status { order: 0; flex: 1 1 0; min-height: 44px; row-gap: 0; align-content: center; }
   .tb-item { white-space: normal; font-size: 12px; line-height: 1.4; }
-  .reloaded { display: none; }
-  /* 重讀時結果暫時取代收盤日期那行，不另外浮出、不改版面高度 */
-  .tb-status[data-stamp] .tb-item { visibility: hidden; position: relative; }
-  .tb-status[data-stamp] .tb-state + .tb-item::after { content: var(--stamp); visibility: visible; position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 600; color: var(--ink); }
   .bento { padding: 10px 12px 16px; }
   .v2 .card { padding: 14px; }
   .v2 .card.hero { padding: var(--hero-pad) 14px; }
@@ -740,7 +754,7 @@
 
 /* ── 手機：可點的元件至少 44px ───────────────────────── */
 @media (max-width: 767px) {
-  .v2 .icon-btn, .v2 .tb-state, .v2 .seg button, .v2 .chart-ctl .seg button, .v2 .kpi .seg button, .v2 .show-all, .v2 .card .btn { min-height: var(--touch-min); }
+  .v2 .tb-state, .v2 .seg button, .v2 .chart-ctl .seg button, .v2 .kpi .seg button, .v2 .show-all, .v2 .card .btn { min-height: var(--touch-min); }
   .v2 .more-link { min-height: var(--touch-min); margin: -12px 0; }
   .v2 .fold-inline > summary, .v2 .ch-table > summary, .v2 .fold > summary, .v2 .card details:not(.ev-d) > summary { min-height: var(--touch-min); display: flex; align-items: center; gap: 6px; }
   .v2 .ch-table > summary::before { content: "▸"; }
@@ -802,7 +816,8 @@
   /* 進場（位移＋淡入）與換頁回來（只淡入） */
   /* 還沒捲到、還沒開始播的東西先藏起來，才不會先閃一下完成的樣子 */
   @media screen { :root.v2:not(.motion-off) .pre, :root.v2:not(.motion-off) .pre-play { opacity: 0; } }
-  :root.v2:not(.motion-off) .icon-btn[aria-busy="true"] .spin-ico { animation: spin .8s linear infinite; }
+  :root.v2:not(.motion-off) .ptr[data-state="loading"] .ptr-ico { animation: spin .8s linear infinite; }
+  :root.v2:not(.motion-off) .ptr:not(.drag) { transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-fast); }
   :root.v2:not(.motion-off) .rise { animation: rise var(--rise-dur, var(--dur-slow)) var(--ease-out) var(--delay, 0ms) both; }
   :root.v2:not(.motion-off) .fade-in { animation: fadein 200ms ease-out both; }
   :root.v2:not(.motion-off) .entering { animation: fadein 200ms ease-out; }
@@ -811,8 +826,7 @@
   :root.v2:not(.motion-off)::view-transition-old(swap) { animation: fadein 120ms ease-in reverse both; }
   :root.v2:not(.motion-off)::view-transition-new(swap) { animation: fadein 200ms ease-out 120ms both; }
 
-  /* 重新讀取：時間字閃一下；有變的數字閃中性品牌色一次（主角卡不閃） */
-  :root.v2:not(.motion-off) .reloaded.flash { animation: stamp 1.6s ease-out; }
+  /* 重新讀取：有變的數字閃中性品牌色一次（主角卡不閃） */
   :root.v2:not(.motion-off) .n.flash::after { animation: numflash 800ms ease-out; }
   :root.v2:not(.motion-off) .card.hero .n.flash::after { animation: none; }
 
@@ -862,7 +876,6 @@
 }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
-@keyframes stamp { 0% { color: var(--ink); } 100% { color: var(--muted-ink); } }
 @keyframes numflash { 0%, 40% { opacity: .08; } 100% { opacity: 0; } }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }

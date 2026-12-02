@@ -160,7 +160,7 @@ async function route({ first = false, reload = false } = {}) {
   });
 }
 
-// ↻ 與 refresh-request 的整頁重畫。換頁途中收到的先等換頁做完（直接重畫會取代那次換頁，
+// 重新讀取（下拉、資料狀態面板的按鈕、refresh-request）沒有頁面接手時的整頁重畫。換頁途中收到的先等換頁做完（直接重畫會取代那次換頁，
 // 新頁就沒有淡入、不捲回頂端、焦點不移到標題）
 async function rerender() {
   for (let p; (p = switching);) {

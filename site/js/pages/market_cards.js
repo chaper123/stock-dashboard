@@ -216,7 +216,7 @@ const dailyMarket = (k) => (/^(us|macro)\//.test(k) && !/^macro\/(DXY|GOLD|WTI|K
   : /^(tw\/(?!quotes|nav)|tw_watch\/|index\/|fx\/usdtwd_mid)/.test(k) ? "tw" : null);
 
 // 資料狀態（R14）：正常、休市正常、沿用、缺失、失敗、刻意停用分開（分類在 status.js，各卡片也就地標示）；
-// 「↻ 更新」只是重讀檔案，資料時間以各檔為準
+// 「重新讀取」只是重讀檔案，資料時間以各檔為準
 export async function healthCard() {
   const [metaR, newsR, setR, S] = await Promise.allSettled([loadMeta(), loadNewsView(), loadSettings(), loadStatus()]).then((rs) => [...rs.slice(0, 3), rs[3].value]);
   const items = [];
@@ -245,5 +245,5 @@ export async function healthCard() {
   items.push(setR.status === "fulfilled" ? li("ok", "共用帳本", "讀取成功（Google 試算表發布版，約 5 分鐘延遲）") : li("fail", "共用帳本", setR.reason.message));
   return el("details", { class: "card more" }, el("summary", {}, "資料狀態"), el("ul", { class: "health" }, items),
     el("p", { class: "tiny" }, "● 正常、休市正常（休市日用最近交易日收盤）　▲ 沿用舊資料或缺失　✕ 失敗　◌ 刻意停用（照計畫不再更新）。",
-      `「應該已經有」的日期：台股 ${shortDate(S.expect.tw)}、美股 ${shortDate(S.expect.us)} 收盤（台北早上 9 點後算前一個交易日）。「↻ 更新」只是重新讀取檔案，不會讓上游產生新資料。`));
+      `「應該已經有」的日期：台股 ${shortDate(S.expect.tw)}、美股 ${shortDate(S.expect.us)} 收盤（台北早上 9 點後算前一個交易日）。「重新讀取」只是重新讀取檔案，不會讓上游產生新資料。`));
 }

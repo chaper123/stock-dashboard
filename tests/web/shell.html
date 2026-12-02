@@ -213,11 +213,11 @@ await atest("焦點：移到頂列的按鈕和標題不會把頁面往上捲；�
     await waitFor(() => $(".tb-state"), "頂列資料狀態");
     $("#main").focus(); // 「跳到主要內容」：停在頂端，內容不被頂列蓋住
     eq(win().scrollY, 0, `${width} 跳到主要內容`);
-    for (const sel of ["#refresh", ".tb-state"]) {
+    for (const sel of [".tb-state"]) {
       const r = $(sel).getBoundingClientRect();
       ok(r.height >= 44 && r.width >= 44, `${width} ${sel} ${r.width}×${r.height}`);
     }
-    for (const sel of ["#refresh", ".tb-state", "#page-title"]) {
+    for (const sel of [".tb-state", "#page-title"]) {
       win().scrollTo({ top: 500, behavior: "instant" });
       $(sel).focus();
       eq(win().scrollY, 500, `${width} ${sel}`);
@@ -233,25 +233,51 @@ await atest("焦點：移到頂列的按鈕和標題不會把頁面往上捲；�
   frame.style.width = "1280px";
 });
 
-await atest("↻：aria-busy、整頁重畫、✓ 已更新或 ▲，不改捲動位置", async () => {
-  await go("#/news");
-  await sleep(500);
-  win().scrollTo({ top: 300, behavior: "instant" });
-  const old = $("#view > .route");
-  const btn = $("#refresh");
-  btn.focus({ preventScroll: true });
-  btn.click();
-  eq([btn.getAttribute("aria-busy"), btn.getAttribute("aria-disabled")], ["true", "true"]);
-  eq($("#reloaded").textContent, "重新讀取中…");
-  await waitFor(() => !btn.hasAttribute("aria-busy"), "重讀完成", 30000);
-  ok(/^(✓ 已更新|▲ 部分讀不到) \d\d:\d\d$/.test($("#reloaded").textContent), $("#reloaded").textContent);
-  ok($("#view > .route") !== old && drawn(), "沒有重畫");
-  eq(win().scrollY, 300);
-  ok(doc().activeElement === btn, "焦點留在 ↻");
+await atest("頂列沒有重新讀取鈕；「讀取於」在狀態膠囊的 title 與說明裡（桌機、手機）", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/news", width);
+    await waitFor(() => $(".tb-state"), "頂列資料狀態");
+    eq($("#refresh"), null, `${width} 還有 #refresh`);
+    eq($$(".topbar button").filter((b) => !b.classList.contains("tb-state")).length, 0, `${width} 頂列有別的按鈕`);
+    const pill = $(".tb-state");
+    ok(/^讀取於 \d\d:\d\d・/.test(pill.title), pill.title);
+    eq(pill.getAttribute("aria-describedby"), "read-at");
+    ok(/^讀取於 \d\d:\d\d$/.test($("#read-at").textContent), $("#read-at").textContent);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("資料狀態面板的「重新讀取」（≥44px）：aria-busy、整頁重畫、✓ 已更新或 ▲，不改捲動位置，焦點留在按鈕", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/news", width);
+    await waitFor(() => $(".tb-state"), "頂列資料狀態");
+    // 新聞頁後面還有內容陸續長出來，頁面高度穩定了再捲（上面的內容變高時瀏覽器會自己調捲動位置）
+    let last = 0, calm = 0;
+    await waitFor(() => { const h = doc().documentElement.scrollHeight; calm = h === last ? calm + 1 : 0; last = h; return calm >= 10; }, "頁面高度穩定", 20000);
+    win().scrollTo({ top: 300, behavior: "instant" });
+    const old = $("#view > .route");
+    $(".tb-state").click();
+    await waitFor(() => !$("#status-dlg").hidden && $("#status-reload").getClientRects().length > 0, `${width} 面板打開`, 5000);
+    const btn = $("#status-reload"), r = btn.getBoundingClientRect();
+    ok(r.height >= 44 && r.width >= 44, `${width} 按鈕 ${r.width}×${r.height}`);
+    btn.focus();
+    btn.click();
+    eq([$("#view").getAttribute("aria-busy"), btn.getAttribute("aria-disabled")], ["true", "true"], `${width} 讀取中`);
+    eq($("#status-reload-msg").textContent, "重新讀取中…");
+    await waitFor(() => !$("#view").hasAttribute("aria-busy"), "重讀完成", 30000);
+    ok(/^(✓ 已更新|▲ 部分讀不到) \d\d:\d\d$/.test($("#status-reload-msg").textContent), $("#status-reload-msg").textContent);
+    ok($("#view > .route") !== old && drawn(), `${width} 沒有重畫`);
+    eq(win().scrollY, 300, `${width} 捲動位置`);
+    ok(doc().activeElement === btn, `${width} 焦點留在按鈕`);
+    ok(!btn.hasAttribute("aria-disabled"), "按鈕沒放開");
+    $("#status-dlg .dlg-close").click();
+    await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  }
+  frame.style.width = "1280px";
 });
 
 await atest("refresh-request（金鑰、記帳寫入後）走同一條；重讀途中再要求不會丟掉", async () => {
-  const btn = $("#refresh");
+  const btn = $("#view");
   const fire = () => doc().dispatchEvent(new (win().CustomEvent)("refresh-request"));
   const seen = new Set();
   const watch = new (win().MutationObserver)(() => $("#view > .route") && seen.add($("#view > .route")));
@@ -266,9 +292,9 @@ await atest("refresh-request（金鑰、記帳寫入後）走同一條；重讀�
 });
 
 const fireReload = () => doc().dispatchEvent(new (win().CustomEvent)("refresh-request"));
-const idle = () => waitFor(() => !$("#refresh").hasAttribute("aria-busy"), "重讀完成", 45000);
+const idle = () => waitFor(() => !$("#view").hasAttribute("aria-busy"), "重讀完成", 45000);
 
-await atest("重讀快結束（圖示還在轉）時進來的要求不會丟掉", async () => {
+await atest("重讀快結束（指示器還在轉）時進來的要求不會丟掉", async () => {
   await load("#/holdings");
   const shell = await win().eval('import("/site/js/shell.js")');
   let runs = 0;
@@ -277,8 +303,8 @@ await atest("重讀快結束（圖示還在轉）時進來的要求不會丟掉"
   win().fetch = () => Promise.reject(new (win().TypeError)("測試：不連網")); // 這一輪幾毫秒就讀完
   try {
     fireReload();
-    await sleep(200); // 讀完了，在等圖示轉滿 600ms
-    eq([runs, $("#refresh").getAttribute("aria-busy")], [1, "true"], "第一輪");
+    await sleep(200); // 讀完了，在等指示器轉滿 600ms
+    eq([runs, $("#view").getAttribute("aria-busy")], [1, "true"], "第一輪");
     fireReload();
     await idle();
     eq(runs, 2, "讀了幾次");
@@ -314,15 +340,15 @@ await atest("壞掉的 % 編碼網址照樣畫得出來", async () => {
   eq([$("#page-title").textContent, !!$("#view .route > *")], ["K 線", true]);
 });
 
-await atest("#/data-status 打開面板；之後按 ↻ 不會再打開一次", async () => {
+await atest("#/data-status 打開面板；之後重新讀取不會再打開一次", async () => {
   await load("#/data-status");
   await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
   $("#status-dlg .dlg-close").click();
   await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
-  $("#refresh").click();
+  fireReload();
   await idle();
   await sleep(300);
-  ok($("#status-dlg").hidden, "↻ 又把面板打開了");
+  ok($("#status-dlg").hidden, "重新讀取又把面板打開了");
 });
 
 await atest("外框面板不把開著的 <dialog> 設成 inert，也不解掉別人設的 inert", async () => {
@@ -435,7 +461,7 @@ async function entranceClasses(act) {
   return [...seen].sort();
 }
 
-await atest("進場：第一次載入有位移進場；從別頁換回來只淡入；↻ 不重播", async () => {
+await atest("進場：第一次載入有位移進場；從別頁換回來只淡入；重新讀取不重播", async () => {
   localStorage.removeItem("motion");
   await load("#/overview");
   const first = await entranceClasses(() => sleep(100));
@@ -446,11 +472,11 @@ await atest("進場：第一次載入有位移進場；從別頁換回來只淡�
   await go("#/holdings");
   await go("#/overview");
   const again = await entranceClasses(async () => {
-    $("#refresh").click();
+    fireReload();
     await idle();
   });
   // 換回來時還沒捲到的卡片照樣只淡入；重讀本身不能帶來位移進場或圖表動畫
-  ok(!again.includes("rise") && !again.includes("play"), `↻ 之後：${again}`);
+  ok(!again.includes("rise") && !again.includes("play"), `重新讀取之後：${again}`);
   const total = $('[data-check="total"] .sr-only').textContent;
   ok($("#announce").textContent.endsWith(`投資帳戶 ${total}`), $("#announce").textContent);
   eq($$("#view .read-at-line").length <= 1, true);
@@ -595,6 +621,191 @@ await atest("富果金鑰改在設定填寫：卡片上的連結打開設定並�
     key(doc(), "Escape");
     await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
     ok(doc().activeElement === link, `${width} 焦點沒回連結`);
+  }
+  frame.style.width = "1280px";
+});
+
+// ── 下拉重新整理（pull.js）：用合成的 touch 事件。touchmove 有沒有被 preventDefault 也要看（平常捲動不能被擋）──
+const touch = (type, target, x, y, extra = 0) => {
+  const e = new (win().Event)(type, { bubbles: true, cancelable: true });
+  const pts = [{ identifier: 0, target, clientX: x, clientY: y }];
+  for (let i = 1; i <= extra; i++) pts.push({ identifier: i, target, clientX: x + 30 * i, clientY: y });
+  const ended = type === "touchend" || type === "touchcancel";
+  Object.defineProperties(e, { touches: { value: ended ? [] : pts }, targetTouches: { value: ended ? [] : pts }, changedTouches: { value: pts } });
+  target.dispatchEvent(e);
+  return e;
+};
+// 從 target 拖 (dx, dy)：回傳每次 touchmove 有沒有被擋，以及放手前一刻指示器與內容的狀態
+async function swipe(target, dx, dy, { extra = 0, release = true } = {}) {
+  const x = 180, y = 300, prevented = [];
+  touch("touchstart", target, x, y, extra);
+  for (let i = 1; i <= 8; i++) {
+    prevented.push(touch("touchmove", target, x + (dx * i) / 8, y + (dy * i) / 8, extra).defaultPrevented);
+    await sleep(16);
+  }
+  const mid = { state: $(".ptr").dataset.state, text: $(".ptr-txt").textContent, o: $(".ptr").style.getPropertyValue("--ptr-o"), main: $("#main").style.transform };
+  const end = () => touch("touchend", target, x + dx, y + dy);
+  if (release) end();
+  return { prevented, mid, end };
+}
+// 載入某頁、把這一頁的重讀換成計數器，網路斷掉讓每一輪幾毫秒就讀完
+async function pullSetup(hash = "#/overview", width = 375) {
+  await load(hash, width);
+  await sleep(600);
+  win().scrollTo({ top: 0, behavior: "instant" });
+  const shell = await win().eval('import("/site/js/shell.js")');
+  const st = { runs: 0 };
+  shell.registerReload(async () => { st.runs++; });
+  const real = win().fetch;
+  win().fetch = () => Promise.reject(new (win().TypeError)("測試：不連網"));
+  st.restore = () => { win().fetch = real; };
+  return st;
+}
+const plain = () => {
+  const n = $("#view .hero-label");
+  ok(n, "找不到總覽的主角卡");
+  return n;
+};
+
+await atest("下拉：拉過門檻放手重新讀取一次；指示器「下拉」「放開」「讀取中」「✓ 已更新」；內容跟著手指又滑回去", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const small = await swipe(target, 0, 60, { release: false }); // 位移 25px：還沒到門檻
+    eq([small.mid.state, small.mid.text, small.mid.main], ["pull", "下拉重新整理", "translateY(25px)"], "拉一半");
+    small.end();
+    eq([$(".ptr").dataset.state, $("#main").style.transform, p.runs], ["idle", "", 0], "放手彈回");
+    await sleep(300);
+    const big = await swipe(target, 0, 300, { release: false }); // 位移上限 96px
+    ok(big.prevented.at(-1) === true, "拉的時候要擋掉瀏覽器自己的動作");
+    eq([big.mid.state, big.mid.text, big.mid.o, big.mid.main], ["ready", "放開重新整理", "96px", "translateY(96px)"], "拉過門檻");
+    big.end();
+    eq($(".ptr").dataset.state, "loading");
+    eq($(".ptr-txt").textContent, "重新讀取中…");
+    eq($("#main").style.transform, "translateY(52px)", "放手後內容停在讀取中的位置，讓出空隙給指示器");
+    await idle();
+    eq(p.runs, 1, "讀了幾次");
+    await waitFor(() => /^(✓ 已更新|▲ 部分讀不到) \d\d:\d\d$/.test($(".ptr-txt").textContent), `完成：${$(".ptr-txt").textContent}`, 5000);
+    ok(["done", "warn"].includes($(".ptr").dataset.state), $(".ptr").dataset.state);
+    eq($("#main").style.transform, "translateY(52px)", "結果顯示時內容仍讓出空隙，字不被蓋住");
+    await waitFor(() => $(".ptr").dataset.state === "idle", "指示器收起", 6000);
+    eq($("#main").style.transform, "");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉：不到門檻、頁面不在最上面、橫向、往上、多指、開著對話框都不觸發，而且 touchmove 不被擋", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const none = async (why, r) => {
+      await sleep(100);
+      eq([r.prevented.some(Boolean), p.runs, $(".ptr").dataset.state, $("#main").style.transform], [false, 0, "idle", ""], why);
+    };
+    // 不到門檻（位移 45px）：會擋掉瀏覽器動作，但放手只彈回
+    const part = await swipe(target, 0, 100);
+    ok(part.prevented.at(-1) === true);
+    eq([p.runs, $(".ptr").dataset.state, $("#main").style.transform], [0, "idle", ""], "不到門檻");
+    win().scrollTo({ top: 300, behavior: "instant" });
+    await none("頁面不在最上面", await swipe(target, 0, 300));
+    win().scrollTo({ top: 0, behavior: "instant" });
+    await none("橫向為主", await swipe(target, 200, 60));
+    await none("往上", await swipe(target, 0, -200));
+    await none("多指", await swipe(target, 0, 300, { extra: 1 }));
+    $(".tb-state").click();
+    await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
+    await none("開著對話框", await swipe(target, 0, 300));
+    $("#status-dlg .dlg-close").click();
+    await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+    const again = await swipe(target, 0, 300); // 前面都沒壞掉：同一個起點拉過門檻仍然會觸發
+    await idle();
+    eq([again.prevented.at(-1), p.runs], [true, 1], "最後確認還會觸發");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉：起點在表格、膠囊列、圖表、滑桿、輸入框裡不觸發（總覽、新聞、持倉、資產、試算）", async () => {
+  const spots = [["#/overview", ".table-wrap, table"], ["#/overview", ".seg"], ["#/news", ".ftabs"], ["#/holdings", ".table-wrap, table"],
+    ["#/assets", ".lw-box, .ch-wrap, canvas"], ["#/calc", 'input[type="range"]'], ["#/record", "input, select"]];
+  for (const [hash, sel] of spots) {
+    const p = await pullSetup(hash);
+    try {
+      await waitFor(() => $(`#view ${sel.split(", ").join(", #view ")}`), `${hash} ${sel}`, 15000);
+      const target = $(`#view ${sel.split(", ").join(", #view ")}`);
+      const r = await swipe(target, 0, 300);
+      await sleep(100);
+      eq([r.prevented.some(Boolean), p.runs, $(".ptr").dataset.state], [false, 0, "idle"], `${hash} ${sel}`);
+    } finally {
+      p.restore();
+    }
+  }
+});
+
+await atest("下拉：桌機寬度（≥ 1200）不啟用", async () => {
+  const p = await pullSetup("#/overview", 1280);
+  try {
+    const r = await swipe(plain(), 0, 300);
+    await sleep(100);
+    eq([r.prevented.some(Boolean), p.runs, $(".ptr").dataset.state], [false, 0, "idle"]);
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("桌機重新讀取：頂列暫時取代收盤日期那段字，沒有指示器；結束後收掉", async () => {
+  await load("#/overview", 1280);
+  await sleep(600);
+  const shell = await win().eval('import("/site/js/shell.js")');
+  shell.registerReload(async () => {});
+  const before = $(".tb-state + .tb-item").getBoundingClientRect().width;
+  fireReload();
+  ok($("#tb-status").hasAttribute("data-stamp"), "沒有暫時標示");
+  eq(win().getComputedStyle($(".tb-state + .tb-item"), "::after").content, '"重新讀取中…"');
+  eq($(".ptr").dataset.state, "idle");
+  await idle();
+  await waitFor(() => /^"(✓ 已更新|▲ 部分讀不到) \d\d:\d\d"$/.test(win().getComputedStyle($(".tb-state + .tb-item"), "::after").content), "完成的字", 5000);
+  eq($(".tb-state + .tb-item").getBoundingClientRect().width, before, "頂列寬度變了");
+  await waitFor(() => !$("#tb-status").hasAttribute("data-stamp"), "收掉", 5000);
+});
+
+await atest("手機「更多」有「設定」：打開同一個對話框、焦點到第一項、Esc 回「更多」", async () => {
+  await load("#/overview", 375);
+  $("#more-btn").click();
+  await sleep(150);
+  const row = $("#more-sheet .sheet-set"), r = row.getBoundingClientRect();
+  ok(r.height >= 44 && r.width > 100, `設定列 ${Math.round(r.width)}×${Math.round(r.height)}`);
+  row.click();
+  await sleep(350);
+  eq([$("#settings-dlg").hidden, $("#more-sheet").hidden, doc().activeElement.id, $("#set-conn").textContent], [false, true, "set-motion", "資料連線"]);
+  key(doc(), "Escape");
+  await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+  eq(doc().activeElement.id, "more-btn");
+  frame.style.width = "1280px";
+});
+
+await atest("手機開著「更多」或對話框時，底部導覽在遮罩底下（壓暗、點不到）", async () => {
+  await load("#/overview", 375);
+  const nav = $(".bnav"), r = $(".bnav a").getBoundingClientRect();
+  const hit = () => doc().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  const z = (n) => Number(win().getComputedStyle(n).zIndex);
+  eq(hit().closest(".bnav") === nav, true, "沒開時點得到導覽");
+  $("#more-btn").click();
+  await sleep(300);
+  eq([hit().id, z($("#more-scrim")) > z(nav), win().getComputedStyle($("#more-scrim")).opacity], ["more-scrim", true, "1"], "更多");
+  ok(z($("#more-sheet")) > z($("#more-scrim")), "選單要在遮罩上面");
+  key(doc(), "Escape");
+  await sleep(300);
+  for (const [opener, scrim, dlg] of [[".tb-state", "#status-scrim", "#status-dlg"], ["#more-sheet .sheet-set", "#settings-scrim", "#settings-dlg"]]) {
+    if (opener.startsWith("#more")) $("#more-btn").click();
+    await sleep(200);
+    $(opener).click();
+    await waitFor(() => !$(dlg).hidden, `${dlg} 打開`, 5000);
+    await sleep(350);
+    eq([hit().id, z($(scrim)) > z(nav), win().getComputedStyle($(scrim)).opacity], [scrim.slice(1), true, "1"], dlg);
+    key(doc(), "Escape");
+    await waitFor(() => $(dlg).hidden, `${dlg} 收掉`, 3000);
   }
   frame.style.width = "1280px";
 });
