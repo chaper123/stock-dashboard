@@ -8,7 +8,7 @@ import { loadFugle, getKey, fugleUsable, quoteTime, FUGLE_NOTE } from "../fugle.
 import { dcaFor, nextDepositDate, nextCheckDate } from "../discipline.js";
 import { loadNewsView, sentimentParts, newsWhen } from "../news.js";
 import { cnnReading, gaugeBlock, pocketBlock } from "../gauge.js";
-import { el, twd, pct, price, taipeiTime, shortDate, taipeiToday, daysBetween, tone, signed, isNum } from "../fmt.js";
+import { el, twd, pct, price, taipeiTime, shortDate, taipeiToday, daysBetween, tone, signed, isNum, wordNum } from "../fmt.js";
 import { card, kv, notice } from "../ui.js";
 import { NAMES, TRACK, NO_DIVIDEND } from "../config.js";
 import { loadStatus, statusLine, datasetKind, newsKind, worst, STATUS } from "../status.js";
@@ -51,7 +51,7 @@ export async function twCard() {
     }
     return el("div", { class: "kv" },
       el("span", { class: "k" }, label, el("div", { class: "tiny" }, when)),
-      el("span", { class: "v" }, val, " ", isNum(chg) ? el("span", { class: tone(chg) }, `${signed(chg, (n) => price(+n.toFixed(2)))}（${pct(chgPct, 2)}）`) : ""));
+      el("span", { class: "v" }, val, " ", isNum(chg) ? el("span", { class: tone(chg, 2) }, `${signed(chg, (n) => price(+n.toFixed(2)))}（${pct(chgPct, 2)}）`) : ""));
   };
   const closesOf = (b) => b?.map((x) => ({ date: x.time, value: x.close }));
   const rows = [line("加權指數", fq("IX0001", ix), ix),
@@ -111,11 +111,11 @@ export async function usMacroCard() {
     const chg = isNum(d.prev_close) ? (isYield ? d.last_close - d.prev_close : (d.last_close / d.prev_close - 1) * 100) : null;
     return el("tr", {}, el("td", {}, name),
       el("td", { class: "r" }, isYield ? `${d.last_close.toFixed(2)}%` : price(+d.last_close.toFixed(2))),
-      el("td", { class: `r ${tone(chg)}` }, chg == null ? "—" : isYield ? signed(chg, (n) => n.toFixed(2)) : pct(chg, 2)));
+      el("td", { class: `r ${tone(chg, 2)}` }, chg == null ? "—" : isYield ? signed(chg, (n) => n.toFixed(2)) : pct(chg, 2)));
   };
   const fxRow = fx && fx.length >= 2 ? (() => {
     const a = fx.at(-2).value, b = fx.at(-1).value;
-    return el("tr", {}, el("td", {}, "美元兌台幣"), el("td", { class: "r" }, b.toFixed(3)), el("td", { class: `r ${tone(b - a)}` }, signed(b - a, (n) => n.toFixed(3))));
+    return el("tr", {}, el("td", {}, "美元兌台幣"), el("td", { class: "r" }, b.toFixed(3)), el("td", { class: `r ${tone(b - a, 3)}` }, signed(b - a, (n) => n.toFixed(3))));
   })() : null;
   const last = ds["macro/SPX"]?.last;
   return card("隔夜美股與總經",
@@ -201,7 +201,7 @@ export async function backgroundCard() {
       el("div", { class: "tiny" }, bc.next_release_est ? `下次公布約 ${shortDate(bc.next_release_est)}` : ""))
       : kv("景氣燈號", "資料準備中"),
     bf && isNum(bf.last_ratio_pct) ? kv("巴菲特指標（美國）",
-      `${bf.last_ratio_pct.toFixed(0)}%（趨勢 ${bf.last_trend_pct.toFixed(0)}%，${bf.last_dev_sigma >= 0 ? "高" : "低"}於趨勢 ${Math.abs(bf.last_dev_sigma).toFixed(1)} 個標準差）`,
+      `${bf.last_ratio_pct.toFixed(0)}%（趨勢 ${bf.last_trend_pct.toFixed(0)}%，${wordNum(bf.last_dev_sigma, 1, "高於趨勢", "低於趨勢", "跟趨勢持平")} 個標準差）`,
       el("div", { class: "tiny" }, `${bf.last}，股市總市值／GDP`))
       : kv("巴菲特指標", "資料準備中"),
     el("div", { class: "fg-pair", style: { marginTop: "10px" } },

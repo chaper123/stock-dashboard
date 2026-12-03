@@ -3,7 +3,7 @@
 import { loadDaily, loadIndex, loadDividends } from "../data.js";
 import { loadPerformance, attribution } from "../perf.js";
 import { periodStart, periodPnl, daysFrom, valuesAt, etfIndex, rebase } from "../assets.js";
-import { el, twd, pct, signed, tone, shortDate, shares, isNum, signMark, zeroed } from "../fmt.js";
+import { el, twd, pct, signed, tone, shortDate, shares, isNum, zeroed, sfix, roundYuan } from "../fmt.js";
 import { notice } from "../ui.js";
 import { NAMES, NO_DIVIDEND } from "../config.js";
 import { loadStatus, statusLine } from "../status.js";
@@ -15,7 +15,7 @@ import { lineChart, barChart } from "./home_v2_charts.js";
 const md = (d) => shortDate(d);
 const ymd = (d) => d.replaceAll("-", "/");
 const narrow = () => window.matchMedia("(max-width: 767px)").matches;
-const pp = (x, d = 1) => `${signMark(x, d)}${Math.abs(x).toFixed(d)}`;
+const pp = (x, d = 1) => sfix(x, d);
 const diffPoints = (v) => `${pp(v)} 個百分點`;
 // 卡片上寫目前的期間：「期間：3 個月（2026/09/01～2026/12/01）」
 const baseDay = (perf, periods) => daysFrom(perf.days, periodStart(periods.key, perf.first, perf.last))[0]?.date;
@@ -61,7 +61,7 @@ export async function trendCard({ periods, signal }) {
   // 期間損益＝下面「累計損益與每日損益」同一期間的累計（periodPnl）
   const gains = Object.fromEntries(periods.keys.map(([k]) => [k, periodPnl(perf.days, periodStart(k, perf.first, perf.last)).at(-1)?.cum]));
   const gainText = ([v]) => (isNum(v) ? sTwd(v) : "—");
-  const gapNum = number("assets.gain", [gains[periods.key]], gainText, { className: tone(gains[periods.key]) });
+  const gapNum = number("assets.gain", [gains[periods.key]], gainText, { className: tone(gains[periods.key], 0) });
 
   const label = el("div", { class: "hero-label" });
   const range = el("p", { class: "tiny asset-range" });
@@ -78,7 +78,7 @@ export async function trendCard({ periods, signal }) {
     if (valueNum) roll(valueNum, "assets.value", [value], ([x]) => twd(x));
     else head.append(valueNum = number("assets.value", [value], ([x]) => twd(x)));
     const gain = gains[periods.key];
-    gapNum.className = `n ${tone(gain)}`;
+    gapNum.className = `n ${tone(gain, 0)}`;
     roll(gapNum, "assets.gain", [gain], gainText);
     range.textContent = spanText(perf, periods);
     const start = periodStart(periods.key, perf.first, perf.last);
@@ -131,8 +131,7 @@ export async function trendCard({ periods, signal }) {
 
 // ── 累計損益與每日損益（ASSETS_PAGE 2.2）──
 // 每根長條窄於 2px（一格寬不到 4px）時改成每週加總：同一週（週一到週五）的每日損益加起來，日期寫那週的第一個交易日。
-// 加的是顯示出來的每日金額（四捨五入到元，同 signed()：絕對值進位再加正負號），使用者拿日曆的格子加起來會一樣
-const shown = (v) => Math.sign(v) * Math.round(Math.abs(v));
+// 加的是顯示出來的每日金額（四捨五入到元），使用者拿日曆的格子加起來會一樣
 export function groupBars(rows, width) {
   if (!rows.length || width / rows.length >= 4) return { rows: rows.map((r) => ({ date: r.date, pnl: r.pnl })), unit: "天" };
   const weeks = new Map();
@@ -140,7 +139,7 @@ export function groupBars(rows, width) {
     const day = new Date(`${r.date}T00:00:00Z`);
     const monday = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
     const w = weeks.get(monday) || { date: r.date, pnl: null };
-    if (isNum(r.pnl)) w.pnl = (w.pnl ?? 0) + shown(r.pnl);
+    if (isNum(r.pnl)) w.pnl = (w.pnl ?? 0) + roundYuan(r.pnl);
     weeks.set(monday, w);
   }
   return { rows: [...weeks.values()], unit: "週" };
@@ -156,7 +155,7 @@ export async function pnlCard({ periods, signal }) {
 
   const title = el("span", {}, periods.name());
   const sumText = ([v]) => (isNum(v) ? sTwd(v) : "—");
-  const sum = number("assets.pnl", [total()], sumText, { className: tone(total()) });
+  const sum = number("assets.pnl", [total()], sumText, { className: tone(total(), 0) });
 
   // 圖下面一行：MM/DD 當天損益 X 累計 Y（兩張圖共用；週加總時寫那一週）
   const info = el("p", { class: "small asset-info" });
@@ -166,10 +165,10 @@ export async function pnlCard({ periods, signal }) {
       info.textContent = "";
       return;
     }
-    info.replaceChildren(`${md(r.date)}　當天損益 `, r.pnl == null ? "—" : el("strong", { class: tone(r.pnl) }, signed(r.pnl, twd)),
-      "　累計 ", el("strong", { class: tone(r.cum) }, signed(r.cum, twd)));
+    info.replaceChildren(`${md(r.date)}　當天損益 `, r.pnl == null ? "—" : el("strong", { class: tone(r.pnl, 0) }, signed(r.pnl, twd)),
+      "　累計 ", el("strong", { class: tone(r.cum, 0) }, signed(r.cum, twd)));
   };
-  const showWeek = (r) => info.replaceChildren(`${md(r.date)} 起那週　當週損益 `, r.pnl == null ? "—" : el("strong", { class: tone(r.pnl) }, signed(r.pnl, twd)));
+  const showWeek = (r) => info.replaceChildren(`${md(r.date)} 起那週　當週損益 `, r.pnl == null ? "—" : el("strong", { class: tone(r.pnl, 0) }, signed(r.pnl, twd)));
 
   const cum = lineChart({
     signal, label: "累計損益折線圖", height: narrow() ? 160 : 200,
@@ -183,7 +182,7 @@ export async function pnlCard({ periods, signal }) {
   let unit = "天";
   const daily = barChart({
     signal, height: narrow() ? 104 : 128, fmt: sTwd, label: "損益長條圖",
-    note: "各列四捨五入到元，加總可能跟期間損益差 1～2 元。",
+    note: "各列四捨五入到元，加總可能跟期間損益差幾元。",
     get: (width) => groupBars(rows(), width),
     onGroup: (u) => {
       unit = u;
@@ -196,7 +195,7 @@ export async function pnlCard({ periods, signal }) {
   const range = el("p", { class: "tiny" });
   const apply = () => {
     title.textContent = periods.name();
-    sum.className = `n ${tone(total())}`;
+    sum.className = `n ${tone(total(), 0)}`;
     roll(sum, "assets.pnl", [total()], sumText);
     range.textContent = rangeText(perf, periods);
     cum.update();
@@ -300,8 +299,8 @@ export async function compareCard({ periods, signal }) {
     return { a, b };
   };
   const first = values();
-  const mineNum = number("cmp.mine", [first.a], ([v]) => pct(v), { className: tone(first.a) });
-  const benchNum = number("cmp.bench", [first.b ?? 0], ([v]) => pct(v), { className: tone(first.b) });
+  const mineNum = number("cmp.mine", [first.a], ([v]) => pct(v), { className: tone(first.a, 1) });
+  const benchNum = number("cmp.bench", [first.b ?? 0], ([v]) => pct(v), { className: tone(first.b, 1) });
   const diffNum = number("cmp.diff", [first.a - (first.b ?? 0)], ([v]) => diffPoints(v));
   const benchName = el("dt", {});
   const lateRow = el("div", { class: "dl-row" });
@@ -321,15 +320,15 @@ export async function compareCard({ periods, signal }) {
       why.replaceChildren();
       return;
     }
-    const lose = at.diff < 0;
+    const lose = at.diff < 0, even = zeroed(at.diff, 1) === 0;
     const gap = at.value - at.same;
-    why.replaceChildren(el("summary", {}, lose ? "為什麼輸大盤" : "為什麼贏大盤"),
-      el("p", { class: "small" }, `這段期間${lose ? "落後" : "領先"}大盤（加權報酬指數）${Math.abs(at.diff).toFixed(1)} 個百分點（時間加權）。各檔的影響（個百分點）：`),
+    why.replaceChildren(el("summary", {}, even ? "跟大盤差在哪裡" : lose ? "為什麼輸大盤" : "為什麼贏大盤"),
+      el("p", { class: "small" }, `這段期間${even ? `跟大盤（加權報酬指數）持平，差 ${sfix(at.diff, 1)}` : `${lose ? "落後" : "領先"}大盤（加權報酬指數）${Math.abs(at.diff).toFixed(1)}`} 個百分點（時間加權）。各檔的影響（個百分點）：`),
       el("ul", { class: "small" }, at.by.map((x) => el("li", {},
         `${x.code} ${NAMES[x.code] || ""}${x.market === "us" ? "（含匯率）" : ""}：`,
-        el("strong", { class: tone(zeroed(x.pp, 1)) }, pp(x.pp)))),
-        Math.abs(at.other) >= 0.05 && el("li", {}, "其他（買進當天成交價與收盤價的差、手續費）：", el("strong", { class: tone(zeroed(at.other, 1)) }, pp(at.other)))),
-      el("p", { class: "small" }, `同樣的錢在同樣的日子改買加權報酬指數，現在約 ${twd(at.same)}；你的組合是 ${twd(at.value)}，${gap >= 0 ? "多" : "少"} ${twd(Math.abs(gap))}（這個差距也包含投入時點的影響）。`),
+        el("strong", { class: tone(x.pp, 1) }, pp(x.pp)))),
+        Math.abs(at.other) >= 0.05 && el("li", {}, "其他（買進當天成交價與收盤價的差、手續費）：", el("strong", { class: tone(at.other, 1) }, pp(at.other)))),
+      el("p", { class: "small" }, `同樣的錢在同樣的日子改買加權報酬指數，現在約 ${twd(at.same)}；你的組合是 ${twd(at.value)}，${zeroed(gap, 0) === 0 ? `持平 ${signed(gap, twd)}` : `${gap > 0 ? "多" : "少"} ${twd(Math.abs(gap))}`}（這個差距也包含投入時點的影響）。`),
       el("p", { class: "tiny" }, "每一檔＝它每天占組合的比重 ×（它當天的報酬 − 大盤當天的報酬），整段期間加總；負數是把你拉離大盤、正數是幫你超前。加總等於上面的差距。美股的報酬含美元兌台幣的變化。"));
   };
 
@@ -346,10 +345,10 @@ export async function compareCard({ periods, signal }) {
   };
   const apply = () => {
     const { a, b } = fill();
-    mineNum.className = `n ${tone(a)}`;
+    mineNum.className = `n ${tone(a, 1)}`;
     roll(mineNum, "cmp.mine", [a], ([v]) => pct(v));
     if (pick) {
-      benchNum.className = `n ${tone(b)}`;
+      benchNum.className = `n ${tone(b, 1)}`;
       roll(benchNum, "cmp.bench", [b], ([v]) => pct(v));
       roll(diffNum, "cmp.diff", [a - b], ([v]) => diffPoints(v));
     }

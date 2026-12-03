@@ -205,7 +205,7 @@ await atest("資產：比較標的四選一（選項帶報酬）；換標的換�
   const card = $(".compare-card");
   const opts = () => $$(".bench-seg button", card);
   eq(opts().length, 4);
-  ok(opts().every((b) => /[+−±]\d+\.\d%/.test(b.textContent)), `選項要帶報酬：${opts().map((b) => b.textContent)}`);
+  ok(opts().every((b) => /[+−]\d+\.\d%/.test(b.textContent)), `選項要帶報酬：${opts().map((b) => b.textContent)}`);
   eq(opts().filter((b) => b.getAttribute("aria-disabled") === "true").length, 0, "四個標的都有假資料");
   opts()[1].click();
   await sleep(200);
@@ -252,7 +252,8 @@ await atest("資產：報酬日曆——預設資料的最後一個月、上下�
     const said = $$("tbody td .sr-only", t).map((n) => n.textContent);
     const days = m.weeks.flatMap((w) => w.cells).filter((c) => c?.trading);
     ok(days.every((c) => said.includes(`${F.shortDate(c.date)} 損益 ${F.signed(c.pnl, F.int)}${c.ret == null ? "" : `，報酬率 ${F.pct(c.ret * 100, 2)}`}`)), `${ym} 每天的整句`);
-    if (m.pnl != null) ok($(".cal-sum", cal).textContent.includes(F.signed(m.pnl, F.twd)), "整月損益");
+    // 整月損益＝當月每天顯示值相加（DESIGN 2026-12-03）
+    if (m.pnl != null) ok($(".cal-sum", cal).textContent.includes(F.signed(days.reduce((a, c) => a + F.roundYuan(c.pnl), 0), F.twd)), "整月損益");
   };
   check();
   while (prev.getAttribute("aria-disabled") !== "true") {
@@ -396,7 +397,7 @@ await atest("資產：走勢「看數字」的差距＝同一列顯示的兩個�
   await pickPeriod("全部");
 });
 
-await atest("資產：每週損益＝那週「顯示的每日損益」相加（跟日曆一樣）；caption 寫每週加總與 1～2 元", async () => {
+await atest("資產：每週損益＝那週「顯示的每日損益」相加（跟日曆一樣）；caption 寫每週加總與差幾元", async () => {
   await load("#/assets", 320);
   const { A, F, perf } = await money();
   const det = () => $$(".pnl-card details.ch-table")[1];
@@ -411,9 +412,9 @@ await atest("資產：每週損益＝那週「顯示的每日損益」相加（�
   }
   eq(rowsOf(det()), [...weeks.values()].reverse().map((w) => [slash(w.date), F.signed(w.pnl, F.twd)]));
   const caption = () => $("caption", det()).textContent;
-  ok(caption().includes("（每週加總）") && caption().includes("加總可能跟期間損益差 1～2 元"), caption());
+  ok(caption().includes("（每週加總）") && caption().includes("加總可能跟期間損益差幾元") && !caption().includes("1～2"), caption());
   await pickPeriod("1 個月");
-  ok(!caption().includes("每週加總") && caption().includes("1～2 元"), `每日：${caption()}`);
+  ok(!caption().includes("每週加總") && caption().includes("差幾元") && !caption().includes("1～2"), `每日：${caption()}`);
   await pickPeriod("全部");
 });
 
@@ -469,11 +470,11 @@ await atest("資產：圖上按 Alt、Ctrl、Meta 加方向鍵、Home、End 都�
   }
 });
 
-await atest("資產：個股表現的百分比兩位小數、比較差距一位小數（0 不帶正負號）", async () => {
+await atest("資產：個股表現的百分比兩位小數、比較差距一位小數（0 寫 +0.0）", async () => {
   await load("#/assets", 1280);
   const { A, F, perf } = await money();
   const cells = $$(".stocks-card tbody td.r").map((td) => td.textContent);
-  ok(cells.length >= 18 && cells.every((s) => s === "—" || /^[+−±]\d+\.\d{2}%$/.test(s)), `個股表現：${cells}`);
+  ok(cells.length >= 18 && cells.every((s) => s === "—" || /^[+−]\d+\.\d{2}%$/.test(s)), `個股表現：${cells}`);
   const tr = await (await mod("data.js")).loadIndex("TAIEX_TR");
   const i0 = 0, dates = perf.days.map((d) => d.date);
   const mine = A.rebase(perf.days.map((d) => d.index), i0).at(-1);
@@ -484,8 +485,8 @@ await atest("資產：個股表現的百分比兩位小數、比較差距一位�
   $(".compare-card details.ch-table").open = true;
   await sleep(100);
   const diffs = rowsOf($(".compare-card details.ch-table")).map((r) => r[3]);
-  ok(diffs.every((s) => /^[+−]?\d+\.\d 個百分點$/.test(s)), `差距欄 ${diffs.slice(0, 4)}`);
-  eq(diffs.at(-1), "0.0 個百分點", "期間起點");
+  ok(diffs.every((s) => /^[+−]\d+\.\d 個百分點$/.test(s)), `差距欄 ${diffs.slice(0, 4)}`);
+  eq(diffs.at(-1), "+0.0 個百分點", "期間起點");
 });
 
 await atest("資產：日曆休市格用實色次要字、小字對比 ≥4.5、320 寬 ≥11px 而且不截字；每日損益的零軸 ≥3:1", async () => {
@@ -735,7 +736,7 @@ await atest("K 線：鍵盤——←／→ 逐根並播報（含上漲／下跌�
   eq(ohlc().slice(0, 10), slash(DATES.at(-2)));
   await sleep(450);
   const said = $("#view .k-card [aria-live]").textContent;
-  ok(said.startsWith(slash(DATES.at(-2))) && /上漲|下跌|持平/.test(said), said);
+  ok(said.startsWith(slash(DATES.at(-2))) && /上漲|下跌|平盤/.test(said), said);
   await press("Escape");
   eq(ohlc(), last, "Esc");
   const alt = await press("ArrowLeft", { altKey: true });
@@ -954,21 +955,32 @@ await atest("K 線：換期間播報期間、起訖收盤與漲跌", async () =>
   await sleep(300);
 });
 
-await atest("K 線：平盤不帶正負號、中性色，播報寫「持平」", async () => {
+await atest("K 線：平盤寫「+0.00%」、中性色、不加 ▲▼，播報寫「平盤」", async () => {
   const F = await mod("fmt.js");
-  eq([F.signMark(0, 2), F.signMark(0.004, 2), F.signMark(-0.004, 2), F.signMark(0.006, 2), F.signMark(-0.006, 2)], ["", "", "", "+", "−"]);
+  eq([F.signMark(0, 2), F.signMark(0.004, 2), F.signMark(-0.004, 2), F.signMark(0.006, 2), F.signMark(-0.006, 2)], ["+", "+", "+", "+", "−"]);
   eq([F.tone(F.zeroed(-0.004, 2)), F.tone(F.zeroed(0.4, 0)), F.tone(F.zeroed(-1.2, 1))], ["flat", "flat", "down"]);
   const closes = CLOSE["009816"], keep = closes.at(-1);
   closes[closes.length - 1] = closes.at(-2);
   try {
     await loadChart("#/charts");
-    ok(ohlc().includes("（0.00%）"), ohlc());
+    ok(ohlc().includes("（+0.00%）") && !/[▲▼]/.test(ohlc()), ohlc());
     eq($("#view .ohlc strong").className, "flat");
+    // 顏色就是中性的 .flat，不是漲跌色
+    const probe = ["flat", "up", "down"].map((c) => {
+      const n = doc().createElement("span");
+      n.className = c;
+      $("#view .ohlc").append(n);
+      const color = css(n).color;
+      n.remove();
+      return color;
+    });
+    const got = css($("#view .ohlc strong")).color;
+    eq([got === probe[0], got === probe[1], got === probe[2]], [true, false, false], `${got}｜${probe}`);
     await press("ArrowLeft");
     await press("ArrowRight");
     await sleep(450);
     const said = $("#view .k-card [aria-live]").textContent;
-    ok(said.includes("持平 0.00%"), said);
+    ok(said.includes("平盤 +0.00%"), said);
   } finally {
     closes[closes.length - 1] = keep;
   }
@@ -1078,6 +1090,156 @@ await atest("字級下限：「更多」下的頁名、事件代號的小字、�
     ok(px >= (t.classList.contains("fg-num") ? 12 : 11), `${t.textContent} ${px.toFixed(2)}px`);
   }
   probe.remove();
+});
+
+// ── 12/03 收尾二：日曆對齊、平盤統一寫「+0」（DESIGN 第 0 節 2026-12-03、第 4.3 節 F）──
+// 「±0」「−0」整段文字裡都不該出現。「±5」這種門檻區間是合法的寫法，所以只抓正負號後面是 0 的
+const badZero = (text) => text.match(/[±−](NT\$|US\$)?0(\.0+)?(?![\d.,]*[1-9])/g) || [];
+
+await atest("fmt：顯示是 0 一律「+0」（0、+0.004、−0.004、−0.005 照各函式的進位），不出現 ±0、−0", async () => {
+  const F = await mod("fmt.js");
+  const V = [0, -0, 0.004, -0.004, -0.005];
+  eq(V.map((v) => F.pct(v, 2)), ["+0.00%", "+0.00%", "+0.00%", "+0.00%", "−0.01%"], "pct 2 位（Intl 四捨五入遠離 0）");
+  eq(V.map((v) => F.pct(v)), ["+0.0%", "+0.0%", "+0.0%", "+0.0%", "+0.0%"], "pct 1 位");
+  eq(V.map((v) => F.pct(v, 0)), ["+0%", "+0%", "+0%", "+0%", "+0%"], "pct 0 位");
+  eq([F.pct(-0.04), F.pct(-0.06), F.pct(0.06)], ["+0.0%", "−0.1%", "+0.1%"], "pct 邊界");
+  eq(V.map((v) => F.pct(v, 1, false)), ["0.0%", "0.0%", "0.0%", "0.0%", "0.0%"], "不帶號的百分比不出現 −0.0%");
+  eq(V.map((v) => F.signed(v)), ["+0", "+0", "+0", "+0", "+0"], "signed 整數");
+  eq(V.map((v) => F.signed(v, F.twd)), ["+NT$0", "+NT$0", "+NT$0", "+NT$0", "+NT$0"], "signed 台幣");
+  eq([F.signed(-0.4), F.signed(-0.6), F.signed(-1200, F.twd)], ["+0", "−1", "−NT$1,200"], "signed 邊界");
+  eq(V.map((v) => F.signed(v, F.usd)), ["+US$0.00", "+US$0.00", "+US$0.00", "+US$0.00", "−US$0.01"], "signed 美元");
+  eq(V.map((v) => F.signed(v, (x) => `${x.toFixed(1)} 億`)), ["+0.0 億", "+0.0 億", "+0.0 億", "+0.0 億", "+0.0 億"], "自訂格式");
+  // toFixed 的進位照浮點值：−0.005 實際是 −0.005000000000000000104，進位成 0.01
+  eq(V.map((v) => F.sfix(v, 2)), ["+0.00", "+0.00", "+0.00", "+0.00", `−${(0.005).toFixed(2)}`], "sfix");
+  eq(V.map((v) => F.signMark(v, 1)), ["+", "+", "+", "+", "+"], "signMark 1 位");
+  eq(V.map((v) => F.wordNum(v, 1, "漲", "跌", "平盤")), Array(5).fill("平盤 +0.0"), "wordNum");
+  eq([F.wordNum(0.3, 1, "漲", "跌"), F.wordNum(-0.3, 1, "漲", "跌"), F.wordNum(-0.04, 1, "漲", "跌")], ["漲 0.3", "跌 0.3", "持平 +0.0"]);
+  eq(V.map((v) => F.tone(v, 1)), Array(5).fill("flat"), "tone 照顯示值");
+  eq([F.tone(0), F.tone(-0.06, 1), F.tone(0.06, 1)], ["flat", "down", "up"]);
+  eq([F.int(-0.4), F.twd(-0.4), F.usd(-0.004)], ["0", "NT$0", "US$0.00"], "不帶號的金額不出現 −0");
+  eq([F.roundYuan(-0.4), F.roundYuan(-0.5), F.roundYuan(0.5), Object.is(F.roundYuan(-0.4), -0)], [0, -1, 1, false]);
+  eq([F.distText(0.04), F.distText(-0.04)], ["剛好在上緣", "剛好在上緣"]);
+});
+
+await atest("日曆：有資料的每個月——週損益＝同列格子的金額相加、整月＝週欄相加＝格子相加，小字在日曆下面", async () => {
+  await load("#/assets", 1280);
+  const { A, F, perf } = await money();
+  const daily = A.dailyPnl(perf.days);
+  const cal = $(".cal-card");
+  const prev = $$(".cal-btn", cal)[0];
+  const amount = (td) => {
+    const s = $(".cal-p", td)?.textContent;
+    return s == null ? null : num(s);
+  };
+  let months = 0, weeks = 0, differ = 0;
+  for (;;) {
+    const ym = $(".cal-title", cal).textContent.slice(0, 7).replace("/", "-");
+    const m = A.calendarMonth(daily, ym);
+    const rows = $$("table.cal tbody tr", cal);
+    eq(rows.length, m.weeks.length, `${ym} 週數`);
+    let sumWeeks = 0, sumDays = 0, live = 0;
+    rows.forEach((tr, i) => {
+      const cells = [...tr.children];
+      const week = cells.pop();
+      const days = cells.map(amount).filter((v) => v != null);
+      if (!days.length) {
+        eq(amount(week), null, `${ym} 第 ${i + 1} 列沒有交易日`);
+        return;
+      }
+      const own = days.reduce((a, b) => a + b, 0);
+      eq(amount(week), own, `${ym} 第 ${i + 1} 列：格子 ${days}`);
+      sumWeeks += amount(week);
+      sumDays += own;
+      live++;
+      weeks++;
+      if (F.roundYuan(m.weeks[i].pnl) !== own) differ++;
+    });
+    if (live) {
+      months++;
+      const said = $(".cal-sum strong", cal).textContent;
+      eq(said, F.signed(sumWeeks, F.twd), `${ym} 整月＝週欄相加`);
+      eq(said, F.signed(sumDays, F.twd), `${ym} 整月＝格子相加`);
+    }
+    eq($(".cal-foot", cal).textContent, "金額是每天四捨五入後相加，可能跟期間損益差幾元");
+    if (prev.getAttribute("aria-disabled") === "true") break;
+    prev.click();
+    await sleep(40);
+  }
+  ok(months >= 8 && weeks >= 30, `只驗到 ${months} 個月、${weeks} 週`);
+  ok(differ > 0, "假資料要有「原值相加跟顯示值相加不同」的週，這個測試才有意義");
+});
+
+// 台積電卡的假資料：最後兩天收盤相同、ADR 剛好沒有溢價、法人與融資、大戶、月營收都沒變
+const tsmcData = () => {
+  const d = DATES.slice(-30), last = d.at(-1), lines = (rows) => rows.map((r) => r.join(",")).join("\n");
+  const flat = d.map((x) => [x, 1000, 1000, 1010, 990, 1000]);
+  const fx = d.map((x) => [x, 32]);
+  return {
+    "tw/2330_norm.csv": lines(flat),
+    "macro/TSM.csv": lines(d.map((x) => [x, 1000, 156.25, 157, 155, 156.2499])), // × 32 ÷ 5 ＝ 999.99936 → 溢價顯示 +0.0%
+    "fx/usdtwd_mid.csv": lines(fx),
+    "chips/tw_insti.csv": lines(d.map((x) => [x, "2330", -300, 0, 0, -200, -500])), // 股：不到 0.5 張，顯示是 0
+    "chips/tw_stock_margin.csv": lines(d.map((x) => [x, "2330", 25000, 100])),
+    "chips/tw_holders.csv": lines([d.at(-6), last].flatMap((x) => [[x, "2330", 15, 1500, 1, 88.12], [x, "2330", 1, 900000, 1, 5.5]])),
+    "fundamentals/tw_revenue.csv": lines([["2025-10", "2330", 300000000000], ["2026-09", "2330", 300000000000], ["2026-10", "2330", 299999000000]]),
+  };
+};
+const rowText = (card, name) => $$(".dl-row", card).find((r) => $("dt", r).textContent === name);
+
+await atest("分析：台積電卡平盤（假資料）——股價「（+0.00%）」、溢價與張數寫 +0，中性色、沒有 ▲▼、沒有 ±0／−0", async () => {
+  await load("#/calc", 1280);
+  const base = fixtureFetch(win()), data = tsmcData();
+  win().fetch = (url) => {
+    const path = String(url).split("/market-data/main/data/")[1];
+    return data[path] ? Promise.resolve(new (win().Response)(data[path], { status: 200 })) : base(url);
+  };
+  (await mod("data.js")).clearCache();
+  (await mod("perf.js")).clearPerformance();
+  await go("#/analysis");
+  await waitFor(() => !!cardOf("台積電") && !!rowText(cardOf("台積電"), "股價"), "台積電卡");
+  const card = cardOf("台積電");
+  const price = rowText(card, "股價");
+  const move = $("dd.val span", price);
+  eq([move.textContent, move.className], ["（+0.00%）", "flat"]);
+  ok($("dd.sub", price).textContent.includes("離高點 +0.0%"), $("dd.sub", price).textContent);
+  ok($("dd.sub", price).textContent.includes("比 MA20 持平 +0.0%"), $("dd.sub", price).textContent);
+  const adr = $("dd.val", rowText(card, "ADR 溢價"));
+  eq([adr.textContent, adr.classList.contains("flat")], ["+0.0%", true]);
+  const insti = rowText(card, "三大法人");
+  eq([$("dd.val", insti).textContent, $("dd.val", insti).classList.contains("flat")], ["外資 +0 張", true]);
+  ok($("dd.sub", insti).textContent.includes("投信 +0、自營商 +0 張"), $("dd.sub", insti).textContent);
+  ok(rowText(card, "融資融券").textContent.includes("融資近 5 個交易日 +0 張"), rowText(card, "融資融券").textContent);
+  ok(rowText(card, "大戶與散戶").textContent.includes("比上週 +0.00 個百分點"), rowText(card, "大戶與散戶").textContent);
+  ok(rowText(card, "月營收").textContent.includes("比上月 +0.0%"), rowText(card, "月營收").textContent);
+  const colors = [move, adr, $("dd.val", insti)].map((n) => css(n).color);
+  eq([...new Set(colors)].length, 1, `平盤同一個中性色 ${colors}`);
+  eq(card.textContent.match(/[▲▼]/g), null, "不加 ▲▼");
+  eq(badZero(card.textContent), [], "±0／−0");
+});
+
+await atest("各頁：沒有「±0」「−0」（總覽、持股、資產、分析、市場、新聞、機會、K 線、試算）", async () => {
+  await load("#/calc", 1280);
+  for (const hash of ["#/overview", "#/holdings", "#/assets", "#/analysis", "#/market", "#/news", "#/opportunity", "#/charts", "#/calc"]) {
+    await go(hash);
+    await sleep(600);
+    eq(badZero($("#view").textContent), [], hash);
+  }
+});
+
+await atest("總覽：期間切換鈕 13px（跟資產頁一致）；360、375 寬一排，320 寬換行；不橫向捲動、不超出卡片、不擠字", async () => {
+  for (const [width, lines] of [[320, 2], [360, 1], [375, 1]]) {
+    await load("#/overview", width);
+    await ovReady();
+    const segs = $$("#view .trend-card .seg");
+    eq([...new Set(segs.flatMap((s) => $$("button", s)).map((b) => css(b).fontSize))], ["13px"], `${width} 字級`);
+    eq(new Set(segs.map((s) => Math.round(s.getBoundingClientRect().top))).size, lines, `${width} 排數`);
+    for (const s of segs) {
+      const card = s.closest(".card").getBoundingClientRect(), r = s.getBoundingClientRect();
+      ok(r.left >= card.left - 0.5 && r.right <= card.right + 0.5, `${width} 超出卡片 ${Math.round(r.right - card.right)}`);
+      eq($$("button", s).filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent), [], `${width} 鈕裡的字放不下`);
+    }
+    noHScroll();
+  }
 });
 
 report();

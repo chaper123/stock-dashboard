@@ -1,6 +1,6 @@
 // 恐懼貪婪半圓儀表（參考口袋晨報的樣式）：五段色帶、指針、分數、與前一次比較。
 // 分段照 CNN：0–25 極度恐懼、25–45 恐懼、45–55 中性、55–75 貪婪、75–100 極度貪婪；口袋晨報的指數也用同一組色帶，評等文字照來源。
-import { el, isNum } from "./fmt.js";
+import { el, isNum, signed, int } from "./fmt.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const BANDS = [
@@ -68,7 +68,7 @@ export function fearGreedGauge(g) {
     const a = Math.round(g.previous), b = Math.round(g.score), d = b - a;
     const fear = g.score < 50;
     const mood = d === 0 ? "持平" : d < 0 ? (fear ? "更害怕" : "貪婪降溫") : (fear ? "恐懼減輕" : "更貪婪");
-    change = `${g.prevLabel || "前一次"} ${a} 分 → ${b} 分（${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)} 分，${mood}）`;
+    change = `${g.prevLabel || "前一次"} ${a} 分 → ${b} 分（${signed(d, int)} 分，${mood}）`;
   }
   return el("div", { class: "fg" },
     svg,

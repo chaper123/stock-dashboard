@@ -4,7 +4,7 @@
 import { loadNewsView, sentimentParts, firstSentence, TIER_LABEL, SECTIONS, sectionOf, newsWhen, laterNsf } from "../news.js";
 import { loadFearGreed, loadTopics, loadHeadlines, loadNsf, loadIndex, loadCalendar } from "../data.js";
 import { cnnReading, gaugeBlock, pocketBlock } from "../gauge.js";
-import { el, taipeiTime, shortDate, taipeiToday, extLink, daysBetween, int, pct, twd, tone } from "../fmt.js";
+import { el, taipeiTime, shortDate, taipeiToday, extLink, daysBetween, int, pct, twd, tone, sfix } from "../fmt.js";
 import { slot, card, pageHeader, notice } from "../ui.js";
 import { DROPPED } from "../config.js";
 import { TABS, holdTags, sortItems, hotList, nsfNews, nsfStatus, nsfDecisionNews, ago, timeOf, foldKind, VOO_KIND_LABEL } from "../headlines.js";
@@ -142,7 +142,7 @@ const UNIT_LABEL = { add: "每單位持股增加", cut: "每單位持股減少" 
 // 新買用黃色標記（使用者 2026-11-06 要求），增加紅、減少與出清綠（台股慣例）；分割與代號異動不是買賣，不上色
 const MOVE_CLASS = { new: "mv-new", add: "up", cut: "down", exit: "down", split: "", rename: "" };
 const lots = (n) => int(n / 1000);
-const pp = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`;
+const pp = (v) => sfix(v, 2);
 
 async function insideView() {
   const title = "你的 ETF 裡面在變什麼";
@@ -184,7 +184,7 @@ async function weekUnits({ doc, hist }) {
   return { from, a: a?.units ?? null, b: doc.units, why: a?.error ? `讀不到 ${shortDate(from)} 的流通單位數（${a.error}）` : a ? null : `${shortDate(from)} 沒有流通單位數的紀錄` };
 }
 
-const sp = (v) => (Math.abs(v) < 0.5 ? "±0%" : `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(0)}%`);
+const sp = (v) => `${sfix(v, 0)}%`;
 function moveText(m, perUnit) {
   if (m.kind === "new") return `${shortDate(m.since)} 起，現在 ${lots(m.b)} 張（權重 ${m.wb.toFixed(2)}%）`;
   if (m.kind === "exit") return `原本 ${lots(m.a)} 張（權重 ${m.wa.toFixed(2)}%）`;
@@ -203,8 +203,8 @@ function top10Table(doc, hist) {
     el("thead", {}, el("tr", {}, el("th", {}, "前十大"), el("th", {}, "權重"),
       cmp && el("th", {}, `權重比 ${first}`), cmp && el("th", {}, `股數比 ${first}`))),
     el("tbody", {}, rows.map((r) => el("tr", {}, el("td", {}, r.name), el("td", {}, `${r.weight.toFixed(2)}%`),
-      cmp && el("td", { class: r.dw == null ? "" : tone(r.dw) }, r.isNew ? el("span", { class: "mv-new" }, "新進") : r.dw == null ? "—" : pp(r.dw)),
-      cmp && el("td", {}, r.ds == null ? "—" : Math.abs(r.ds) < 0.5 ? "沒變" : `${r.ds > 0 ? "+" : "−"}${Math.abs(r.ds).toFixed(0)}%`))))));
+      cmp && el("td", { class: r.dw == null ? "" : tone(r.dw, 2) }, r.isNew ? el("span", { class: "mv-new" }, "新進") : r.dw == null ? "—" : pp(r.dw)),
+      cmp && el("td", {}, r.ds == null ? "—" : sp(r.ds)))))));
 }
 
 // 00981A：經理人這週買賣了什麼、收集以來新增與出清、前十大

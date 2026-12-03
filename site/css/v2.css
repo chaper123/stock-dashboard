@@ -430,7 +430,7 @@
 .kpi .stat { align-self: flex-start; }
 .kpi-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .mini-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
-.kpi .seg button { padding: 0 8px; font-size: 12px; min-height: 32px; }
+.kpi .seg button { padding: 0 8px; font-size: var(--fs-sub); min-height: 32px; }
 .kpi .ch-table { margin-top: auto; }
 
 /* ── 持倉 ─────────────────────────────────────────────── */
@@ -703,7 +703,7 @@
   .v2 .foot p + p::before { content: " "; }
   .a-more .k-head .tiny { display: none; }
   .v2 .hero-split > summary { min-height: 28px; }
-  .chart-ctl .seg button { min-height: 32px; padding: 0 10px; font-size: 12px; }
+  .chart-ctl .seg button { min-height: 32px; padding: 0 10px; font-size: var(--fs-sub); }
   .ch-legend { margin: 4px 0 0; }
   .ch-table > summary { padding: 2px 0; min-height: 28px; display: list-item; }
   .v2 .card.kpi { gap: 4px; }
@@ -739,8 +739,9 @@
   .ev-item { padding: 10px; }
   .ev-text { font-size: 14px; }
   .trend-card .part.trend { margin-top: 0; }
-  .trend-card .chart-ctl { flex-wrap: nowrap; }
-  .v2 .trend-card .seg button { padding: 0 6px; font-size: 12px; }
+  /* 兩組切換鈕 13px 要在 360 寬以上排成一排；更窄放不下就換行，不擠字 */
+  .trend-card .chart-ctl { gap: 4px; }
+  .v2 .trend-card .seg button { padding: 0 4px; font-size: var(--fs-sub); }
   .trend-card .chart-head > .chart-title { margin-left: 0; justify-content: flex-start; }
   .v2 .lead-btn { min-height: var(--touch-min); }
   .lead .stat { font-size: var(--fs-sub); padding: 3px 6px; gap: 4px; }
@@ -1003,8 +1004,6 @@
 .v2 .assets-pg .ch-table[open] > summary::after { content: "－"; content: "－" / ""; }
 @media (max-width: 767px) {
   .v2 .assets-pg .ch-table > summary { min-height: var(--touch-min); }
-  /* 切換鈕字級跟 K 線一致（總覽的 12px 不在這裡動） */
-  .v2 .assets-pg .chart-ctl .seg button { font-size: 13px; }
 }
 .asset-info { margin: 6px 0 0; min-height: 1.5em; font-variant-numeric: tabular-nums; }
 .pnl-card .asset-info { border-top: 1px dashed color-mix(in srgb, var(--ink) 12%, transparent); padding-top: 6px; }

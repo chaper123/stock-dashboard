@@ -13,7 +13,7 @@ import { loadNewsView, newsWhen, laterNsf } from "../news.js";
 import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst } from "../status.js";
 import { marketCard } from "../market.js";
 import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
-import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares } from "../fmt.js";
+import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed } from "../fmt.js";
 import { errorBox, notice } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers, retireLife } from "../motion.js";
@@ -26,16 +26,16 @@ import { noAction, actionable, tally } from "../todo.js";
 let home = null; // 這次的版面（.bento）
 let life = null; // AbortController：收尾時 abort，掛在 window／document 上的監聽靠它拿掉
 // 分類色（顏色跟著標的走）與持倉排序、組成細條放在共用的 v2_parts.js，持倉頁同一份
-const pp = (x, d = 2) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
+const pp = (x, d = 2) => sfix(x, d);
 const ymd = (d) => (d || "—").replaceAll("-", "/");
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 
 // ── 共用的跳數字寫法 ──
 const money = (key, v, opts) => number(key, [v], ([x]) => twd(x), opts);
-const delta = (key, v, opts) => number(key, [v], ([x]) => sTwd(x), { ...opts, className: tone(v) });
+const delta = (key, v, opts) => number(key, [v], ([x]) => sTwd(x), { ...opts, className: tone(v, 0) });
 // 金額和百分比分兩行（金額大、百分比小），整格的文字合起來跟正式總覽的寫法一樣
 const stacked = (key, v, p) => [delta(key, v), el("span", { class: "pct" },
-  number(`${key}.pct`, [p], ([y]) => `（${pct(y)}）`, { className: tone(v) }))];
+  number(`${key}.pct`, [p], ([y]) => `（${pct(y)}）`, { className: tone(p, 1) }))];
 // 失敗框的「重試」：讀屏要聽得出是重試哪一塊
 const nameOf = (label) => label.replace(/^(讀取|計算)/, "").replace(/…$/, "");
 function retryBox(e, retry, what) {
@@ -304,7 +304,7 @@ async function trendPart() {
   const note = el("p", { class: "tiny" });
   const gainFmt = ([g, p]) => (isNum(g) ? `${sTwd(g)}${isNum(p) ? `（${pct(p)}）` : ""}` : "—");
   const first = gains[periods.key];
-  const gapNum = number("trend.gap", first, gainFmt, { className: tone(first[0]) });
+  const gapNum = number("trend.gap", first, gainFmt, { className: tone(first[0], 0) });
   const text = () => {
     note.textContent = [
       t.shown() === "total" ? `實線是持倉市值＋可用資金；虛線是 ${t.base} 的總資產加上之後的入金，不是投入成本。`
@@ -323,7 +323,7 @@ async function trendPart() {
     lackText: (why) => `總資產先不畫：${why}。缺的資料不補 0。`,
     onApply: () => {
       const v = gains[periods.key];
-      gapNum.className = `n ${tone(v[0])}`;
+      gapNum.className = `n ${tone(v[0], 0)}`;
       roll(gapNum, "trend.gap", v, gainFmt);
       text();
     },
@@ -367,7 +367,7 @@ async function allocCard() {
   const over = Math.abs(w.devPts) > D.bandPts;
   const checkMonth = D.checkMonths.includes(Number(d.month.slice(5)));
   const verdictNote = d.plan.continued
-    ? `${Number(d.plan.since.slice(5))} 月檢查時偏離 ${d.plan.devAtCheck >= 0 ? "+" : "−"}${Math.abs(d.plan.devAtCheck).toFixed(2)} 個百分點，之後還沒回到 ±${D.bandPts} 內：本月入金先補 ${d.plan.items[0][0]}（不賣出）`
+    ? `${Number(d.plan.since.slice(5))} 月檢查時偏離 ${pp(d.plan.devAtCheck)} 個百分點，之後還沒回到 ±${D.bandPts} 內：本月入金先補 ${d.plan.items[0][0]}（不賣出）`
     : !over ? `離門檻 ±${D.bandPts} 還有 ${(D.bandPts - Math.abs(w.devPts)).toFixed(2)} 個百分點`
     : d.plan.mode === "rebalance" ? `本月入金先補 ${d.plan.items[0][0]}（不賣出）`
       : checkMonth ? "" : `不在檢查月，${ymd(d.nextCheck)} 檢查時用新資金補回（不賣出）`;
@@ -375,7 +375,7 @@ async function allocCard() {
     : d.plan.mode === "rebalance" ? `入金整筆補 ${d.plan.items[0][0]}（${twd(d.plan.items[0][1])}）`
       : d.plan.items.map(([c, a]) => `${c} ${twd(a)}`).join("、");
   const asOf = [D.core, D.satellite].map((c) => `${c} ${pf.positions.find((p) => p.code === c)?.asOf || "—"}`).join("、");
-  const dev = `${w.devPts >= 0 ? "+" : "−"}${Math.abs(w.devPts).toFixed(2)}`;
+  const dev = pp(w.devPts);
 
   const stack = el("div", { class: "stackbar", role: "img", "aria-label": `${D.core} ${(w.core * 100).toFixed(1)}%、${D.satellite} ${(w.sat * 100).toFixed(1)}%，目標 ${tgt(D.core)}%` },
     el("div", { class: "bar" },
@@ -396,7 +396,7 @@ async function allocCard() {
     el("div", { class: "dev" },
       gauge({ value: w.devPts, band: D.bandPts, label: `偏離 ${dev} 個百分點，門檻正負 ${D.bandPts}` }),
       el("div", { class: "dev-text" },
-        el("div", { class: "dev-num" }, number("alloc.dev", [w.devPts], ([v]) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`)),
+        el("div", { class: "dev-num" }, number("alloc.dev", [w.devPts], ([v]) => pp(v))),
         el("div", { class: "tiny" }, "偏離（個百分點）"),
         stat(over ? "stale" : "done", over ? "超過門檻" : "在門檻內"))),
     verdictNote && el("p", { class: "verdict" }, verdictNote),
@@ -470,10 +470,10 @@ async function dayTile() {
   const value = el("div", { class: "value" }, delta("day.sum", sum));
   const hover = el("div", { class: "value", hidden: true });
   const chart = barChart({ signal, rows, fmt: sTwd, label: `近 ${rows.length} 個交易日的每日損益長條圖`, onActive: (r) => {
-    title.textContent = r ? `${ymd(r.date)} ${r.pnl > 0 ? "上漲" : r.pnl < 0 ? "下跌" : "持平"}` : `近 ${rows.length} 日合計`;
+    title.textContent = r ? `${ymd(r.date)} ${zeroed(r.pnl, 0) > 0 ? "上漲" : zeroed(r.pnl, 0) < 0 ? "下跌" : "平盤"}` : `近 ${rows.length} 日合計`;
     value.hidden = !!r;
     hover.hidden = !r;
-    if (r) hover.replaceChildren(el("span", { class: tone(r.pnl) }, sTwd(r.pnl)));
+    if (r) hover.replaceChildren(el("span", { class: tone(r.pnl, 0) }, sTwd(r.pnl)));
   } });
   return el("section", { class: "card kpi hov" },
     el("div", { class: "label" }, el("span", {}, "每日損益"), title),
@@ -504,17 +504,17 @@ async function vsTile() {
     height: narrow() ? 88 : 104, compact: true, fmt: { axis: (v) => pct(v, 0), value: (v) => pct(v), end: (v) => pct(v), diff: diffFmt } });
 
   const first = calc();
-  const mineNum = number("vs.mine", [first.a.at(-1)], ([v]) => pct(v), { className: tone(first.a.at(-1)) });
-  const benchNum = trOk ? number("vs.bench", [first.b.at(-1)], ([v]) => pct(v), { className: tone(first.b.at(-1)) }) : null;
+  const mineNum = number("vs.mine", [first.a.at(-1)], ([v]) => pct(v), { className: tone(first.a.at(-1), 1) });
+  const benchNum = trOk ? number("vs.bench", [first.b.at(-1)], ([v]) => pct(v), { className: tone(first.b.at(-1), 1) }) : null;
   const diffNum = trOk ? number("vs.diff", [first.a.at(-1) - first.b.at(-1)], ([v]) => diffFmt(v)) : null;
   const title = el("span", {}, periods.name());
   const apply = () => {
     const c = calc();
     title.textContent = periods.name();
-    mineNum.className = `n ${tone(c.a.at(-1))}`;
+    mineNum.className = `n ${tone(c.a.at(-1), 1)}`;
     roll(mineNum, "vs.mine", [c.a.at(-1)], ([v]) => pct(v));
     if (benchNum) {
-      benchNum.className = `n ${tone(c.b.at(-1))}`;
+      benchNum.className = `n ${tone(c.b.at(-1), 1)}`;
       roll(benchNum, "vs.bench", [c.b.at(-1)], ([v]) => pct(v));
       roll(diffNum, "vs.diff", [c.a.at(-1) - c.b.at(-1)], ([v]) => diffFmt(v));
     }
@@ -556,7 +556,7 @@ async function holdCard() {
         el("span", { class: "who" }, sw(p.code), el("span", {}, el("b", {}, p.code), el("small", {}, NAMES[p.code] || p.name || ""))),
         el("span", { class: "c" }, label("股數"), `${fmtShares(p.shares)} 股`),
         el("span", { class: "c" }, label("市值"), p.error ? "—" : twd(p.mvTwd), !p.error && el("small", {}, `${share(p)?.toFixed(1)}%`)),
-        el("span", { class: `c ${tone(p.pnlTwd)}` }, label("未實現"), p.error ? "—" : sTwd(p.pnlTwd), !p.error && el("small", {}, pct(p.pnlPct))),
+        el("span", { class: `c ${tone(p.pnlTwd, 0)}` }, label("未實現"), p.error ? "—" : sTwd(p.pnlTwd), !p.error && el("small", {}, pct(p.pnlPct))),
         el("span", { class: "c" }, label("價格日期"), p.error ? stat("fail", "讀不到") : shortDate(p.priceDate),
           !p.error && kindOf(p) !== "ok" && kindOf(p) !== "closed" && el("small", {}, stat(kindOf(p), kindOf(p) === "stale" ? "沿用" : "缺失")))))]
       : el("div", { class: "empty" }, "帳本目前沒有持股。"),

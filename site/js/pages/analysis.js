@@ -9,7 +9,7 @@ import { loadCheckup, loadRisks, riskList, LIGHT_NOTE } from "../checkup.js";
 import { sortItems, timeOf, ago } from "../headlines.js";
 import { currentEpisode, TIERS } from "../opportunity.js";
 import { NAMES } from "../config.js";
-import { el, price, int, pct, shortDate, dateVs, extLink, tone, signMark, zeroed } from "../fmt.js";
+import { el, price, int, pct, shortDate, dateVs, extLink, tone, sfix, wordNum, signed } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { loadStatus, statusLine } from "../status.js";
 import { beginPage } from "../motion.js";
@@ -65,7 +65,7 @@ function checkupStatus(list, S) {
 }
 
 // ── 持股體檢：每檔一張摘要卡（手機不橫捲）；格式與 checkup.js 的 checkupTable 一致（tests/web/stage3.html 逐一比對數字） ──
-const pp = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
+const pp = (x) => sfix(x, 1);
 const fullDate = (d) => d.replaceAll("-", "/");
 const underText = (c) => (c.under != null ? `${Math.round(c.under * 100)}%${c.underDays < 240 ? `（${c.underDays} 天）` : ""}`
   : c.n < 200 ? `上市才 ${c.n} 個交易日` : `資料不足（${c.underDays} 天）`);
@@ -79,8 +79,8 @@ export function checkCard(c) {
   if (c.error) return stockCard({ code: c.code, name, lead: lightWord("gray"), facts: [["狀態", `讀不到（${c.error}）`]] });
   const facts = c.benches.map((b) => (b.error
     ? [`對 ${b.label}`, `讀不到（${b.error}）`]
-    : [`對 ${b.label}`, [`${pp(b.mine)}% 對 ${pp(b.bench)}%，差 `, el("span", { class: b.mine - b.bench < 0 ? "down" : "up" }, pp(b.mine - b.bench))], `${fullDate(b.start)} 起`]));
-  facts.push(["離高點", `−${Math.abs(c.dd).toFixed(1)}%`], ["200 日線下", underText(c)]);
+    : [`對 ${b.label}`, [`${pp(b.mine)}% 對 ${pp(b.bench)}%，差 `, el("span", { class: tone(b.mine - b.bench, 1) }, pp(b.mine - b.bench))], `${fullDate(b.start)} 起`]));
+  facts.push(["離高點", `${pp(-Math.abs(c.dd))}%`], ["200 日線下", underText(c)]);
   return stockCard({ code: c.code, name, lead: lightWord(c.light), facts });
 }
 
@@ -94,14 +94,14 @@ function healthCard(list, S) {
 async function oppEntry() {
   const ep = currentEpisode(await loadIndex("TAIEX"));
   return card("機會分析",
-    el("p", {}, "加權指數離高點 ", el("strong", { class: tone(ep.dd) }, pct(ep.dd)), `（${shortDate(ep.last.date)} 收盤）；這一段${ep.top === 0 ? `還沒有跌到 −${TIERS[0]}%` : `到過 −${ep.top}% 級距`}。`),
+    el("p", {}, "加權指數離高點 ", el("strong", { class: tone(ep.dd, 1) }, pct(ep.dd)), `（${shortDate(ep.last.date)} 收盤）；這一段${ep.top === 0 ? `還沒有跌到 −${TIERS[0]}%` : `到過 −${ep.top}% 級距`}。`),
     el("a", { class: "go-card", href: "#/opportunity" }, "機會分析：大盤跌到 −10%／−20%／−30% 之後的歷史與三種做法（擇時，只當參考）→"),
     el("p", { class: "tiny" }, "只描述已經發生的事；這頁不建議金額，也不寫該選哪一種做法。"));
 }
 
 // ── 台積電 ──
 const lots = (shares) => shares / 1000;
-const sgn = (v, f = (x) => int(Math.round(x))) => `${signMark(v, 0)}${f(Math.abs(v))}`;
+const sgn = (v) => signed(v, int); // 張數
 const sinceNote = (first) => `資料從 ${shortDate(first)} 起`;
 
 async function tsmcCard() {
@@ -124,16 +124,16 @@ async function tsmcCard() {
   const chg = (last.close / prev.close - 1) * 100;
   const pk = fromPeak(bars.slice(-250).map((b) => ({ date: b.time, value: b.close }))); // 近一年（約 250 個交易日）
   const b20 = bias(bars, 20).get(last.time), b60 = bias(bars, 60).get(last.time);
-  const rows = [["股價", [price(last.close), " ", el("span", { class: tone(zeroed(chg, 2)) }, `（${signMark(chg, 2)}${Math.abs(chg).toFixed(2)}%）`)],
-    `${shortDate(last.time)} ${qNote || "收盤"}；近一年高點 ${dateVs(pk.peak.date, last.time)} ${price(pk.peak.value)}，離高點 ${pk.dd < 0 ? "−" : ""}${Math.abs(pk.dd).toFixed(1)}%`
-    + (b20 != null ? `；比 MA20 ${b20 >= 0 ? "高" : "低"} ${Math.abs(b20).toFixed(1)}%、MA60 ${b60 >= 0 ? "高" : "低"} ${Math.abs(b60 ?? 0).toFixed(1)}%` : "")]];
+  const rows = [["股價", [price(last.close), " ", el("span", { class: tone(chg, 2) }, `（${sfix(chg, 2)}%）`)],
+    `${shortDate(last.time)} ${qNote || "收盤"}；近一年高點 ${dateVs(pk.peak.date, last.time)} ${price(pk.peak.value)}，離高點 ${pp(-Math.abs(pk.dd))}%`
+    + (b20 != null ? `；比 MA20 ${wordNum(b20, 1, "高", "低")}%${b60 != null ? `、MA60 ${wordNum(b60, 1, "高", "低")}%` : ""}` : "")]];
 
   // ADR 溢價
   if (adrR.status === "fulfilled" && fxR.status === "fulfilled") {
     const a = adrPremium(adrR.value, fxR.value, barsR.value);
     if (a) {
-      rows.push(["ADR 溢價", `${signMark(a.prem, 1)}${Math.abs(a.prem).toFixed(1)}%`,
-        `TSM ${shortDate(a.adr.time)} 紐約收盤 ${a.adr.close.toFixed(2)} 美元 × ${a.fx.value.toFixed(2)} ÷ 5 ＝ ${price(a.converted)}，對台股 ${shortDate(a.tw.time)} 收盤 ${price(a.tw.close)}；紐約比台股晚 13 小時收盤，常常先反映隔夜消息`, tone(zeroed(a.prem, 1))]);
+      rows.push(["ADR 溢價", `${sfix(a.prem, 1)}%`,
+        `TSM ${shortDate(a.adr.time)} 紐約收盤 ${a.adr.close.toFixed(2)} 美元 × ${a.fx.value.toFixed(2)} ÷ 5 ＝ ${price(a.converted)}，對台股 ${shortDate(a.tw.time)} 收盤 ${price(a.tw.close)}；紐約比台股晚 13 小時收盤，常常先反映隔夜消息`, tone(a.prem, 1)]);
     }
   } else failed.push("ADR");
 
@@ -146,7 +146,7 @@ async function tsmcCard() {
     rows.push(["三大法人", `外資 ${sgn(lots(l.foreign))} 張`,
       `${shortDate(l.date)}：投信 ${sgn(lots(l.trust))}、自營商 ${sgn(lots(l.dealer))} 張。外資${sell ? "賣超" : "買超"}連 ${streak} 天${capped ? `（${sinceNote(xs[0].date)}，可能更久）` : ""}；`
       + `近 5 個交易日外資 ${sgn(lots(sumLast(xs, 5, "foreign")))}、投信 ${sgn(lots(sumLast(xs, 5, "trust")))} 張`
-      + (xs.length >= 20 ? `；近 20 個交易日外資 ${sgn(lots(sumLast(xs, 20, "foreign")))} 張` : ""), tone(l.foreign)]);
+      + (xs.length >= 20 ? `；近 20 個交易日外資 ${sgn(lots(sumLast(xs, 20, "foreign")))} 張` : ""), tone(lots(l.foreign), 0)]);
   } else failed.push("三大法人");
 
   // 融資融券（張）
@@ -160,11 +160,11 @@ async function tsmcCard() {
   // 集保股權分散：千張大戶、50 張以下散戶
   if (holdR.status === "fulfilled" && holdR.value.length) {
     const { latest, now, before } = holderStats(holdR.value);
-    const d = (a, b) => (b == null ? "" : `（比上週 ${signMark(a - b, 2)}${Math.abs(a - b).toFixed(2)} 個百分點）`);
+    const d = (a, b) => (b == null ? "" : `（比上週 ${sfix(a - b, 2)} 個百分點）`);
     rows.push(["大戶與散戶", `千張大戶 ${now.big?.toFixed(2)}%`,
       `${shortDate(latest)} 集保：千張以上大戶 ${int(now.bigN)} 人持有 ${now.big?.toFixed(2)}%${d(now.big, before?.big)}；50 張以下散戶 ${int(now.smallN)} 人持有 ${now.small.toFixed(2)}%${d(now.small, before?.small)}`
       + (before ? "" : "。每週一份，從 2026-11 起累積，下週起才有變化")]);
-    if (before) who.push(`千張大戶 ${signMark(now.big - before.big, 2)}${Math.abs(now.big - before.big).toFixed(2)} 個百分點`);
+    if (before) who.push(`千張大戶 ${sfix(now.big - before.big, 2)} 個百分點`);
   } else failed.push("集保股權分散");
 
   // 月營收
@@ -173,7 +173,7 @@ async function tsmcCard() {
     const l = r.at(-1), p = r.at(-2);
     const ly = r.find((x) => x.month === `${Number(l.month.slice(0, 4)) - 1}${l.month.slice(4)}`);
     const yi = (v) => `${(v / 1e8).toLocaleString("zh-TW", { maximumFractionDigits: 0 })} 億`;
-    const g = (a, b) => (b ? `${signMark((a / b - 1) * 100, 1)}${Math.abs((a / b - 1) * 100).toFixed(1)}%` : "—");
+    const g = (a, b) => (b ? `${sfix((a / b - 1) * 100, 1)}%` : "—");
     rows.push(["月營收", `${l.month.replace("-", "/")} ${yi(l.revenue)}`, `比上月 ${g(l.revenue, p?.revenue)}、比去年同月 ${g(l.revenue, ly?.revenue)}（每月 10 日前公布上個月）`]);
   } else failed.push("月營收");
 

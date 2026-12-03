@@ -2,7 +2,7 @@
 import { loadHoldings, loadDaily, loadIndex } from "../data.js";
 import { loadPerformance } from "../perf.js";
 import { periodStart, daysFrom, performanceRows, dailyPnl, monthsBetween, calendarMonth } from "../assets.js";
-import { el, pct, tone, shortDate, twd, int, signed, taipeiToday } from "../fmt.js";
+import { el, pct, tone, shortDate, twd, int, signed, taipeiToday, roundYuan } from "../fmt.js";
 import { notice } from "../ui.js";
 import { NAMES } from "../config.js";
 import { swap } from "../motion.js";
@@ -53,7 +53,7 @@ export async function stocksCard({ periods, signal }) {
 
   const nameCell = (r) => (r.kind === "index" ? el("span", { class: "muted idx-name" }, el("span", { class: "nw" }, r.name), el("span", { class: "nw" }, "（價格指數）"))
     : el("span", {}, el("strong", {}, r.code), ` ${NAMES[r.code] || holdings.find((h) => h.code === r.code)?.name || ""}`));
-  const value = (key) => (r) => el("span", { class: r.kind === "index" ? "muted" : tone(r[key]) }, r[key] == null ? "—" : pct(r[key], 2));
+  const value = (key) => (r) => el("span", { class: r.kind === "index" ? "muted" : tone(r[key], 2) }, r[key] == null ? "—" : pct(r[key], 2));
   let sort = { key: "period", dir: -1 };
   const box = el("div");
   const note = el("p", { class: "tiny" });
@@ -89,7 +89,13 @@ export async function stocksCard({ periods, signal }) {
 const WEEKDAYS = ["一", "二", "三", "四", "五"];
 const money = (x) => (x == null ? "—" : signed(x, int));
 const rate = (r) => (r == null ? "" : pct(r * 100, 2));
-const kind = (x) => (x > 0 ? "gain" : x < 0 ? "loss" : "");
+const rateTone = (r) => tone(r * 100, 2);
+const kind = (x) => (roundYuan(x ?? 0) > 0 ? "gain" : roundYuan(x ?? 0) < 0 ? "loss" : ""); // 顯示是 0 的那天不鋪底色
+// 週損益、整月損益＝格子上顯示的金額（每天四捨五入到元）相加，所以月＝週欄相加＝格子相加；沒有資料是 null
+const shownSum = (cells) => {
+  const live = cells.filter((c) => c?.trading);
+  return live.length ? live.reduce((a, c) => a + roundYuan(c.pnl), 0) : null;
+};
 // 看得到的短寫法不念，念的是整句
 const both = (spoken, ...visual) => [el("span", { "aria-hidden": "true", class: "cal-v" }, ...visual), el("span", { class: "sr-only" }, spoken)];
 
@@ -102,16 +108,17 @@ function dayCell(c) {
   return el("td", { class: `cal-c ${kind(c.pnl)}` },
     both(`${shortDate(c.date)} 損益 ${money(c.pnl)}${c.ret == null ? "" : `，報酬率 ${rate(c.ret)}`}`,
       el("span", { class: "cal-d" }, String(c.day)),
-      el("span", { class: `cal-p ${tone(c.pnl)}` }, money(c.pnl)),
-      c.ret != null && el("span", { class: `cal-r ${tone(c.ret)}` }, rate(c.ret))));
+      el("span", { class: `cal-p ${tone(c.pnl, 0)}` }, money(c.pnl)),
+      c.ret != null && el("span", { class: `cal-r ${rateTone(c.ret)}` }, rate(c.ret))));
 }
 
 function weekCell(w) {
-  if (w.pnl == null) return el("td", { class: "cal-c none" });
-  return el("td", { class: `cal-c cal-w ${kind(w.pnl)}` },
-    both(`週損益 ${money(w.pnl)}${w.ret == null ? "" : `，週報酬率 ${rate(w.ret)}`}`,
-      el("span", { class: `cal-p ${tone(w.pnl)}` }, money(w.pnl)),
-      w.ret != null && el("span", { class: `cal-r ${tone(w.ret)}` }, rate(w.ret))));
+  const pnl = shownSum(w.cells);
+  if (pnl == null) return el("td", { class: "cal-c none" });
+  return el("td", { class: `cal-c cal-w ${kind(pnl)}` },
+    both(`週損益 ${money(pnl)}${w.ret == null ? "" : `，週報酬率 ${rate(w.ret)}`}`,
+      el("span", { class: `cal-p ${tone(pnl)}` }, money(pnl)),
+      w.ret != null && el("span", { class: `cal-r ${rateTone(w.ret)}` }, rate(w.ret))));
 }
 
 export async function calendarCard({ signal }) {
@@ -126,8 +133,9 @@ export async function calendarCard({ signal }) {
   const prev = el("button", { class: "cal-btn", type: "button", "aria-label": "上一個月" }, "‹");
   const next = el("button", { class: "cal-btn", type: "button", "aria-label": "下一個月" }, "›");
 
-  const summary = (m) => (m.pnl == null ? "這個月還沒有資料" : el("span", {}, "整月損益 ", el("strong", { class: tone(m.pnl) }, signed(m.pnl, twd)),
-    "　整月報酬率 ", m.ret == null ? "—" : el("strong", { class: tone(m.ret) }, pct(m.ret * 100, 2))));
+  const monthPnl = (m) => shownSum(m.weeks.flatMap((w) => w.cells));
+  const summary = (m) => (monthPnl(m) == null ? "這個月還沒有資料" : el("span", {}, "整月損益 ", el("strong", { class: tone(monthPnl(m)) }, signed(monthPnl(m), twd)),
+    "　整月報酬率 ", m.ret == null ? "—" : el("strong", { class: rateTone(m.ret) }, pct(m.ret * 100, 2))));
   const draw = () => {
     const ym = months[at];
     const m = calendarMonth(daily, ym);
@@ -153,7 +161,7 @@ export async function calendarCard({ signal }) {
     mark();
     swap(body, () => {
       const m = draw();
-      said.textContent = `${months[at].replace("-", "/")}：${m.pnl == null ? "這個月還沒有資料" : `整月損益 ${signed(m.pnl, twd)}`}`;
+      said.textContent = `${months[at].replace("-", "/")}：${monthPnl(m) == null ? "這個月還沒有資料" : `整月損益 ${signed(monthPnl(m), twd)}`}`;
     });
   };
   prev.addEventListener("click", () => go(-1));
@@ -162,8 +170,9 @@ export async function calendarCard({ signal }) {
   draw();
   return el("section", { class: "card cal-card" },
     el("h2", {}, "報酬日曆"),
-    el("div", { class: "cal-nav" }, prev, title, next), body, said,
+    el("div", { class: "cal-nav" }, prev, title, next), body,
+    el("p", { class: "tiny cal-foot" }, "金額是每天四捨五入後相加，可能跟期間損益差幾元"), said,
     fold("口徑與說明", [el("p", { class: "tiny" }, "每格是當天的損益（含手續費與匯率變動、台股 ETF 現金股利、美股配息與手續費折抵）與報酬率（時間加權指數的單日變化，扣掉當天買進、賣出的影響）；"
-      + "週損益是那一列有資料的日子相加，週報酬率與整月報酬率是每日報酬連乘；跨月的週，每個月只算那個月的日子。"
+      + "週損益是那一列格子上的金額相加、整月損益是當月格子的金額相加，週報酬率與整月報酬率是每日報酬連乘；跨月的週，每個月只算那個月的日子。"
       + "休市或還沒到的日子只留淡色的日期。第一筆買進那天只有損益、沒有報酬率。這張卡的月份自己切換，不跟上面的期間選擇。")]));
 }

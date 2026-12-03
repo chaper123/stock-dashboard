@@ -4,7 +4,7 @@
 // 2026-10-30 轉型後拿掉買區色帶（PIVOT 第 7 節）。畫圖在 charts_draw.js。
 import { loadDaily, loadTrades, DataError } from "../data.js";
 import { fugleQuote, fugleUsable, fugleClosed, fugleBar, FUGLE_NOTE } from "../fugle.js";
-import { el, price, shortDate, signMark, tone, zeroed } from "../fmt.js";
+import { el, price, shortDate, tone, zeroed, sfix, wordNum } from "../fmt.js";
 import { sma, rsi14, macd, dmi, bias, volAvg, fmtVol, describe } from "../ta.js";
 import { pageHeader, notice } from "../ui.js";
 import { MA, NAMES, MARKET_LABEL, TRACK } from "../config.js";
@@ -47,8 +47,10 @@ function indPref() {
 
 const slash = (d) => d.replaceAll("-", "/");
 const monthDay = (d) => d.slice(5).replace("-", "/");
-// 漲跌幅顯示到兩位小數；到兩位還是 0 就算持平
-const moveWord = (v) => (zeroed(v, 2) > 0 ? "上漲" : zeroed(v, 2) < 0 ? "下跌" : "持平");
+// 漲跌幅顯示到兩位小數；到兩位還是 0 就是「平盤 +0.00%」
+const moveText = (v) => `${wordNum(v, 2, "上漲", "下跌", "平盤")}%`;
+// 副圖裡帶正負的指標（MACD、乖離率）：顯示是 0 寫「+0」，不寫「−0」
+const indNum = (x, d = 1) => (x == null ? "—" : zeroed(x, d) === 0 ? sfix(x, d) : x.toFixed(d).replace("-", "−"));
 
 // 游標那天的副圖讀數
 export function readText(ind, calc, bar, [n1, n2], market) {
@@ -57,13 +59,13 @@ export function readText(ind, calc, bar, [n1, n2], market) {
   if (ind === "vol") return `20 日均量 ${fmtVol(calc.vavg.get(t), market)}`;
   if (ind === "macd") {
     const m = calc.macd.get(t), d = bar.close < 50 ? 3 : 2;
-    return m ? `DIF ${f(m.dif, d)}　DEA ${f(m.dea, d)}　柱 ${f(m.hist, d)}` : "MACD 資料不足";
+    return m ? `DIF ${indNum(m.dif, d)}　DEA ${indNum(m.dea, d)}　柱 ${indNum(m.hist, d)}` : "MACD 資料不足";
   }
   if (ind === "dmi") {
     const m = calc.dmi.get(t);
     return m ? `+DI ${f(m.pdi)}　−DI ${f(m.mdi)}　ADX ${f(m.adx)}` : "DMI 資料不足";
   }
-  if (ind === "bias") return `乖離 MA${n1} ${f(calc.bias1.get(t))}%　MA${n2} ${f(calc.bias2.get(t))}%`;
+  if (ind === "bias") return `乖離 MA${n1} ${indNum(calc.bias1.get(t))}%　MA${n2} ${indNum(calc.bias2.get(t))}%`;
   if (ind === "rsi") return `RSI14 ${f(calc.rsi.get(t))}`;
   return "";
 }
@@ -72,7 +74,7 @@ export function readText(ind, calc, bar, [n1, n2], market) {
 function spanOf(bars, key) {
   const a = bars[startIndex(bars, key)], b = bars.at(-1);
   const chg = ((b.close - a.close) / a.close) * 100;
-  return { a, b, move: `收盤 ${price(a.close)} 到 ${price(b.close)}，${moveWord(chg)} ${Math.abs(chg).toFixed(2)}%` };
+  return { a, b, move: `收盤 ${price(a.close)} 到 ${price(b.close)}，${moveText(chg)}` };
 }
 // 圖給讀屏軟體的一句話：標的、期間、起訖日與收盤
 export function summaryText(pick, bars, key) {
@@ -127,7 +129,7 @@ function dataTable({ pick, bars, mas: [n1, n2], ma: [ma1, ma2], calc }) {
       [b.open, b.high, b.low, b.close].map((x) => r(price(x))),
       r(fmtVol(b.volume, pick.market)),
       [m1.get(b.time), m2.get(b.time)].map((x) => r(x == null ? "—" : price(+x.toFixed(2)))),
-      r(calc.bias1.has(b.time) ? `${f1(calc.bias1.get(b.time))}%` : "—"),
+      r(calc.bias1.has(b.time) ? `${indNum(calc.bias1.get(b.time))}%` : "—"),
       r(f1(calc.rsi.get(b.time))))))), `${label}數字表`);
 }
 
@@ -224,8 +226,8 @@ export function render(root, ctx = {}) {
     const bar = bars[i], prev = bars[i - 1]?.close;
     const chg = prev ? ((bar.close - prev) / prev) * 100 : null;
     ohlc.replaceChildren(el("span", {}, `${slash(bar.time)}　開 ${price(bar.open)}　高 ${price(bar.high)}　低 ${price(bar.low)}　收 `,
-      el("strong", { class: chg == null ? "" : tone(zeroed(chg, 2)) }, price(bar.close)),
-      chg == null ? "" : `（${signMark(chg, 2)}${Math.abs(chg).toFixed(2)}%）`,
+      el("strong", { class: chg == null ? "" : tone(chg, 2) }, price(bar.close)),
+      chg == null ? "" : `（${sfix(chg, 2)}%）`,
       `　量 ${fmtVol(bar.volume, market)}`),
       el("span", { class: "ind-read" }, readText(ind, calc, bar, mas, market)));
   }
@@ -236,7 +238,7 @@ export function render(root, ctx = {}) {
     const chg = prev ? ((bar.close - prev) / prev) * 100 : null;
     const extra = readText(ind, calc, bar, mas, market);
     return `${slash(bar.time)}，開 ${price(bar.open)}，高 ${price(bar.high)}，低 ${price(bar.low)}，收 ${price(bar.close)}`
-      + `${chg == null ? "" : `，${moveWord(chg)} ${Math.abs(chg).toFixed(2)}%`}，量 ${fmtVol(bar.volume, market)}${extra ? `。${extra}` : ""}`;
+      + `${chg == null ? "" : `，${moveText(chg)}`}，量 ${fmtVol(bar.volume, market)}${extra ? `。${extra}` : ""}`;
   }
 
   function move(i) {

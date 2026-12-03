@@ -11,9 +11,10 @@ import { beginPage, number } from "../motion.js";
 import { fold, stockCard, section, endPage, compbarEl, compTable, byCat, sw } from "./v2_parts.js";
 
 const money = (market, v) => (market === "us" ? usd(v) : twd(v));
-const delta = (key, v, opts) => number(key, [v], ([x]) => signed(x, twd), { ...opts, className: tone(v) });
+const dp = (market) => (market === "us" ? 2 : 0); // 金額顯示的小數位（上色用）
+const delta = (key, v, opts) => number(key, [v], ([x]) => signed(x, twd), { ...opts, className: tone(v, 0) });
 // 金額與百分比：金額跳數字、百分比跟著，整格的文字跟舊版「金額（百分比）」一樣
-const stacked = (key, v, p) => [delta(key, v), el("span", { class: "pct" }, number(`${key}.pct`, [p], ([y]) => `（${pct(y)}）`, { className: tone(v) }))];
+const stacked = (key, v, p) => [delta(key, v), el("span", { class: "pct" }, number(`${key}.pct`, [p], ([y]) => `（${pct(y)}）`, { className: tone(p, 1) }))];
 
 export function render(root, ctx = {}) {
   beginPage({ first: ctx.first, reload: ctx.reload });
@@ -109,7 +110,7 @@ async function marketCards() {
     const mt = t[m];
     return el("section", { class: "card" },
       el("div", { class: "spread" }, el("h2", { style: { margin: 0 } }, MARKET_LABEL[m]),
-        el("span", { class: "small" }, `市值 ${money(m, mt.mv)}・`, el("span", { class: tone(mt.pnl) }, `${signed(mt.pnl, (v) => money(m, v))}（${pct(mt.pnlPct)}）`))),
+        el("span", { class: "small" }, `市值 ${money(m, mt.mv)}・`, el("span", { class: tone(mt.pnl, dp(m)) }, `${signed(mt.pnl, (v) => money(m, v))}（${pct(mt.pnlPct)}）`))),
       el("div", { class: "scards" }, list.map(positionCard)));
   });
 }
@@ -124,10 +125,10 @@ function positionCard(p) {
     m === "us" && ["市值（台幣）", twd(p.mvTwd)],
     m === "us" && [p.fxBasis?.kind === "actual" ? "台幣成本（實際）" : "台幣成本（參考匯率）", p.costTwdHist != null ? twd(p.costTwdHist) : "—"],
     m === "us" && ["含匯差損益", p.pnlTwdFx != null
-      ? [el("span", { class: tone(p.pnlTwdFx) }, signed(p.pnlTwdFx, twd)), el("span", { class: "tiny" }, `（匯率 ${signed(p.fxEffect, twd)}）`)] : "—"],
+      ? [el("span", { class: tone(p.pnlTwdFx, 0) }, signed(p.pnlTwdFx, twd)), el("span", { class: "tiny" }, `（匯率 ${signed(p.fxEffect, twd)}）`)] : "—"],
     ["確認日", shortDate(p.confirmed)]].filter(Boolean);
   return stockCard({ code: p.code, name, facts, more, moreLabel: "成本、確認日與台幣換算",
-    lead: el("span", { class: tone(p.pnl) }, `${signed(p.pnl, (v) => money(m, v))}（${pct(p.pnlPct)}）`),
+    lead: el("span", { class: tone(p.pnl, dp(m)) }, `${signed(p.pnl, (v) => money(m, v))}（${pct(p.pnlPct)}）`),
     note: p.note && el("p", { class: "tiny" }, `價格來源：${p.note}`) });
 }
 
@@ -139,12 +140,12 @@ async function realizedCard() {
   const rec = (r) => {
     const tag = (r.est ? "（估）" : "") + (r.ref ? "（參考匯率）" : "");
     return stockCard({ code: r.code, name: name(r), level: 3,
-      lead: el("span", { class: tone(r.pnl) }, `${signed(r.pnl, int)}（${r.pct == null ? "—" : pct(r.pct, 2)}）`),
+      lead: el("span", { class: tone(r.pnl, 0) }, `${signed(r.pnl, int)}（${r.pct == null ? "—" : pct(r.pct, 2)}）`),
       facts: [["賣出日", r.date], ["股數", shares(r.shares)], ["首次買進", `${shortDate(r.since)}・${r.days} 天`],
         ["成本", int(r.cost) + tag], ["賣出拿回", int(r.proceeds) + tag]] });
   };
   return el("section", { class: "card" }, el("h2", {}, "已實現損益"),
-    rz.rows.length > 0 && el("p", {}, "合計 ", el("strong", { class: tone(rz.total) }, `${signed(rz.total, twd)}（${pct(rz.pct)}）`), `，共 ${rz.rows.length} 筆賣出`),
+    rz.rows.length > 0 && el("p", {}, "合計 ", el("strong", { class: tone(rz.total, 0) }, `${signed(rz.total, twd)}（${pct(rz.pct)}）`), `，共 ${rz.rows.length} 筆賣出`),
     rz.errors.map((e) => notice("warn", `${e.code} 算不出來：${e.message}。這一檔沒有算進合計。`)),
     rz.rows.length > 0 && el("div", { class: "scards" }, rz.rows.map(rec)),
     fold("怎麼算：已實現損益", el("p", { class: "tiny" }, "已實現損益＝賣出拿回的錢（扣掉手續費與交易稅）－賣出那些股數的平均成本（含買進手續費），平均成本法跟上面的持倉成本相同。不含現金股利。",

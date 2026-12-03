@@ -9,14 +9,15 @@ const NF0 = nf(0), NF2 = nf(2);
 
 export const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
+// 進位後是 0 的負數不寫成「-0」（Math.round 與 NumberFormat 都會留下負號）
 export function twd(v) {
-  return isNum(v) ? `NT$${NF0.format(Math.round(v))}` : "—";
+  return isNum(v) ? `NT$${NF0.format(Math.round(v) || 0)}` : "—";
 }
 export function usd(v) {
-  return isNum(v) ? `US$${NF2.format(v)}` : "—";
+  return isNum(v) ? `US$${NF2.format(Math.abs(v) < 0.005 ? 0 : v)}` : "—";
 }
 export function int(v) {
-  return isNum(v) ? NF0.format(Math.round(v)) : "—";
+  return isNum(v) ? NF0.format(Math.round(v) || 0) : "—";
 }
 // 價格：照原本的小數位數（最多 3 位）；100 以上至少 2 位
 export function price(v) {
@@ -28,25 +29,39 @@ export function shares(v) {
   if (!isNum(v)) return "—";
   return Number.isInteger(v) ? NF0.format(v) : String(v);
 }
+// 平盤（DESIGN 4.3 F）：帶正負號的數字，顯示出來是 0 就一律寫「+0」（小數位照各處原本的格式），原值是負的、進位後是 0 的也一樣；
+// 顏色用中性的 .flat。「是不是 0」看格式化後的字裡有沒有 1～9，不看原值。
+const showsZero = (text) => !/[1-9]/.test(text);
+// body 是絕對值格式化好的字
+const withSign = (v, body) => `${v < 0 && !showsZero(body) ? "−" : "+"}${body}`;
 export function pct(v, d = 1, sign = true) {
   if (!isNum(v)) return "—";
   const s = nf(d).format(Math.abs(v));
-  if (!sign) return `${v < 0 ? "−" : ""}${s}%`;
-  return `${v > 0 ? "+" : v < 0 ? "−" : "±"}${s}%`;
+  if (!sign) return `${v < 0 && !showsZero(s) ? "−" : ""}${s}%`; // 不帶號的百分比（佔比、機率、配息率）
+  return `${withSign(v, s)}%`;
 }
 export function signed(v, f = int) {
   if (!isNum(v)) return "—";
-  return `${v > 0 ? "+" : v < 0 ? "−" : "±"}${f(Math.abs(v))}`;
+  return withSign(v, f(Math.abs(v)));
 }
-// 平盤（DESIGN 4.3）：顯示到 d 位小數是 0 的漲跌不帶正負號、用中性色。zeroed 給 tone() 用，signMark 給自己排版的百分比、張數用
+// 顯示到 d 位小數是 0 的值當成 0
 export const zeroed = (v, d) => (Number(Math.abs(v).toFixed(d)) === 0 ? 0 : v);
-export const signMark = (v, d) => {
-  const x = zeroed(v, d);
-  return x === 0 ? "" : x > 0 ? "+" : "−";
+// 自己排版（固定 d 位小數、不加千分位）的帶號數字
+export const signMark = (v, d) => (zeroed(v, d) < 0 ? "−" : "+");
+export const sfix = (v, d) => `${signMark(v, d)}${Math.abs(v).toFixed(d)}`;
+// 用「上漲／下跌」「高／低」這種字帶方向、後面接不帶號數值的句子；顯示是 0 就寫「平盤 +0.00」（或 flat 指定的字）
+export const wordNum = (v, d, up, down, flat = "持平") => {
+  const z = zeroed(v, d);
+  return z === 0 ? `${flat} ${sfix(v, d)}` : `${z > 0 ? up : down} ${Math.abs(v).toFixed(d)}`;
 };
+// 金額四捨五入到元（跟 signed() 顯示的一樣：絕對值進位再加正負號）；要「顯示的數字相加」時用
+export const roundYuan = (v) => Math.sign(v) * Math.round(Math.abs(v)) || 0;
 
-// 台股習慣：紅漲綠跌
-export const tone = (v) => (!isNum(v) || v === 0 ? "flat" : v > 0 ? "up" : "down");
+// 台股習慣：紅漲綠跌。給 d 時照顯示到 d 位小數的值上色（顯示是 0 就不上紅綠）
+export const tone = (v, d) => {
+  const x = isNum(v) && d != null ? zeroed(v, d) : v;
+  return !isNum(x) || x === 0 ? "flat" : x > 0 ? "up" : "down";
+};
 
 // ISO 時間（含時區）→ 台北「10/27 09:22」
 export function taipeiTime(iso, withYear = false) {
@@ -131,7 +146,7 @@ export function badge(level, status) {
 // 距第一買區上緣：正數＝已低於上緣（在區內或更深）
 export function distText(d) {
   if (!isNum(d)) return "—";
-  if (Math.abs(d) < 0.005) return "剛好在上緣";
+  if (zeroed(d, 1) === 0) return "剛好在上緣";
   return d > 0 ? `低於上緣 ${pct(d, 1, false)}` : `高於上緣 ${pct(-d, 1, false)}`;
 }
 

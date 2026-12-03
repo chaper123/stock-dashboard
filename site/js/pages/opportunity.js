@@ -7,7 +7,7 @@ import { loadPortfolio } from "../portfolio.js";
 import { loadStatus, statusLine, worst, datasetKind } from "../status.js";
 import { nextDepositDate } from "../discipline.js";
 import { DISCIPLINE as D, NAMES, IS_DEV_CAND } from "../config.js";
-import { el, price, twd, int, pct, tone, shortDate, dateVs, taipeiToday, isNum } from "../fmt.js";
+import { el, price, twd, int, pct, tone, shortDate, dateVs, taipeiToday, isNum, sfix, wordNum, zeroed } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { beginPage, segmented, lifetime, retireLife } from "../motion.js";
 import { TIERS, EXPAND_FROM, HORIZONS, tierCrossings, tierReport, baseline, currentEpisode } from "../opportunity.js";
@@ -67,7 +67,7 @@ async function whereCard({ ep }) {
     ? { kind: "info", text: `到過 −${h.tier}%（${near(h.hit.date)}${h.tier >= EXPAND_FROM ? "" : "，只提醒"}）` }
     : { kind: "gray", text: `還沒到 −${h.tier}%` })), "這一段到過的級距");
 
-  const line = (label, e) => [label, el("strong", { class: e.dd < 0 ? "down" : "" }, pct(e.dd)),
+  const line = (label, e) => [label, el("strong", { class: zeroed(e.dd, 1) < 0 ? "down" : "" }, pct(e.dd)),
     `${shortDate(e.last.date)} 收盤 ${price(e.last.value)}；高點 ${dateVs(e.peak.date, e.last.date)} ${price(e.peak.value)}；這一段最低 ${dateVs(e.low.date, e.last.date)}（${pct(e.lowDd)}）`];
   const missing = [[D.core, core], [D.satellite, sat]].filter(([, e]) => !e).map(([c]) => c);
 
@@ -86,9 +86,11 @@ async function whereCard({ ep }) {
 
 // ── 歷史上跌到這個級距之後：每個級距一張摘要卡（手機不橫捲），12 個月後放最前面，其餘收在「更多」；每一次的明細另外收合 ──
 const tinyPair = (a, b) => [a, "，", b];
-const statRow = (label, s) => [label, s ? el("strong", { class: tone(s.median) }, pct(s.median)) : "—",
+// 「再跌 x%」：跌幅顯示是 0 就寫沒有再跌
+const fall = (x) => (zeroed(x, 1) === 0 ? `沒有再跌（${sfix(x, 1)}%）` : `再跌 ${Math.abs(x).toFixed(1)}%`);
+const statRow = (label, s) => [label, s ? el("strong", { class: tone(s.median, 1) }, pct(s.median)) : "—",
   s ? tinyPair(`${s.n} 次裡 ${s.up} 次上漲`, `最差 ${pct(s.min)}`) : null];
-const baseRow = (label, s) => [label, s ? el("strong", { class: tone(s.median) }, pct(s.median)) : "—",
+const baseRow = (label, s) => [label, s ? el("strong", { class: tone(s.median, 1) }, pct(s.median)) : "—",
   s ? tinyPair(`${Math.round((s.up / s.n) * 100)}% 的日子上漲`, `最差 ${pct(s.min)}`) : null];
 
 function historyCard({ ix, ep, reports, base, years }) {
@@ -98,7 +100,7 @@ function historyCard({ ix, ep, reports, base, years }) {
     const facts = [...r.stats.map((x, i) => [i, x]).reverse()].slice(0, 1).map(([i, x]) => statRow(`${HORIZONS[i][0]}後`, x.s));
     const more = [...r.stats.slice(0, -1).map((x, i) => statRow(`${HORIZONS[i][0]}後`, x.s)),
       r.further
-        ? ["觸發後還多跌", el("strong", { class: "down" }, pct(r.further.median)), tinyPair(`最多 ${pct(r.further.min)}`, `已回到高點的 ${r.further.n} 次`)]
+        ? ["觸發後還多跌", el("strong", { class: zeroed(r.further.median, 1) < 0 ? "down" : "" }, pct(r.further.median)), tinyPair(`最多 ${pct(r.further.min)}`, `已回到高點的 ${r.further.n} 次`)]
         : ["觸發後還多跌", "—"]];
     return stockCard({
       code: `−${t}%`, name: ep.top === t ? "這一段到過" : "", marker: false, level: 3,
@@ -114,7 +116,7 @@ function historyCard({ ix, ep, reports, base, years }) {
   const lists = TIERS.map((t) => {
     const r = reports.get(t);
     if (!r.rows.length) return null;
-    const fwd = (v) => el("td", { class: `r ${v == null ? "" : tone(v)}` }, v == null ? "還沒滿" : pct(v));
+    const fwd = (v) => el("td", { class: `r ${v == null ? "" : tone(v, 1)}` }, v == null ? "還沒滿" : pct(v));
     const table = el("table", { class: "nowrap" },
       el("caption", { class: "sr-only" }, `−${t}% 的每一次`),
       el("thead", {}, el("tr", {}, ["觸發日", "當天離高點", ...HORIZONS.map(([l]) => `${l}後`), "之後還多跌", "回到高點"].map((h, i) => el("th", { scope: "col", class: i ? "r" : "" }, h)))),
@@ -164,14 +166,14 @@ async function approachesCard({ ep, reports }, signal) {
     ["根據", (reachedNow && hitDate ? `這一段 ${dateVs(hitDate, ep.last.date)} 收盤跌到 −${T}%，現在離高點 ${pct(ep.dd)}。` : `這一段還沒跌到 −${T}%，以下用 −${T}% 的歷史當例子。`)
       + (s1 ? `歷史上之後 1 個月 ${s1.n} 次裡 ${s1.up} 次上漲（中位數 ${pct(s1.median)}）；` : "") + `${hist12}。`],
     ["好處", "比例照規則，不用改任何設定。"],
-    ["代價", (fu ? `觸發後通常還會再跌：已經回到高點的 ${fu.n} 次裡，中位數再跌 ${Math.abs(fu.median).toFixed(1)}%、最多再跌 ${Math.abs(fu.min).toFixed(1)}%。` : "")
+    ["代價", (fu ? `觸發後通常還會再跌：已經回到高點的 ${fu.n} 次裡，中位數${fall(fu.median)}、最多${fall(fu.min)}。` : "")
       + `錢要從別的地方來${settings && isNum(settings.pool) ? `：帳本可用資金目前 ${twd(settings.pool)}` : ""}。`],
   ]);
   const gap = core && sat ? sat.lowDd - core.lowDd : null;
   const aggressive = block("aggr", "積極", "加碼並調整衛星比例或加入新標的", [
     ["做法", `加碼之外，調整核心與衛星的比例，或加入新的標的。這是因應少見情況的做法，可以不照 ${TARGET_TEXT}。`],
     ["根據", core && sat
-      ? `這一段最深：${D.satellite} ${pct(sat.lowDd)}、${D.core} ${pct(core.lowDd)}、加權 ${pct(ep.lowDd)}。衛星比核心${gap < 0 ? "多跌" : "少跌"} ${Math.abs(gap).toFixed(1)} 個百分點。`
+      ? `這一段最深：${D.satellite} ${pct(sat.lowDd)}、${D.core} ${pct(core.lowDd)}、加權 ${pct(ep.lowDd)}。衛星比核心${wordNum(gap, 1, "少跌", "多跌", "跌幅持平")} 個百分點。`
       : "讀不到兩檔 ETF 的日線，先不列。"],
     ["候選篩選", [candPointer(), `：分散型（跟現有兩檔連動低）、進攻型（這一段跌得深）各列前 ${TOP_N} 名，每一檔寫理由與代價，不寫買哪一檔。`]],
     ["要想清楚", "新標的如果和現有兩檔連動高，等於加碼同一個風險；改比例等於改核心規則，要另外決定。"],
@@ -217,7 +219,7 @@ const c2 = (v) => {
   return (v < 0 && s !== "0.00" ? "−" : "") + s;
 };
 const valueText = (v) => (isNum(v) ? `${v >= 1e10 ? int(v / 1e8) : (v / 1e8).toFixed(1)} 億` : "—");
-const strongPct = (v) => el("strong", { class: tone(v) }, pct(v));
+const strongPct = (v) => el("strong", { class: tone(v, 1) }, pct(v));
 
 async function candidatesCard({ ep }) {
   const title = "新標的候選（照條件排名，不是建議）";
@@ -321,7 +323,7 @@ function candTable(ev, wText) {
   const noLink = (r) => r.code === "portfolio";   // 現有組合對自己的連動是 1，不列
   const corrCell = (v, enough, n) => (v != null ? [el("strong", {}, c2(v)), el("div", { class: "tiny" }, `${n} 天`)]
     : enough ? "—" : ["資料不足", el("div", { class: "tiny" }, `${n} 天`)]);
-  const pctCell = (v, d = 1) => (v == null ? "—" : el("strong", { class: tone(v) }, pct(v, d)));
+  const pctCell = (v, d = 1) => (v == null ? "—" : el("strong", { class: tone(v, d) }, pct(v, d)));
   // dir：第一次點這一欄時的方向（1 由小到大、−1 由大到小）
   const cols = [
     { key: "code", label: "代號與名稱", left: true, dir: 1, get: (r) => r.code,
@@ -354,7 +356,7 @@ async function whatIfCard(signal) {
   }
   const total = core.mvTwd + sat.mvTwd;
   const ratio = (c) => `${c.toFixed(1)}：${(100 - c).toFixed(1)}`;
-  const pts = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`;
+  const pts = (v) => sfix(v, 2);
   const asOf = (p) => p.asOf || shortDate(p.priceDate);
 
   const out = el("div", { class: "whatif-out" });

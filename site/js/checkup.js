@@ -6,7 +6,7 @@ import { loadFund, hasPrivate } from "./private.js";
 import { lookThrough } from "./inside.js";
 import { review009816, dayLabel } from "./outlook.js";
 import { sma } from "./ta.js";
-import { el, twd, shortDate, taipeiToday } from "./fmt.js";
+import { el, twd, shortDate, taipeiToday, sfix, wordNum, zeroed, tone } from "./fmt.js";
 import { NAMES } from "./config.js";
 import { card } from "./ui.js";
 
@@ -95,7 +95,7 @@ export async function loadCheckup() {
 
 const LIGHT = { green: "綠燈：評估過、沒觸發", yellow: "黃燈", red: "紅燈", gray: "資料不足", info: "提醒", partial: "沒觸發，但只評估了部分條件" };
 export const dot = (light) => el("span", { class: `lt lt-${light}`, role: "img", "aria-label": LIGHT[light] });
-const pp = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
+const pp = (x) => sfix(x, 1);
 const fullDate = (d) => d.replaceAll("-", "/");
 // 200 日線下：不到約一年（240 天）就標實際算了幾天；上市不到 200 個交易日還沒有 200 日均線
 const underText = (c) => (c.under != null ? `${Math.round(c.under * 100)}%${c.underDays < 240 ? `（${c.underDays} 天）` : ""}`
@@ -115,8 +115,8 @@ export function checkupTable(list) {
         el("td", {}, b.error ? "—" : `${fullDate(b.start)} 起`),
         ...(b.error ? [el("td", { class: "r", colspan: 3 }, `讀不到（${b.error}）`)]
           : [el("td", { class: "r" }, `${pp(b.mine)}%`), el("td", { class: "r" }, `${pp(b.bench)}%`),
-            el("td", { class: `r ${b.mine - b.bench < 0 ? "down" : "up"}` }, `${pp(b.mine - b.bench)}`)]),
-        el("td", { class: "r" }, i === 0 ? `−${Math.abs(c.dd).toFixed(1)}%` : ""),
+            el("td", { class: `r ${tone(b.mine - b.bench, 1)}` }, `${pp(b.mine - b.bench)}`)]),
+        el("td", { class: "r" }, i === 0 ? `${pp(-Math.abs(c.dd))}%` : ""),
         el("td", { class: "r" }, i === 0 ? underText(c) : "")));
     }))));
 }
@@ -152,7 +152,7 @@ export async function loadRisks(checkup) {
     const b = a.benches[0];
     out.push({ key: "00981A", light: a.light, label: "00981A 主動式 ETF",
       text: `${a.light === "partial" ? `只評估了 ${a.evaluated}／2 項：` : ""}${fullDate(b.start)} 起 ${pp(b.mine)}%，0050 ${pp(b.bench)}%（差 ${pp(b.mine - b.bench)} 個百分點）；200 日線下 ${underText(a)}。`
-        + `落後超過 ${LAG_PP} 個百分點、或六成以上交易日在 200 日線下各算一項，一項黃燈、兩項紅燈。另外離高點 −${Math.abs(a.dd).toFixed(1)}%，回落幅度不在這盞燈的條件裡。` });
+        + `落後超過 ${LAG_PP} 個百分點、或六成以上交易日在 200 日線下各算一項，一項黃燈、兩項紅燈。另外離高點 ${pp(-Math.abs(a.dd))}%，回落幅度不在這盞燈的條件裡。` });
   } else out.push({ key: "00981A", light: "gray", label: "00981A 主動式 ETF", text: `讀不到（${a?.error || "未知原因"}）。` });
 
   // 3. 009816 成分股審核
@@ -170,8 +170,8 @@ export async function loadRisks(checkup) {
     const f = fxR.value, last = f.at(-1), prev = f.at(-22);
     const chg = (last.value / prev.value - 1) * 100;
     out.push({ key: "fx", light: Math.abs(chg) > FX_MOVE ? "yellow" : "green", label: "美元兌台幣（美股部位）",
-      text: `1 美元換 ${last.value.toFixed(2)} 台幣（${shortDate(last.date)}），比約一個月前（${shortDate(prev.date)} ${prev.value.toFixed(2)}）${chg >= 0 ? "多" : "少"} ${Math.abs(chg).toFixed(1)}%：`
-        + `${chg >= 0 ? "美元變貴、台幣變弱，美股部位換回台幣變多（之後買美股要付更多台幣）" : "美元變便宜、台幣變強，美股部位換回台幣變少（之後買美股比較划算）"}。單月變動超過 ${FX_MOVE}% 黃燈。` });
+      text: `1 美元換 ${last.value.toFixed(2)} 台幣（${shortDate(last.date)}），比約一個月前（${shortDate(prev.date)} ${prev.value.toFixed(2)}）${wordNum(chg, 1, "多", "少")}%：`
+        + `${zeroed(chg, 1) === 0 ? "匯率幾乎沒變，美股部位換回台幣差不多" : chg > 0 ? "美元變貴、台幣變弱，美股部位換回台幣變多（之後買美股要付更多台幣）" : "美元變便宜、台幣變強，美股部位換回台幣變少（之後買美股比較划算）"}。單月變動超過 ${FX_MOVE}% 黃燈。` });
   }
 
   // 5. 可用資金（帳本）

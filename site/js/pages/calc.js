@@ -10,7 +10,7 @@ import {
 } from "../backtest.js";
 import { loadPortfolio } from "../portfolio.js";
 import { loadPerformance } from "../perf.js";
-import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate } from "../fmt.js";
+import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone } from "../fmt.js";
 import { slot, card, pageHeader, kv, notice } from "../ui.js";
 import { FUNDS as F, NAMES } from "../config.js";
 
@@ -355,7 +355,7 @@ async function buffettCard() {
   const annual = (x) => Math.pow(1 + x, 1 / perf.years) - 1;
   return card("和巴菲特的差距",
     under1
-      ? [kv(`你的累積報酬（已投入部位、${months} 個月，扣掉入金影響）`, el("strong", { class: perf.twr >= 0 ? "up" : "down" }, pct(perf.twr * 100))),
+      ? [kv(`你的累積報酬（已投入部位、${months} 個月，扣掉入金影響）`, el("strong", { class: tone(perf.twr * 100, 1) }, pct(perf.twr * 100))),
         kv("同期台股加權報酬指數（含股利）", bench == null ? "資料準備中" : pct(bench * 100)),
         el("p", {}, "投資未滿一年，只比累積報酬；滿一年後改比年化報酬。")]
       : [kv("你的年化報酬（已投入部位，扣掉入金影響）", el("strong", {}, pct(annual(perf.twr) * 100))),

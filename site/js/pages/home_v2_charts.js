@@ -2,7 +2,7 @@
 // signal：頁面收尾時 abort，掛在 document 上的監聽與尺寸監看一起拿掉。
 // 規則照 docs/DESIGN.md 5.3：一個 y 軸、2px 線、淡格線、零軸稍深、兩條以上有圖例並在末端標數值、十字線＋深色浮層、
 // 滑鼠／觸控／鍵盤、缺值斷線不內插；每張圖是 role="img" 加一句摘要，另附「看數字」表。
-import { el, isNum, shortDate } from "../fmt.js";
+import { el, isNum, shortDate, tone, zeroed } from "../fmt.js";
 import { playOnVisible, reduced, tween, cancelTween, lifetime, retireLife } from "../motion.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -18,7 +18,8 @@ const niceStep = (span, parts) => {
   const raw = span / parts || 1, p = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw);
 };
-const moveWord = (v) => (v > 0 ? "上漲" : v < 0 ? "下跌" : "持平");
+// 每日／每週損益（台幣，顯示到元）：顯示是 0 就是平盤
+const moveWord = (v) => (zeroed(v, 0) > 0 ? "上漲" : zeroed(v, 0) < 0 ? "下跌" : "平盤");
 let uid = 0;
 
 // 給讀屏軟體的朗讀區：至少隔 300ms 才換一次，連按方向鍵時只唸最後停下的那天
@@ -487,7 +488,7 @@ export function barChart({ rows: fixed, get, fmt, label, height = 104, onActive,
   let rows = fixed ?? [], unit = "天", width = 0;
   const day = (r) => (isNum(r.pnl) ? `${moveWord(r.pnl)} ${fmt(r.pnl)}` : "沒有資料");
   const numbers = () => dataTable(label, unit === "週" ? ["週（第一個交易日）", "當週損益"] : ["日期", "當天損益"],
-    rows.slice().reverse().map((r) => [ymd(r.date), { text: isNum(r.pnl) ? fmt(r.pnl) : "—", cls: r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : "flat" }]),
+    rows.slice().reverse().map((r) => [ymd(r.date), { text: isNum(r.pnl) ? fmt(r.pnl) : "—", cls: tone(r.pnl, 0) }]),
     { cls: "short", note: `${unit === "週" ? "（每週加總）" : ""}${note}` });
   const describe = () => {
     const ups = rows.filter((r) => r.pnl > 0).length, downs = rows.filter((r) => r.pnl < 0).length;
@@ -539,7 +540,7 @@ export function barChart({ rows: fixed, get, fmt, label, height = 104, onActive,
       if (!isNum(r.pnl)) return; // 缺的那天留空，不畫成 0
       const h = Math.max(1, Math.abs(y(r.pnl) - y(0)));
       const up = r.pnl >= 0;
-      const bar = svg("path", { class: `bar ${r.pnl > 0 ? "b-up" : r.pnl < 0 ? "b-down" : "b-flat"} ${up ? "from-bottom" : "from-top"}`,
+      const bar = svg("path", { class: `bar b-${tone(r.pnl, 0)} ${up ? "from-bottom" : "from-top"}`,
         d: barPath(i * slot + (slot - bw) / 2, y(0), bw, h, up), "data-i": i });
       bar.style.setProperty("--k", n > 30 ? (i * 29) / (n - 1) : i); // 進場每根差 15ms，全部不超過約 1 秒
       root.append(bar);
