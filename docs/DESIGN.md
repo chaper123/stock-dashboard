@@ -38,6 +38,11 @@
 
 ## 1. 範圍與不變的事
 
+- **外部設計技能**（2026-12-03 使用者同意安裝，在使用者層 skills 資料夾）：Jakub Krehel 的 `better-interface`、`better-accessibility`、`better-colors`、`better-layout`、`better-motion`、`better-typography`、`better-ui`、`better-writing`，以及只能手動叫用的 `ui-ux-pro-max`。用法：
+  - 換皮與核對時拿來當檢查標準。
+  - 技能給的 Tailwind、React／Motion、網頁字型、oklch 寫法，一律改寫成原生 CSS 與 `tokens.css` 既有 token，不引入。
+  - 跟第 0 節使用者決定或第 4.3 節紅綠規則衝突時，以本文件為準。例如紫藍漸層、光暈、玻璃卡、進度環照舊。
+  - 同一時間審查過、沒有安裝的：Hallmark、Taste Skill（禁紫色、Stop hook 會自動跑程式）、Diagram Design。
 - **不換框架**：純靜態、原生 JS 模組、沒有建置步驟；不用 React、Tailwind。外部函式庫維持現有三個（DOMPurify、marked、lightweight-charts，固定版本＋SRI）。不新增 CDN 或外部字型。
 - **資料與計算全部沿用現有模組**：`portfolio.js`、`discipline.js`、`perf.js`、`status.js`、`news.js`，資產頁的總資產走勢與每日損益函式等。示意頁的每個數字都要來自帳本、market-data 或晨報，不放範本的示範數字。
 - **口徑保護一條都不刪**，只換位置：R01 晨報日期、R04 單一比例、R07 部分資產、R08 已投入部位、R09 含匯差與不含匯差分開、R10 燈號意義、R14 就地資料狀態。網路來的文字一律用文字節點放進畫面；Markdown 照舊經過 marked 和 DOMPurify。
