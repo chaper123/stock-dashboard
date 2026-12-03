@@ -44,8 +44,10 @@ function initTheme() {
   $("set-theme").append(seg);
   const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
   const apply = () => {
-    if (theme === "auto") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
+    const root = document.documentElement;
+    root.classList.add("theme-switching"); // 換色的這一下不跑 transition（v2.css），不然邊框、陰影、按鈕各自漸變
+    if (theme === "auto") delete root.dataset.theme;
+    else root.dataset.theme = theme;
     // 瀏覽器外框的顏色：手動選深淺色時兩個 meta 都換成那一色，跟系統時各歸各的
     for (const m of metas) m.content = (theme === "auto" ? m.media.includes("dark") : theme === "dark") ? "#0b0d12" : "#f5f6fa";
     seg.set(theme);
@@ -55,6 +57,8 @@ function initTheme() {
       btn.setAttribute("aria-label", `配色：${THEME_LABEL[theme]}（點一下切換）`);
     }
     themeChanged();
+    void root.offsetHeight; // 新顏色先算好，下一格再放回 transition
+    requestAnimationFrame(() => root.classList.remove("theme-switching"));
   };
   for (const btn of cycle) btn.addEventListener("click", () => pick(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]));
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
@@ -119,6 +123,7 @@ function scrollHint(nav) {
 // ── 模態面板（「更多」、設定、資料狀態共用）────────────
 // 打開時焦點進面板、Tab 只在裡面循環、背景 inert；Esc、點外面（遮罩）、面板裡的「關閉」都能關，
 // 關閉後焦點回到打開它的按鈕。關著的時候用 hidden。linger：退場淡出的毫秒數（動態關時直接收）。
+// instant：接著要開另一個面板時，這個面板本身直接收掉（遮罩照樣淡出），不兩個疊著
 // fallback：打開它的按鈕不見了時，依序找第一個看得到的
 // 兩個對話框 z-index 相同、靠 DOM 順序疊：raise 的面板打開時把自己（和遮罩）抬到最上面，後打開的才在上面
 // （資料狀態面板裡之後加「到設定」連結時才不會被蓋住）。全部收掉（淡出也做完）後歸回原值，數字不會一直往上加
@@ -137,7 +142,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0, raise = fals
     scrim.style.zIndex = panel.style.zIndex = "";
     if (!raised.size) dlgZ = 45;
   };
-  const set = (next, { refocus = true, from = null, focus = null } = {}) => {
+  const set = (next, { refocus = true, from = null, focus = null, instant = false } = {}) => {
     if (next === open) return;
     open = next;
     clearTimeout(timer);
@@ -169,6 +174,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0, raise = fals
     if (open) (focus ?? first ?? items()[0])?.focus();
     else {
       panel.inert = true; // 退場途中不能再聚焦
+      if (instant) panel.hidden = true;
       if (linger && !reduced()) timer = setTimeout(hide, linger);
       else hide();
       if (refocus) {
@@ -197,6 +203,7 @@ function modal(panel, scrim, { opener, first, onToggle, linger = 0, raise = fals
   return set;
 }
 
+const EXIT_MS = 160; // 面板退場時間，同 tokens 的 --dur-fast
 let inks = [];
 let setMore = () => {};
 let moreLabel = ""; // 「更多」格下方的小字：目前頁在「更多」裡時寫頁名（機會頁寫「機會」）
@@ -214,6 +221,7 @@ function initMore() {
   const bink = () => inks.find((i) => i.nav.contains(btn));
   setMore = modal(sheet, $("more-scrim"), {
     opener: btn,
+    linger: EXIT_MS,
     onToggle: (open) => (open ? bink()?.move(btn) : bink()?.go(false)),
   });
   sheet.addEventListener("click", (e) => e.target.closest("a, .sheet-close") && setMore(false));
@@ -227,7 +235,7 @@ let fugleForm = null;
 const FIELDS = { fugle: "fugle-key" };
 function initSettings() {
   const dlg = $("settings-dlg");
-  setSettings = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: 250, raise: true, // 250ms＝tokens 的 --dur-base
+  setSettings = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: EXIT_MS, raise: true,
     fallback: ['[data-open="settings"]', "#settings-btn", ".tb-state", "#more-btn"] });
   dlg.querySelector(".dlg-close").addEventListener("click", () => setSettings(false));
   fugleForm = fugleSettings();
@@ -240,7 +248,7 @@ function openSettings(from, field) {
   let at = from;
   if ($("more-sheet").contains(at)) { // 從「更多」打開的：選單會收起，關掉後焦點回「更多」
     at = $("more-btn");
-    setMore(false, { refocus: false });
+    setMore(false, { refocus: false, instant: true });
   }
   setSettings(true, { from: at, focus: $(FIELDS[field]) });
 }
@@ -251,7 +259,7 @@ let setStatusPanel = () => {};
 let statusSeq = 0;
 function initDataStatus() {
   const dlg = $("status-dlg");
-  setStatusPanel = modal(dlg, $("status-scrim"), { first: dlg.querySelector(".dlg-close"), linger: 250, raise: true });
+  setStatusPanel = modal(dlg, $("status-scrim"), { first: dlg.querySelector(".dlg-close"), linger: EXIT_MS, raise: true });
   dlg.querySelector(".dlg-close").addEventListener("click", () => setStatusPanel(false));
 }
 
@@ -273,7 +281,7 @@ async function fillDataStatus() {
 export function openDataStatus(from = null) {
   let at = from || document.activeElement;
   if ($("more-sheet").contains(at)) at = $("more-btn"); // 從「更多」打開的：選單會收起，關掉後焦點回「更多」
-  setMore(false, { refocus: false });
+  setMore(false, { refocus: false, instant: true });
   setStatusPanel(true, { from: at });
   fillDataStatus();
 }
@@ -356,8 +364,9 @@ export function updateBanner() {
     const at = off.map(([, t]) => t).filter(Boolean).sort()[0];
     parts.push(`顯示上次成功讀取的資料${at ? `（${taipeiTime(at)}）` : ""}：${off.map(([s]) => s).join("、")}`);
   }
-  bar.hidden = !parts.length;
-  bar.replaceChildren(...parts.map((p) => el("div", {}, p)));
+  // 橫幅一直在頁面上（空的時候不占位，v2.css），讀屏才念得到後來寫進去的字；字沒變就不重寫、不重念
+  const now = [...bar.children].map((n) => n.textContent);
+  if (now.length !== parts.length || parts.some((p, i) => p !== now[i])) bar.replaceChildren(...parts.map((p) => el("div", {}, p)));
 }
 
 // ── 重新讀取 ─────────────────────────────────────────

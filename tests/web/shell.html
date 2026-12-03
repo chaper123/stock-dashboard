@@ -420,7 +420,7 @@ await atest("換配色發 themechange（K 線、資產圖靠它換色），K 線
     ok(/^\d+, \d+, \d+$/.test(v["--band"]), `${name} --band=${v["--band"]}`);
     eq(metas(), name === "深色" ? ["#0b0d12", "#0b0d12"] : ["#f5f6fa", "#f5f6fa"], `${name} theme-color`);
   }
-  eq(seen, ["#ff6b6b", "#c02a27"]);
+  eq(seen, ["#ff6b6b", "#b52422"]);
   eq(count, 2, "themechange 次數");
   $$("#set-theme button").find((b) => b.textContent === "跟系統").click();
   eq(metas(), ["#0b0d12", "#f5f6fa"], "跟系統 theme-color");

@@ -22,15 +22,17 @@ const niceStep = (span, parts) => {
 const moveWord = (v) => (zeroed(v, 0) > 0 ? "上漲" : zeroed(v, 0) < 0 ? "下跌" : "平盤");
 let uid = 0;
 
-// 給讀屏軟體的朗讀區：至少隔 300ms 才換一次，連按方向鍵時只唸最後停下的那天
+// 給讀屏軟體的朗讀區：至少隔 300ms 才換一次，連按方向鍵時只唸最後停下的那天。
+// 先清空、過一下再寫：跟上一句一模一樣（停在頭尾又按一次方向鍵）讀屏也會再念
 export function speaker(node) {
   let last = 0, timer = 0;
   return (message) => {
     clearTimeout(timer);
+    node.textContent = "";
     timer = setTimeout(() => {
       node.textContent = message;
       last = performance.now();
-    }, Math.max(0, 300 - (performance.now() - last)));
+    }, Math.max(50, 300 - (performance.now() - last)));
   };
 }
 

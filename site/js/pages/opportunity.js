@@ -366,6 +366,7 @@ async function whatIfCard(signal) {
   let timer = 0;
   const announce = (text) => {
     clearTimeout(timer);
+    say.textContent = ""; // 先清空：算出來的句子跟上次一樣也要念
     timer = setTimeout(() => say.replaceChildren(text), 700);
   };
   life.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });

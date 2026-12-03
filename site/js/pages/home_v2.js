@@ -321,6 +321,7 @@ async function trendPart() {
     modeOptions: [["hold", "持倉市值"], ["total", "總資產"]], modeLabel: "走勢的算法",
     anchorName: (base) => `${base} 資產＋之後入金`,
     lackText: (why) => `總資產先不畫：${why}。缺的資料不補 0。`,
+    describe: () => `期間：${periods.name()}，期間損益 ${gainFmt(gains[periods.key])}`,
     onApply: () => {
       const v = gains[periods.key];
       gapNum.className = `n ${tone(v[0], 0)}`;

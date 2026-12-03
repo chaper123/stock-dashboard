@@ -4,7 +4,7 @@
 // 2026-10-30 轉型後拿掉買區色帶（PIVOT 第 7 節）。畫圖在 charts_draw.js。
 import { loadDaily, loadTrades, DataError } from "../data.js";
 import { fugleQuote, fugleUsable, fugleClosed, fugleBar, FUGLE_NOTE } from "../fugle.js";
-import { el, price, shortDate, tone, zeroed, sfix, wordNum } from "../fmt.js";
+import { el, price, shortDate, tone, sfix, wordNum } from "../fmt.js";
 import { sma, rsi14, macd, dmi, bias, volAvg, fmtVol, describe } from "../ta.js";
 import { pageHeader, notice } from "../ui.js";
 import { MA, NAMES, MARKET_LABEL, TRACK } from "../config.js";
@@ -49,8 +49,8 @@ const slash = (d) => d.replaceAll("-", "/");
 const monthDay = (d) => d.slice(5).replace("-", "/");
 // 漲跌幅顯示到兩位小數；到兩位還是 0 就是「平盤 +0.00%」
 const moveText = (v) => `${wordNum(v, 2, "上漲", "下跌", "平盤")}%`;
-// 副圖裡帶正負的指標（MACD、乖離率）：顯示是 0 寫「+0」，不寫「−0」
-const indNum = (x, d = 1) => (x == null ? "—" : zeroed(x, d) === 0 ? sfix(x, d) : x.toFixed(d).replace("-", "−"));
+// 副圖裡帶正負的指標（MACD、乖離率）一律帶號；顯示是 0 寫「+0」，不寫「−0」
+const indNum = (x, d = 1) => (x == null ? "—" : sfix(x, d));
 
 // 游標那天的副圖讀數
 export function readText(ind, calc, bar, [n1, n2], market) {
@@ -118,14 +118,14 @@ function dataTable({ pick, bars, mas: [n1, n2], ma: [ma1, ma2], calc }) {
   const rows = bars.slice(-20).reverse();
   const at = (list) => new Map(list.map((x) => [x.time, x.value]));
   const m1 = at(ma1), m2 = at(ma2);
-  const f1 = (x) => (x == null ? "—" : x.toFixed(1));
+  const f1 = (x) => (x == null ? "—" : x.toFixed(1).replace("-", "−"));
   const r = (content) => el("td", { class: "r" }, content);
   const label = `${pick.code} 最近 20 個交易日`;
   return tableRegion(el("table", { class: "nowrap" },
     el("caption", { class: "sr-only" }, `${label}：開高低收、成交量、均線、乖離率與 RSI14`),
     el("thead", {}, el("tr", {}, ["日期", "開", "高", "低", "收", "量", `MA${n1}`, `MA${n2}`, `乖離 MA${n1}`, "RSI14"]
       .map((h, i) => el("th", { scope: "col", class: i ? "r" : "" }, h)))),
-    el("tbody", {}, rows.map((b) => el("tr", {}, el("th", { scope: "row" }, b.time),
+    el("tbody", {}, rows.map((b) => el("tr", {}, el("th", { scope: "row" }, slash(b.time)),
       [b.open, b.high, b.low, b.close].map((x) => r(price(x))),
       r(fmtVol(b.volume, pick.market)),
       [m1.get(b.time), m2.get(b.time)].map((x) => r(x == null ? "—" : price(+x.toFixed(2)))),
@@ -226,8 +226,8 @@ export function render(root, ctx = {}) {
     const bar = bars[i], prev = bars[i - 1]?.close;
     const chg = prev ? ((bar.close - prev) / prev) * 100 : null;
     ohlc.replaceChildren(el("span", {}, `${slash(bar.time)}　開 ${price(bar.open)}　高 ${price(bar.high)}　低 ${price(bar.low)}　收 `,
-      el("strong", { class: chg == null ? "" : tone(chg, 2) }, price(bar.close)),
-      chg == null ? "" : `（${sfix(chg, 2)}%）`,
+      el("strong", {}, price(bar.close)),
+      chg == null ? "" : el("span", { class: tone(chg, 2) }, `（${sfix(chg, 2)}%）`),
       `　量 ${fmtVol(bar.volume, market)}`),
       el("span", { class: "ind-read" }, readText(ind, calc, bar, mas, market)));
   }

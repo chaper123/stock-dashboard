@@ -44,7 +44,7 @@ export function initPull({ reload, busy }) {
   // 主要內容跟著手指往下，放手後滑到停留位置（讀取中與結果顯示時留 HOLD 的空隙給指示器）或滑回去（動態關時直接到）
   const settle = (px) => {
     if (!reduced()) {
-      main.style.transition = "transform 200ms ease-out";
+      main.style.transition = "transform 200ms var(--ease-out)";
       setTimeout(() => { main.style.transition = ""; }, 220);
     }
     main.style.transform = px ? `translateY(${px}px)` : "";

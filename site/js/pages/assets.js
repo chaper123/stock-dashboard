@@ -57,7 +57,7 @@ function legTable(rows, total, title, label = null) {
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "日期"), el("th", { scope: "col" }, "標的"), el("th", { scope: "col", class: "r" }, "金額"))),
     el("tbody", {}, rows.map((r) => el("tr", {}, el("td", keep, r.date), el("td", {}, code(r)),
       el("td", { class: "r", ...keep }, isNum(r.amount) ? int(r.amount) : "讀不到金額")))),
-    el("tfoot", {}, el("tr", {}, el("th", { scope: "row" }, "合計"), el("td", {}), el("th", { class: "r" }, isNum(total) ? int(total) : "—")))), `${title}逐筆`);
+    el("tfoot", {}, el("tr", {}, el("th", { scope: "row" }, "合計"), el("td", {}), el("td", { class: "r sum" }, isNum(total) ? int(total) : "—")))), `${title}逐筆`);
 }
 
 async function cashCard({ signal }) {
