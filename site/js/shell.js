@@ -3,6 +3,7 @@
 // 重新讀取沒有頂列按鈕：手機與平板下拉（pull.js）、資料狀態面板的按鈕、refresh-request，三個入口都走 reload()。
 import { clearCache, offlineSources, loadSettings } from "./data.js";
 import { clearFugle, fugleSettings } from "./fugle.js";
+import { githubSettings } from "./private.js";
 import { clearPrivate } from "./private.js";
 import { clearPerformance } from "./perf.js";
 import { loadPortfolio } from "./portfolio.js";
@@ -231,20 +232,22 @@ function initMore() {
 
 // 設定對話框：側欄「設定」打開時焦點在第一個設定項目；卡片上的「到設定填寫」（data-open="settings" data-field）直接跳到那一欄
 let setSettings = () => {};
-let fugleForm = null;
-const FIELDS = { fugle: "fugle-key" };
+let connForms = []; // 資料連線的兩欄：打開設定時照現在存的重寫
+const FIELDS = { fugle: "fugle-key", github: "github-token" };
+const redrawForms = () => connForms.forEach((f) => f.redraw());
 function initSettings() {
   const dlg = $("settings-dlg");
   setSettings = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: EXIT_MS, raise: true,
     fallback: ['[data-open="settings"]', "#settings-btn", ".tb-state", "#more-btn"] });
   dlg.querySelector(".dlg-close").addEventListener("click", () => setSettings(false));
-  fugleForm = fugleSettings();
-  $("set-fugle").append(fugleForm);
-  $("settings-btn").addEventListener("click", () => fugleForm.redraw()); // 開關本身由 modal 接手
+  connForms = [fugleSettings(), githubSettings()];
+  $("set-fugle").append(connForms[0]);
+  $("set-github").append(connForms[1]);
+  $("settings-btn").addEventListener("click", redrawForms); // 開關本身由 modal 接手
 }
 
 function openSettings(from, field) {
-  fugleForm.redraw();
+  redrawForms();
   let at = from;
   if ($("more-sheet").contains(at)) { // 從「更多」打開的：選單會收起，關掉後焦點回「更多」
     at = $("more-btn");

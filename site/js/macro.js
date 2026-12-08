@@ -62,7 +62,7 @@ export async function macroTiles() {
     }
     const flat = zeroed(last.foreign / 1e8, 0) === 0; // 當天進位後是 0 億
     const trustFlat = zeroed(last.trust / 1e8, 0) === 0;
-    return { name: "外資（台股集中市場）", date: shortDate(last.date), value: yi(last.foreign), change: flat ? "持平" : sell ? "賣超" : "買超", tone: tone(last.foreign / 1e8, 0),
+    return { name: "外資（台股集中市場）", date: shortDate(last.date), value: yi(last.foreign), signedValue: true, change: flat ? "持平" : sell ? "賣超" : "買超", tone: tone(last.foreign / 1e8, 0),
       text: `${n > 1 ? `連 ${n} 天${sell ? "賣超" : "買超"}，合計 ${yi(sum)}` : flat ? "今天買賣超持平" : `今天${sell ? "賣超" : "買超"}`}；投信${trustFlat ? `持平 ${yi(last.trust)}` : `${last.trust > 0 ? "買超" : "賣超"} ${yi(last.trust).replace(/^[+−]/, "")}`}。` };
   })() : missing("外資（台股集中市場）"));
 

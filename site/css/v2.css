@@ -679,7 +679,7 @@
 }
 /* 「資料連線」：輸入欄吃滿一列，輸入欄與按鈕至少 44px；字 16px，手機點進去才不會自動放大 */
 .v2 .fugle-form { padding: 10px 0 12px; border-top: 1px solid var(--line-2); }
-.v2 .fugle-form .row { margin-top: 8px; }
+.v2 .fugle-form .row { margin: 8px 0 0; }
 .v2 .fugle-form input { flex: 1 1 200px; min-width: 0; min-height: var(--touch-min); padding: 6px 10px; border: 1px solid var(--control-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
 .v2 .fugle-form .btn { min-height: var(--touch-min); padding: 6px 16px; }
 /* 卡片上的「富果金鑰：…｜到設定填寫」 */
@@ -853,16 +853,14 @@
 /* 白字放在實心品牌色上（舊版用 --accent 當底，深色主題下白字對比不夠） */
 .v2 .btn.primary { background: var(--brand-solid); border-color: var(--brand-solid); color: var(--on-solid); }
 @media (hover: hover) { .v2 .btn.primary:hover { background: color-mix(in srgb, var(--brand-solid) 85%, #000); } }
-.v2 .station:not(.pending)::before, .v2 .hl::before { background: var(--brand-solid); color: var(--on-solid); }
-.v2 .hl.flagged::before { background: var(--crit); color: var(--bg); }
+.v2 .station:not(.pending)::before { background: var(--brand-solid); color: var(--on-solid); }
 /* 短標籤（4～5 個字）不要被右邊的長數值擠成一個字一行 */
 .v2 #view:not(.home, .fresh) .kv .k { min-width: 5em; }
 /* 手機：新版把收合列排成 flex 後原生的 ▸ 會不見；舊版頁面靠它看出可以點開。.ev1 本來就沒有箭頭；.report-item 的記號在下面另外畫 */
 @media (max-width: 767px), (pointer: coarse) { .v2 #view:not(.home, .fresh) details:not(.ev-d, .ev1, .report-item, .more) > summary { display: list-item; min-height: var(--touch-min); padding-block: 11px; } }
 /* 跟新版元件撞名的舊 class：新聞頁的 .n（總經格標題、分頁則數）、.ev-list */
-.v2 .mt .n, .v2 .ftab .n { white-space: normal; }
-.v2 .mt .n::after, .v2 .ftab .n::after { content: none; }
-.v2 #view:not(.home, .fresh) div.ev-list { gap: 0; }
+.v2 .mt .n { white-space: normal; }
+.v2 .mt .n::after { content: none; }
 /* 回到最上面：只在平板、桌面（手機底部已經有導覽和記帳鈕） */
 .v2 .to-top { min-height: var(--touch-min); bottom: 24px; background: var(--card); border-color: var(--control-line); color: var(--ink); }
 @media (max-width: 767px) { .v2 .to-top { display: none; } }
@@ -887,6 +885,29 @@
   .pg > .c12 { grid-column: span 12; } .pg > .c8 { grid-column: span 8; } .pg > .c7 { grid-column: span 7; } .pg > .c6 { grid-column: span 6; }
   .pg > .c5 { grid-column: span 5; } .pg > .c4 { grid-column: span 4; }
 }
+
+/* 新聞頁（#view.fresh）：單欄，寬度照原本的 1040（整頁 1360 的話一行太長） */
+.v2 .news-page { max-width: 1040px; margin: 0 auto; }
+.news-page .jump-target { scroll-margin-top: calc(var(--topbar-h, 66px) + 8px); }
+.v2 div.ev-list { gap: 0; } /* 展望的事件表（.ev）：靠分隔線，不留縫 */
+.v2 details.card.more > summary { display: flex; align-items: center; min-height: var(--touch-min); }
+.v2 .ev1 .warn-mark { color: var(--warn-ink); }
+.v2 .mt .v small.up { color: var(--up); } .v2 .mt .v small.down { color: var(--down); }
+/* 一排可橫捲的膠囊：右邊還有就淡出；內縮 3px 讓焦點框不被裁掉 */
+.hscroll { min-width: 0; margin: 0 0 var(--gap-card); }
+.hs-in { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 3px; margin: -3px; }
+.hs-in::-webkit-scrollbar { display: none; }
+.hscroll.more-right > .hs-in { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+.v2 .hs-in > .jump { flex-wrap: nowrap; width: max-content; margin: 0; }
+.v2 .jump button { min-height: 36px; white-space: nowrap; font-size: var(--fs-sub); border-color: var(--control-line); background: var(--card); }
+.v2 .hscroll.ftabs { margin: 0 0 4px; }
+/* 持股篩選跟跳轉列一樣是一顆一顆的膠囊：整組的外框拿掉（捲動時外框會被切成兩條橫線） */
+.v2 .hs-in > .seg { max-width: none; width: max-content; padding: 0; border: 0; background: none; column-gap: 8px; }
+.v2 .hs-in > .seg button { padding: 0 14px; box-shadow: inset 0 0 0 1px var(--control-line); }
+.v2 .hs-in > .seg button[aria-pressed="true"] { box-shadow: none; }
+@media (max-width: 767px), (pointer: coarse) { .v2 .jump button, .v2 .token-line .linkish { min-height: var(--touch-min); } }
+.v2 .token-line .linkish { margin: 0; font-size: inherit; }
+.nsf-more { margin-top: 10px; }
 
 /* 點開看明細的收合列，字都一樣：14px、600、--ink-2 */
 .v2 :is(.calc-fold, .ch-table, .fold-inline, details.more, .sc-more) > summary { font-size: var(--fs-ui); font-weight: 600; color: var(--ink-2); }

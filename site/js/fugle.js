@@ -137,9 +137,14 @@ export function fugleSettings() {
     changed("已清除");
   });
   draw();
+  const form = el("form", { class: "row", autocomplete: "off" }, input, save, clear); // 密碼框要包在 form 裡
+  form.addEventListener("submit", (e) => {
+    e.preventDefault(); // 按 Enter 等於按儲存；不能真的送出表單
+    save.click();
+  });
   const box = el("div", { class: "fugle-form" }, state,
     el("p", { class: "set-desc", id: "set-fugle-desc" }, "盤中價用富果行情 API 在你的瀏覽器查。金鑰只存在這台裝置的瀏覽器，只送到富果；清除瀏覽器資料就會不見。"),
-    el("div", { class: "row" }, input, save, clear), msg);
+    form, msg);
   box.redraw = () => { // 打開設定時：狀態照現在存的重寫，上次的訊息與打到一半的字收掉
     msg.textContent = "";
     input.value = "";

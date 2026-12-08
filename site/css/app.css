@@ -321,7 +321,6 @@ table.nowrap td { white-space: nowrap; }
 .flag-alert { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: .9rem;
   border: 1px solid color-mix(in srgb, var(--crit) 55%, transparent); background: color-mix(in srgb, var(--crit) 10%, var(--surface)); }
 .flag-alert > div { margin-top: 6px; }
-.tag.up { color: var(--up); } .tag.down { color: var(--down); }
 /* 風險燈號（2026-11-07） */
 .lt { display: inline-block; width: .8em; height: .8em; border-radius: 50%; background: var(--muted); flex: none; margin-top: .35em; }
 .lt-green { background: var(--good); } .lt-yellow { background: var(--warn); } .lt-red { background: var(--crit); }
@@ -394,9 +393,7 @@ details.card.more > summary { padding: 0; }
 .notes { padding-left: 18px; }
 
 /* GitHub token 設定（新聞頁） */
-.fugle-set { margin-top: 10px; font-size: .88rem; }
-.fugle-set > summary, .set-box > summary { cursor: pointer; color: var(--ink-2); }
-.fugle-set input { flex: 1; min-width: 12em; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.set-box > summary { cursor: pointer; color: var(--ink-2); }
 
 /* 記帳 */
 .set-box { font-size: .88rem; }
@@ -493,18 +490,11 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, .55); }
 .mt .n { font-size: .8rem; color: var(--ink-2); display: flex; justify-content: space-between; gap: 8px; }
 .mt .n span { color: var(--muted); white-space: nowrap; }
 .mt .v { font-size: 1.15rem; font-weight: 700; margin: 2px 0; font-variant-numeric: tabular-nums; }
-.mt .v small { font-size: .82rem; font-weight: 400; margin-left: 6px; }
+.mt .v small { font-size: .82rem; font-weight: 400; margin-left: 6px; color: var(--ink-2); }
 .mt .x { font-size: .82rem; line-height: 1.5; color: var(--ink); }
 .layout { display: grid; gap: 14px; grid-template-columns: 1fr; }
 .layout > .card { margin-bottom: 0; }
 @media (min-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; } }
-.ftabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
-.ftab {
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 12px;
-  cursor: pointer; font: inherit; font-size: .88rem;
-}
-.ftab[aria-pressed="true"] { background: var(--ink); color: var(--plane); border-color: var(--ink); font-weight: 700; }
-.ftab .n { opacity: .65; margin-left: 4px; font-size: .8rem; }
 .fi { padding: 12px 0; border-top: 1px solid var(--line); }
 .fi:first-child { border-top: 0; }
 .fi-meta { font-size: .8rem; color: var(--ink-2); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -545,8 +535,6 @@ ul.nsf-list .k { display: block; font-size: .76rem; color: var(--ink-2); }
 .nsf-word { font-size: 1.6rem; font-weight: 800; line-height: 1.2; }
 .nsf-word span { display: block; margin-top: 2px; font-size: .95rem; font-weight: 600; color: var(--ink-2); }
 .nsf-status .tiny { margin: 6px 0 0; }
-details.nsf-more { margin-top: 10px; }
-details.nsf-more > summary { cursor: pointer; color: var(--accent); font-size: .92rem; padding: 4px 0; }
 
 /* ETF 裡面在變什麼 */
 .fund { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }

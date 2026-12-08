@@ -9,7 +9,7 @@ const ROUTES = {
   record: { title: "記帳", load: () => import("./pages/record.js") },
   assets: { title: "資產", fresh: true, load: () => import("./pages/assets.js") },
   calc: { title: "試算", load: () => import("./pages/calc.js") },
-  news: { title: "新聞", load: () => import("./pages/news.js") },
+  news: { title: "新聞", fresh: true, load: () => import("./pages/news.js") },
   analysis: { title: "分析", fresh: true, load: () => import("./pages/analysis.js") },
   // 機會頁不放進導覽（九個已滿），從分析頁與首頁市場狀態卡連過來；導覽亮「分析」
   opportunity: { title: "機會", nav: "analysis", fresh: true, load: () => import("./pages/opportunity.js") },

@@ -116,43 +116,55 @@ export function loadUnitsOn(code, date) {
   return unitsMemo.get(key);
 }
 
-// 設定欄：輸入、更換、清除 token（畫面只顯示末四碼）。改了之後發出 refresh-request，外殼會重讀資料
-export function privateSettings({ open = false } = {}) {
-  const box = el("details", { class: "fugle-set", open });
+// 設定欄（「設定 → 資料連線」）：輸入、更換、清除 token（畫面只顯示末四碼）。改了之後發出 refresh-request，外框會重讀資料。
+// 寫法比照富果（fugle.js）：元件建一次、之後只改文字。密碼框一定要包在 form 裡：不包的話 Chrome 的主控台訊息會抓住整頁
+export function githubSettings() {
+  const state = el("p", { class: "set-desc", id: "set-github-state" });
+  const input = el("input", { type: "password", id: "github-token", autocomplete: "off", spellcheck: "false", placeholder: "貼上 GitHub token（github_pat_ 開頭）",
+    "aria-label": "GitHub token", "aria-describedby": "set-github-state set-github-desc" });
+  const save = el("button", { class: "btn", type: "button" });
+  const clear = el("button", { class: "btn", type: "button" }, "清除");
+  const msg = el("p", { class: "set-desc", role: "status" });
   const draw = () => {
     const token = getToken();
-    const input = el("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "貼上 GitHub token（github_pat_ 開頭）", "aria-label": "GitHub token" });
-    const save = el("button", { class: "btn small", type: "button" }, token ? "更換" : "儲存");
-    const clear = token && el("button", { class: "btn small", type: "button" }, "清除");
-    const msg = el("span", { class: "tiny" });
-    save.addEventListener("click", () => {
-      const v = input.value.trim();
-      if (!v) {
-        msg.textContent = "請先貼上 token";
-        return;
-      }
-      if (/\s/.test(v)) {
-        msg.textContent = "token 不能有空白，請重新複製";
-        return;
-      }
-      msg.textContent = setToken(v) ? "已儲存在這台裝置" : "這個瀏覽器不能儲存（可能是無痕模式）";
-      input.value = "";
-      clearPrivate();
-      draw();
-      document.dispatchEvent(new Event("refresh-request"));
-    });
-    clear?.addEventListener("click", () => {
-      setToken(null);
-      clearPrivate();
-      draw();
-      document.dispatchEvent(new Event("refresh-request"));
-    });
-    box.replaceChildren(
-      el("summary", {}, `⚙ GitHub token（讀私人持股）：${token ? `已設定（…${token.slice(-4)}）` : "未設定"}`),
-      el("p", { class: "tiny" }, "ETF 每日持股放在你的私人 repo。token 只存在這台裝置的瀏覽器，只送到 GitHub；清除瀏覽器資料就會不見，每台裝置要各設一次。",
-        "請用只能讀 market-data-private 的 fine-grained token（Contents 唯讀）。"),
-      el("div", { class: "row" }, input, save, clear, msg));
+    state.textContent = `GitHub token（讀私人持股）：${token ? `已設定（…${token.slice(-4)}）` : "未設定"}`;
+    save.textContent = token ? "更換" : "儲存";
+    clear.hidden = !token;
   };
+  const changed = (message) => {
+    msg.textContent = message;
+    input.value = "";
+    clearPrivate();
+    draw();
+    document.dispatchEvent(new Event("refresh-request"));
+  };
+  save.addEventListener("click", () => {
+    const v = input.value.trim();
+    if (!v || /\s/.test(v)) {
+      msg.textContent = v ? "token 不能有空白，請重新複製" : "請先貼上 token";
+      input.focus();
+      return;
+    }
+    changed(setToken(v) ? "已儲存在這台裝置" : "這個瀏覽器不能儲存（可能是無痕模式）");
+  });
+  clear.addEventListener("click", () => {
+    setToken(null);
+    input.focus(); // 清除鈕等一下會收掉，焦點不能跟著不見
+    changed("已清除");
+  });
   draw();
+  const form = el("form", { class: "row", autocomplete: "off" }, input, save, clear);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault(); // 按 Enter 等於按儲存；不能真的送出表單
+    save.click();
+  });
+  const box = el("div", { class: "fugle-form" }, state,
+    el("p", { class: "set-desc", id: "set-github-desc" }, "ETF 每日持股放在你的私人 repo。token 只存在這台裝置的瀏覽器，只送到 GitHub；清除瀏覽器資料就會不見。請用只能讀 market-data-private 的 fine-grained token（Contents 唯讀）。"),
+    form, msg);
+  box.redraw = () => { // 打開設定時：狀態照現在存的重寫，上次的訊息與打到一半的字收掉
+    msg.textContent = "";
+    input.value = "";
+    draw();
+  };
   return box;
 }

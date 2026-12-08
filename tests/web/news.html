@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-Hant" class="v2">
+<head><meta charset="utf-8"><title>新聞頁（第 5 段）</title>
+<link rel="stylesheet" href="/site/css/tokens.css"><link rel="stylesheet" href="/site/css/app.css"><link rel="stylesheet" href="/site/css/v2.css">
+</head>
+<body>
+<h1>新聞頁（site/js/pages/news.js，docs/DESIGN.md 第 10.4 節）</h1>
+<p>頁面直接畫在下面，fetch 換成固定的假資料（不連網）。GitHub token 用假的字串，跑完把原本的值放回去。</p>
+<div id="view" class="fresh" style="width:1000px"></div>
+<div id="stage"></div>
+<script type="module">
+import { atest, eq, ok, report } from "./harness.js";
+
+const KEY = "github.privateToken";
+const FAKE = "github_pat_test_not_real_Wx9z";
+const kept = localStorage.getItem(KEY);
+const keptUrl = location.href;
+localStorage.removeItem(KEY);
+
+// ── 固定資料 ──
+const tpe = (minutesAgo = 0) => new Date(Date.now() + 8 * 3600e3 - minutesAgo * 60e3).toISOString().slice(0, 16).replace("T", " ");
+const TODAY = tpe().slice(0, 10);
+const day = (n) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const csv = (rows) => rows.map((r) => r.map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : v)).join(",")).join("\n");
+
+const NEWS_HEAD = ["產生時間", "資料日", "類別", "市場", "標的", "事件ID", "事件時間", "來源", "等級", "查證", "原文網址", "事實", "影響", "建議旗標", "理由", "其他相關標的"];
+const row = (o) => NEWS_HEAD.map((h) => ({ 產生時間: `${TODAY} 08:40`, 資料日: TODAY, 市場: "台股", 建議旗標: "none", ...o }[h] ?? ""));
+const highlight = (i) => row({ 類別: "重點", 標的: "009816", 事件ID: `h${i}`, 事實: `重點第 ${i} 則`, 理由: `對你：影響 ${i}｜為什麼：原因 ${i}｜要做什麼：不用動作` });
+const NEWS = () => csv([NEWS_HEAD,
+  row({ 類別: "摘要", 事實: "晨間：輸入都有取得" }),
+  ...[1, 2, 3, 4, 5].map(highlight),
+  row({ 類別: "公司", 標的: "00981A", 事件ID: "e1", 事實: "甲公司公布營收。", 影響: "偏多", 來源: "公開資訊觀測站", 等級: 1, 查證: "已查證" }),
+  row({ 類別: "產業", 標的: "009816", 事件ID: "e2", 事實: "乙產業傳出砍單。", 影響: "偏空", 來源: "某媒體", 等級: 2, 查證: "僅標題" }),
+  row({ 類別: "展望", 事件ID: "o1", 事實: "某法人認為下季持平。", 來源: "主要媒體" }),
+  row({ 類別: "總經總結", 事件ID: "m1", 事實: "利率持平，匯率小幅波動。" }),
+]);
+
+const headline = (o) => ({ title: "", source: "中央社", tier: 2, url: "https://example.invalid/a", link: "https://example.invalid/a", published_taipei: tpe(60), queries: [], topics: [], also: [], ...o });
+const HEADLINES = () => JSON.stringify({
+  generated_at_utc: new Date().toISOString(),
+  items: [
+    ...Array.from({ length: 20 }, (_, i) => headline({ title: `00981A 的第 ${i + 1} 則消息`, queries: ["00981A"], published_taipei: tpe(30 + i) })),
+    headline({ title: "只在內文提到的消息", queries: ["00981A"], published_taipei: tpe(90) }),
+    headline({ title: "<img src=x onerror=\"window.__xss=1\"> 009816 的消息", queries: ["009816"], published_taipei: tpe(10) }),
+    headline({ title: "VOO rises as stocks gain", queries: ["MARKET"], source: "AP" }),
+    headline({ title: "Should you buy VOO now?", queries: ["MARKET"], source: "Fool" }),
+    headline({ title: "台股大盤收高", queries: ["TWSE"], also: [{ source: "經濟日報" }, { source: "工商時報" }] }),
+  ],
+});
+
+let nsfItems = [{ date: TODAY, title: "國安基金管理委員會決議啟動安定任務", link: "https://example.invalid/nsf" }];
+const index = () => csv(Array.from({ length: 300 }, (_, i) => { const c = 20000 + i; return [day(i - 300), c, c, c, c, 1, 1]; }));
+const LEDGER = {
+  0: () => csv([["項目", "值"], ["可用資金", 3000], ["每月入金", 3000], ["下月定投", 3000], ["下一次入金日", day(20)], ["最近一次買入日", day(-20)]]),
+  1: () => csv([["日期", "市場", "代號", "買賣", "股數", "成交價", "幣別", "台幣金額"], [day(-40), "台股", "009816", "買進", 100, 10, "TWD", 1000]]),
+  2: () => csv([["市場", "代號", "名稱", "股數（券商確認）", "總成本", "幣別", "平均成本", "確認日"],
+    ["台股", "009816", "凱基台灣TOP50", 100, 1000, "TWD", 10, day(-1)], ["台股", "00981A", "主動統一台股增長", 100, 1500, "TWD", 15, day(-1)]]),
+  10: () => csv([["生效月份", "每月定投"], ["2026-04", 3000]]),
+  11: () => csv([["入帳日", "市場", "代號", "類型", "原幣金額", "幣別", "台幣金額", "計入資金池"]]),
+};
+const DATA = {
+  "calendar/calendar.json": () => JSON.stringify({ tw_market: { closed: [] }, us_market: { closed: [] }, events: [] }),
+  "meta.json": () => JSON.stringify({ datasets: {
+    "macro/SOX": { last: day(-1), last_close: 5100, prev_close: 5000 },
+    "macro/SPX": { last: day(-1), last_close: 6000, prev_close: 6060 },
+    "longterm/tw_business_cycle": { last: "2026-10", last_score: 30, last_light: "綠" },
+  } }),
+  "dividends/tw_etf.json": () => JSON.stringify({ etfs: {} }),
+  "fx/usdtwd_mid.csv": () => csv([[day(-2), 31.5], [day(-1), 31.6]]),
+  "chips/tw_market_insti.csv": () => csv([[day(-1), 0, 0, 2e8, -107e8, 0, -105e8]]),
+  "index/TAIEX.csv": index,
+  "news/headlines.json": HEADLINES,
+  "news/nsf.json": () => JSON.stringify({ items: nsfItems }),
+  "news/topics.json": () => JSON.stringify({ generated_at_taipei: `${TODAY} 07:00`, days_available: 30, topics: [{ topic: "ai", label: "AI", count_1d: 3, count_7d: 20, rise: 1.5 }] }),
+  "sentiment/cnn_fear_greed.json": () => JSON.stringify({ score: 26, rating: "fear", time_utc: new Date().toISOString() }),
+  "tw/009816_norm.csv": () => csv([[day(-2), 1, 10, 10, 10, 10], [day(-1), 1, 11, 11, 11, 11]]),
+  "tw/00981A_norm.csv": () => csv([[day(-2), 1, 15, 15, 15, 15], [day(-1), 1, 16, 16, 16, 16]]),
+};
+// 私人持股：三檔舊的、一檔新買，前一個資料日股數較少
+const hold = (shares) => `${day(-8)},1111,甲公司,${shares},10\n${day(-8)},2222,乙公司,5000,5\n${day(-1)},1111,甲公司,200000,12\n${day(-1)},2222,乙公司,4000,4\n${day(-1)},3333,丙公司,3000,3`;
+const privateBody = (path) => {
+  const m = /holdings\/(\w+?)(_history\.csv|\.json)$/.exec(path);
+  if (!m) return path.endsWith("/commits") ? "[]" : null;
+  if (m[2] !== ".json") return hold(100000);
+  return JSON.stringify({ code: m[1], date: day(-1), units: 1000, net_assets: 1e10, source: "https://example.invalid/f", source_name: "測試投信",
+    holdings: [{ code: "1111", name: "甲公司", shares: 200000, weight: 12 }], top10: [{ code: "1111", name: "甲公司", weight: 12 }] });
+};
+
+const requests = []; // 換掉的 fetch 一律自己回答，不會呼叫原本的 fetch
+let failNews = false;
+window.fetch = async (input, opt) => {
+  const u = new URL(String(input), location.href);
+  requests.push({ url: u.href, auth: opt?.headers?.Authorization || null });
+  let body = null;
+  if (u.hostname === "docs.google.com") {
+    const gid = Number(u.searchParams.get("gid"));
+    if (u.href.includes("2PACX-1vTkKjwqp4RAA2kJ6YPKCHVZCdv8fkUJOS8_S4elsyFQB6nnLs1_oA5S_CHJXbKNc7yJiYlmu0tRcAnH")) body = LEDGER[gid]?.() ?? null;
+    else if (gid === 5 && !failNews) body = NEWS();
+  } else if (u.hostname === "raw.githubusercontent.com") {
+    body = DATA[u.pathname.split("/market-data/main/data/")[1]]?.() ?? null;
+  } else if (u.hostname === "api.github.com") {
+    body = privateBody(u.pathname);
+  }
+  return new Response(body ?? "", { status: body == null ? 404 : 200 });
+};
+
+const { render } = await import("/site/js/pages/news.js");
+const { githubSettings, clearPrivate } = await import("/site/js/private.js");
+const { clearCache } = await import("/site/js/data.js");
+
+const view = document.getElementById("view");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let end = null;
+const $ = (s) => view.querySelector(s);
+const $$ = (s) => [...view.querySelectorAll(s)];
+async function draw(ctx = {}) {
+  end?.();
+  clearCache();
+  clearPrivate();
+  const root = document.createElement("div");
+  root.className = "route";
+  view.replaceChildren(root);
+  end = render(root, { first: false, ...ctx });
+  const stop = performance.now() + 10000;
+  while (root.querySelector(".skel")) {
+    if (performance.now() > stop) throw new Error("等不到畫完");
+    await sleep(30);
+  }
+  await sleep(50);
+}
+const tab = (name) => $$(".ftabs .seg button").find((b) => b.textContent.startsWith(`${name}（`));
+const pressed = () => $$('.ftabs .seg button[aria-pressed="true"]').map((b) => b.textContent);
+const titles = () => $$("#feed .feed > .fi .fi-title").map((a) => a.textContent);
+const jumpShown = () => $$(".jump button").filter((b) => !b.hidden).map((b) => b.textContent);
+const more = () => $$("#feed .feed button").find((b) => b.textContent.startsWith("顯示更多"));
+const looseBtn = () => $$("#feed .feed button").find((b) => /內文提到|只看標題/.test(b.textContent));
+
+await atest("七個區塊照順序、跳轉列是 nav、國安基金有消息時出現（按鈕也出現）", async () => {
+  await draw();
+  eq($$(".pg > .sec").map((s) => [s.id, s.hidden]), [["brief", false], ["nsf", false], ["outlook", false], ["macro", false], ["inside", false], ["feed", false], ["more", false]]);
+  eq($("nav.jump").getAttribute("aria-label"), "跳到");
+  eq(jumpShown(), ["今天的重點", "國安基金", "展望", "總經", "ETF 裡面在變什麼", "持股新聞", "晨報事件與情緒"]);
+  eq($$(".notice.err").map((n) => n.textContent), [], "錯誤框");
+});
+
+await atest("今天的重點：晨報有 5 則就列 5 則（總覽才限 3 則）", async () => {
+  const text = $("#brief").textContent;
+  for (const i of [1, 2, 3, 4, 5]) ok(text.includes(`重點第 ${i} 則`), `少了第 ${i} 則`);
+});
+
+await atest("持股篩選：8 個頁籤是一組 segmented，名稱後面用全形括號寫則數；換頁籤不重建按鈕、焦點留著", async () => {
+  await draw();
+  const buttons = $$(".ftabs .seg button");
+  eq(buttons.map((b) => b.textContent.replace(/（\d+）$/, "")), ["全部持股", "00981A", "009816", "台股大盤", "VOO", "GOOGL", "國安基金", "總經"]);
+  ok(buttons.every((b) => /（\d+）$/.test(b.textContent)), "有頁籤沒有則數");
+  eq($(".ftabs .seg").getAttribute("aria-label"), "篩選持股");
+  tab("00981A").focus();
+  tab("00981A").click();
+  ok($$(".ftabs .seg button").every((b, i) => b === buttons[i]), "按鈕被重建了");
+  eq(document.activeElement, tab("00981A"));
+  eq(pressed(), ["00981A（20）"]);
+  eq(titles().length, 15);
+});
+
+await atest("頁籤寫在網址（不多一筆上一頁）；全部持股回到 #/news", async () => {
+  const before = history.length;
+  tab("台股大盤").click();
+  eq(location.hash, `#/news/${encodeURIComponent("台股大盤")}`);
+  tab("全部持股").click();
+  eq(location.hash, "#/news");
+  eq(history.length, before);
+});
+
+await atest("顯示更多：再多 15 則以內，按完剩 0 則就沒有按鈕", async () => {
+  tab("00981A").click();
+  eq(more().textContent, "顯示更多（還有 5 則）");
+  more().click();
+  eq([titles().length, more()], [20, undefined]);
+});
+
+await atest("也顯示內文提到：則數跟著變；重新讀取後還是開著，網址帶的頁籤也停在原處", async () => {
+  tab("00981A").click();
+  looseBtn().click();
+  eq(pressed(), ["00981A（21）"]);
+  await draw({ arg: "00981A" });
+  eq(pressed(), ["00981A（21）"]);
+  eq(looseBtn().textContent, "只看標題提到持股、主要媒體的");
+  looseBtn().click();
+  eq(pressed(), ["00981A（20）"]);
+});
+
+await atest("VOO 的理財文收進摺疊；多家媒體都在報有列", async () => {
+  tab("VOO").click();
+  eq(titles(), ["VOO rises as stocks gain"]);
+  const fold = $("#feed details.more");
+  eq(fold.querySelector("summary").textContent, "理財與預測文 1 則");
+  eq(fold.open, false);
+  ok($("#feed .hot").textContent.includes("台股大盤收高"));
+});
+
+await atest("新聞標題裡的 HTML 只是文字，不會執行", async () => {
+  tab("009816").click();
+  ok(titles()[0].startsWith("<img src=x onerror="), titles()[0]);
+  eq([$$("#view img").length, $$("#view [onerror]").length, window.__xss], [0, 0, undefined]);
+});
+
+await atest("紅綠只給帶號數字：偏多／偏空標籤是中性的；總經格只上色小數字，外資格上色的是帶號的主數字", async () => {
+  const tags = $$("#more .ev1 .tag").filter((t) => /^偏[多空]$/.test(t.textContent));
+  eq(tags.map((t) => t.className), ["tag", "tag"]);
+  const tile = (name) => $$("#macro .mt").find((t) => t.querySelector(".n").textContent.startsWith(name));
+  const sox = tile("費城半導體");
+  eq([sox.querySelector(".v").className, sox.querySelector(".v small").className], ["v", "up"]);
+  const spx = tile("標普 500");
+  eq([spx.querySelector(".v").className, spx.querySelector(".v small").className], ["v", "down"]);
+  const foreign = tile("外資");
+  eq([foreign.querySelector(".v").className, foreign.querySelector(".v small").className], ["v down", ""]);
+  const ink = (n) => getComputedStyle(n).color;
+  ok(ink(sox.querySelector(".v")) !== ink(sox.querySelector(".v small")), "主數字也上色了");
+  ok(ink(foreign.querySelector(".v")) !== ink(foreign.querySelector(".v small")), "外資的「賣超」兩個字不該上色");
+});
+
+await atest("僅標題的 ⚠ 用警告文字色（--warn-ink）", async () => {
+  const mark = $("#more .ev1 .warn-mark");
+  const probe = document.createElement("span");
+  probe.style.color = "var(--warn-ink)";
+  $("#more").append(probe);
+  eq(getComputedStyle(mark).color, getComputedStyle(probe).color);
+  probe.remove();
+});
+
+await atest("沒有大跌、沒有公告、沒有相關報導：國安基金整塊收掉，跳轉鈕也收掉", async () => {
+  nsfItems = [];
+  await draw();
+  eq($("#nsf").hidden, true);
+  eq(getComputedStyle($("#nsf")).display, "none");
+  ok(!jumpShown().includes("國安基金"), jumpShown().join("、"));
+});
+
+await atest("沒有 token：只有一行狀態與「到設定填寫」，這一頁沒有任何密碼框", async () => {
+  eq($("#inside .token-line").textContent, "GitHub token（讀私人持股）：未設定　到設定填寫");
+  const btn = $("#inside .token-line button");
+  eq([btn.dataset.open, btn.dataset.field, btn.getAttribute("aria-haspopup")], ["settings", "github", "dialog"]);
+  eq($$("input[type=password]").length, 0);
+  ok(!requests.some((r) => r.url.includes("api.github.com")), "沒有 token 卻連了 GitHub");
+});
+
+await atest("有 token：列出持股變化；畫面只有末四碼，token 只放在 Authorization 標頭；新買黃底、增減不上紅綠", async () => {
+  localStorage.setItem(KEY, FAKE);
+  await draw();
+  eq($("#inside .token-line").textContent, "GitHub token（讀私人持股）：已設定（…Wx9z）　到設定填寫");
+  ok(!view.innerHTML.includes(FAKE), "畫面上出現完整的 token");
+  const api = requests.filter((r) => r.url.includes("api.github.com"));
+  ok(api.length >= 4 && api.every((r) => r.auth === `Bearer ${FAKE}`), "沒帶 Authorization");
+  ok(requests.every((r) => !r.url.includes(FAKE)), "token 放進網址了");
+  const moves = $$("#inside .fund ul.moves b").slice(0, 3);
+  ok(moves.length > 0, "沒有持股變化");
+  for (const b of moves) {
+    ok(!b.classList.contains("up") && !b.classList.contains("down"), `${b.textContent} 上了紅綠`);
+    eq(b.classList.contains("mv-new"), b.textContent.startsWith("新買"), b.textContent);
+  }
+  localStorage.removeItem(KEY);
+});
+
+await atest("新聞分頁讀不到：那一塊是錯誤框（有 ✕ 與重試），其他區塊照常", async () => {
+  failNews = true;
+  await draw();
+  const box = $("#brief .notice.err");
+  ok(box, "沒有錯誤框");
+  eq(getComputedStyle(box, "::before").content.match(/^"(.*?)"/)?.[1].trim(), "✕");
+  eq(box.querySelector("button").getAttribute("aria-label"), "重試：重點");
+  ok($("#feed .ftabs"), "持股新聞跟著壞了");
+  failNews = false;
+});
+
+await atest("離開頁面（收尾）之後回來的結果丟掉", async () => {
+  end?.();
+  clearCache();
+  const root = document.createElement("div");
+  view.replaceChildren(root);
+  const stop = render(root, {});
+  stop();
+  await sleep(300);
+  eq(root.querySelectorAll(".card").length, 0);
+  end = null;
+});
+
+// ── 設定裡的 GitHub token 欄 ──
+await atest("設定欄：密碼框在 form 裡；空白擋下；儲存後只顯示末四碼、輸入框清空、通知外框重讀；清除", async () => {
+  localStorage.removeItem(KEY);
+  const box = githubSettings();
+  document.getElementById("stage").append(box);
+  const input = box.querySelector("#github-token"), status = box.querySelector("[role=status]");
+  const state = () => box.querySelector("#set-github-state").textContent;
+  const [save, clear] = box.querySelectorAll("button");
+  eq([input.type, input.form?.tagName, clear.hidden, save.textContent], ["password", "FORM", true, "儲存"]);
+  let refreshed = 0;
+  const count = () => refreshed++;
+  document.addEventListener("refresh-request", count);
+  save.click();
+  eq(status.textContent, "請先貼上 token");
+  input.value = "abc def";
+  save.click();
+  eq([status.textContent, refreshed], ["token 不能有空白，請重新複製", 0]);
+  input.value = FAKE;
+  input.form.requestSubmit(); // 按 Enter
+  eq([state(), input.value, clear.hidden, save.textContent, refreshed], ["GitHub token（讀私人持股）：已設定（…Wx9z）", "", false, "更換", 1]);
+  ok(!box.innerHTML.includes(FAKE), "畫面上出現完整的 token");
+  clear.click();
+  eq([state(), localStorage.getItem(KEY), refreshed, document.activeElement], ["GitHub token（讀私人持股）：未設定", null, 2, input]);
+  document.removeEventListener("refresh-request", count);
+  box.remove();
+});
+
+await atest("富果金鑰欄的密碼框也在 form 裡", async () => {
+  const { fugleSettings } = await import("/site/js/fugle.js");
+  const box = fugleSettings();
+  eq(box.querySelector("input[type=password]").form?.tagName, "FORM");
+});
+
+await atest("不連網：瀏覽器沒有載入任何本機以外的資源", async () => {
+  eq(performance.getEntriesByType("resource").map((r) => r.name).filter((n) => new URL(n).origin !== location.origin), []);
+});
+
+end?.();
+if (kept === null) localStorage.removeItem(KEY);
+else localStorage.setItem(KEY, kept);
+history.replaceState(history.state, "", keptUrl);
+report();
+</script>
+</body>
+</html>

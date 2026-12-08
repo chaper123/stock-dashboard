@@ -4,13 +4,15 @@
 import { loadNewsView, sentimentParts, firstSentence, TIER_LABEL, SECTIONS, sectionOf, laterNsf } from "../news.js";
 import { loadFearGreed, loadTopics, loadHeadlines, loadNsf, loadIndex, loadCalendar } from "../data.js";
 import { el, taipeiTime, shortDate, taipeiToday, extLink, daysBetween, int, pct, twd, tone, sfix, slashDates } from "../fmt.js";
-import { slot, card, pageHeader, notice } from "../ui.js";
+import { card, pageHeader, notice } from "../ui.js";
+import { beginPage, segmented } from "../motion.js";
+import { section, endPage, fold, scrollRow } from "./v2_parts.js";
 import { DROPPED } from "../config.js";
 import { TABS, holdTags, sortItems, hotList, nsfNews, nsfStatus, nsfDecisionNews, ago, timeOf, foldKind, VOO_KIND_LABEL } from "../headlines.js";
 import { macroTiles } from "../macro.js";
 import { outlookEvents, review009816, dayLabel } from "../outlook.js";
 import { loadPortfolio } from "../portfolio.js";
-import { loadFund, loadUnitsOn, hasPrivate, privateSettings, PRIVATE_NOTE } from "../private.js";
+import { loadFund, loadUnitsOn, hasPrivate, getToken, PRIVATE_NOTE } from "../private.js";
 import { MOVE_PCT, weekStart, fundMoves, sinceFirst, lastSetChange, top10Rows, fundSummary, lookThrough } from "../inside.js";
 import { loadStatus } from "../status.js";
 import { highlightsCard } from "./highlights.js";
@@ -18,28 +20,36 @@ import { sentimentBlock } from "./market_cards.js";
 
 const PARTS = [["brief", "今天的重點"], ["nsf", "國安基金"], ["outlook", "展望"], ["macro", "總經"], ["inside", "ETF 裡面在變什麼"], ["feed", "持股新聞"], ["more", "晨報事件與情緒"]];
 
-export async function render(root, { arg }) {
+// 持股新聞的篩選：重新讀取後停在原本的選擇（頁籤另外寫在網址，這裡只記「也顯示內文提到」）
+let loose = false;
+
+export function render(root, ctx = {}) {
+  beginPage({ first: ctx.first, reload: ctx.reload });
+  const view = new AbortController(), boxes = [];
+  root.classList.add("news-page");
   root.append(pageHeader("新聞", "先看跟你有關的重點，再看接下來的事、總經，最後是持股的即時新聞。"));
+  const grid = el("div", { class: "pg" });
   // 網站用 #/… 換頁，跳轉不能用錨點連結，改成按鈕捲動。國安基金那一塊只在大跌或有消息時出現，按鈕跟著出現
-  const buttons = Object.fromEntries(PARTS.map(([id, label]) => [id,
-    el("button", { type: "button", hidden: id === "nsf", onclick: () => document.getElementById(id)?.scrollIntoView({ block: "start" }) }, label)]));
-  root.append(el("nav", { class: "jump", "aria-label": "跳到" }, Object.values(buttons)));
-  const part = (id) => {
-    const box = el("div", { id, class: "jump-target" });
-    root.append(box);
-    return box;
+  const jump = (e, id) => {
+    row.reveal(e.currentTarget);
+    grid.querySelector(`#${id}`)?.scrollIntoView({ block: "start" });
   };
-  slot(part("brief"), briefView);
-  slot(part("nsf"), async () => {
-    const node = await nsfView();
-    buttons.nsf.hidden = !node;
-    return node;
-  });
-  slot(part("outlook"), outlookView);
-  slot(part("macro"), macroView);
-  slot(part("inside"), insideView);
-  slot(part("feed"), () => feedView(arg));
-  slot(part("more"), moreView);
+  const buttons = Object.fromEntries(PARTS.map(([id, label]) => [id, el("button", { type: "button", hidden: id === "nsf", onclick: (e) => jump(e, id) }, label)]));
+  const row = scrollRow(el("nav", { class: "jump", "aria-label": "跳到" }, Object.values(buttons)), { signal: view.signal });
+  root.append(row, grid);
+  const add = (id, build, label, lines, extra = {}) => {
+    const box = section(grid, build, { signal: view.signal, label, lines, cls: "c12 jump-target", ...extra });
+    box.id = id;
+    boxes.push(box);
+  };
+  add("brief", briefView, "讀取重點…", 5);
+  add("nsf", nsfView, "讀取國安基金…", 2, { hideWhenEmpty: true, onShow: (on) => { buttons.nsf.hidden = !on; } });
+  add("outlook", outlookView, "讀取展望…", 4);
+  add("macro", macroView, "讀取總經…", 4);
+  add("inside", insideView, "讀取 ETF 持股…", 3);
+  add("feed", () => feedView(ctx.arg, view.signal), "讀取持股新聞…", 6);
+  add("more", moreView, "讀取晨報事件與情緒…", 3);
+  return () => endPage(view, boxes);
 }
 
 // ── 今天跟你有關的（新聞晨報的重點列；晨報 v4 之後改成「對你／為什麼／要做什麼」）
@@ -109,8 +119,7 @@ async function nsfView() {
         st.state !== "unknown" && el("p", { class: "tiny" }, news),
         st.title && el("p", { class: "tiny" }, `依據：${st.by} ${shortDate(st.date)}`, ext(st.link, `〈${st.title}〉`),
           st.media ? "（財政部還沒公告）" : ""))),
-    el("details", { class: "nsf-more" },
-      el("summary", {}, "看依據：大盤、官方公告、媒體報導、法規"),
+    fold("看依據：大盤、官方公告、媒體報導、法規", [
       m && el("p", { class: "small" },
         `加權指數 ${shortDate(m.last.date)} 收 ${int(m.last.value)} 點：當天 ${pct(m.chg, 2)}、近 5 個交易日 ${pct(m.week, 1)}、比 52 週高點 ${pct(m.dd, 1)}。`,
         el("span", { class: "tiny" }, "（收盤數字隔天早上更新）")),
@@ -132,16 +141,23 @@ async function nsfView() {
         "國安基金進不進場，都不改變你的計畫：每月 6 日照 80／20 投入，4 月與 10 月檢查比例。這裡只整理官方公告與主要媒體的報導，不預測漲跌。"),
       el("p", { class: "tiny" }, "怎麼判斷：「會」要財政部公告啟動或繼續執行，或兩家以上主要媒體報導已決議進場；只有「不排除」、臨時會或一家報導時算「未定」；",
         "財政部公告停止或沒有公告算「沒有」。出處：財政部國安基金新聞稿（政府資料開放授權條款－第 1 版）、", ext(NSF_LAW, "國家金融安定基金設置及管理條例"),
-        "。媒體只列官方與主要媒體（Tier 1～2）標題提到國安基金、護盤、救市、限空、公股行庫的。")));
+        "。媒體只列官方與主要媒體（Tier 1～2）標題提到國安基金、護盤、救市、限空、公股行庫的。")], { cls: "nsf-more" }));
 }
 
 // ── 你的 ETF 裡面在變什麼（私人 repo 的每日持股，要 GitHub token；本機 ?dev 讀 dev-data/private）
 const FUND_CODES = ["00981A", "009816"];
+// token 在「設定 → 資料連線」填寫（shell.js 處理 data-open="settings"）；這裡只寫目前有沒有設定，畫面只顯示末四碼
+function tokenLine() {
+  const token = getToken();
+  return el("p", { class: "small token-line" }, `GitHub token（讀私人持股）：${token ? `已設定（…${token.slice(-4)}）` : "未設定"}　`,
+    el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "github", "aria-haspopup": "dialog" }, "到設定填寫"));
+}
+
 // R06：有兩天的流通單位數時看「每單位持股」（扣掉基金規模變化）；沒有時只能寫股數增加／減少，不叫加碼
 const MOVE_LABEL = { new: "新買", add: "股數增加", cut: "股數減少", exit: "出清", split: "疑似分割或合併", rename: "代號異動" };
 const UNIT_LABEL = { add: "每單位持股增加", cut: "每單位持股減少" };
-// 新買用黃色標記（使用者 2026-11-06 要求），增加紅、減少與出清綠（台股慣例）；分割與代號異動不是買賣，不上色
-const MOVE_CLASS = { new: "mv-new", add: "up", cut: "down", exit: "down", split: "", rename: "" };
+// 新買用黃色標記（使用者 2026-11-06 要求）；其他種類不上色（漲跌色只給帶正負號的數字，DESIGN 4.3 A）
+const MOVE_CLASS = { new: "mv-new" };
 const lots = (n) => int(n / 1000);
 const pp = (v) => sfix(v, 2);
 
@@ -150,8 +166,8 @@ async function insideView() {
   if (!hasPrivate()) {
     return card(title,
       el("p", { class: "small" }, "這裡會列 00981A 這週持有股數的變化、009816 什麼時候換股與換了哪幾檔，以及你的台股實際押在哪些公司。",
-        "兩家投信不允許轉載持股，所以資料放在你的私人 repo，要先在下面設定只能讀那個 repo 的 GitHub token。"),
-      privateSettings({ open: true }));
+        "兩家投信不允許轉載持股，所以資料放在你的私人 repo，要先設定只能讀那個 repo 的 GitHub token。"),
+      tokenLine());
   }
   const today = taipeiToday();
   const [aR, bR, pR, calR, nR] = await Promise.allSettled([loadFund("00981A"), loadFund("009816"), loadPortfolio(), loadCalendar(), loadNewsView()]);
@@ -168,7 +184,7 @@ async function insideView() {
     exposure(pR, funds),
     ok.length > 0 && el("p", { class: "tiny" }, `${PRIVATE_NOTE}。出處：`,
       ok.map((d, i) => [i ? "、" : "", ext(d.source, d.source_name)]), " 的每日持股，平日晚上 21:30、隔天早上 07:00 收集。"),
-    privateSettings({ open: !!err }));
+    tokenLine());
 }
 
 function fundHead(code, label, s) {
@@ -216,7 +232,7 @@ function activeFund({ doc, hist }, mgr, units) {
   const { moves, tokens, perUnit } = r;
   const sf = sinceFirst(hist);
   const label = (m) => (perUnit && UNIT_LABEL[m.kind]) || MOVE_LABEL[m.kind];
-  const line = (m) => el("li", {}, el("b", { class: MOVE_CLASS[m.kind] }, `${label(m)} ${m.name}`), "：", moveText(m, perUnit));
+  const line = (m) => el("li", {}, el("b", { class: MOVE_CLASS[m.kind] || null }, `${label(m)} ${m.name}`), "：", moveText(m, perUnit));
   return el("div", { class: "fund" },
     fundHead("00981A", "主動統一台股增長｜經理人選股", fundSummary(doc)),
     mgr && el("div", { class: "ai" }, el("b", {}, "經理人方向（AI 推論）"), mgr.fact,
@@ -232,8 +248,7 @@ function activeFund({ doc, hist }, mgr, units) {
     from >= last ? el("p", { class: "muted small" }, "持股只收集到一天，還不能比較。")
       : moves.length ? el("ul", { class: "moves" }, moves.slice(0, 8).map(line))
         : el("p", { class: "muted small" }, `這週沒有股數變化 ${MOVE_PCT}% 以上的。`),
-    moves.length > 8 && el("details", { class: "routine" }, el("summary", {}, `其他 ${moves.length - 8} 筆`),
-      el("ul", { class: "moves" }, moves.slice(8).map(line))),
+    moves.length > 8 && fold(`其他 ${moves.length - 8} 筆`, el("ul", { class: "moves" }, moves.slice(8).map(line))),
     el("p", { class: "tiny" }, `${shortDate(sf.first)} 開始收集以來：新增 ${sf.added.join("、") || "沒有"}；出清 ${sf.removed.join("、") || "沒有"}。`,
       tokens ? `另有 ${tokens} 檔只放幾張的象徵性持股有變動，沒有列出。` : ""),
     top10Table(doc, hist));
@@ -307,7 +322,7 @@ async function macroView() {
     el("div", { class: "tiles" }, tiles.map((t) => el("div", { class: "mt" },
       el("div", { class: "n" }, t.name, t.date && el("span", {}, t.date)),
       t.missing ? el("div", { class: "v muted" }, "讀不到")
-        : [el("div", { class: `v ${t.tone || ""}` }, t.value, t.change && el("small", {}, t.change)),
+        : [el("div", { class: `v ${t.signedValue ? t.tone : ""}`.trim() }, t.value, t.change && el("small", { class: t.signedValue ? "" : t.tone || "" }, t.change)),
           el("div", { class: "x" }, t.text)]))),
     sum && el("div", { class: "ai" }, el("b", {}, "AI 總結"), sum.fact,
       el("p", { class: "tiny" }, `新聞晨報 ${taipeiTime(v.generatedAt)}・AI 依上面的數字與新聞整理，只描述現況，不是預測。`, sum.reason ? `資料：${sum.reason}` : "")),
@@ -324,18 +339,28 @@ const FOLD_HINT = {
 // R15：「等 N 家」「N 家報導」的算法沒變（also 的家數＋1），只補一句說明，免得被當成 N 個獨立來源
 const COUNT_NOTE = (label) => `${label}是標題相同或幾乎相同的報導數，包含轉載，不代表 N 個獨立來源。`;
 
-async function feedView(arg) {
+async function feedView(arg, signal) {
   const d = await loadHeadlines();
   const items = sortItems(d.items || []);
   const now = Date.now();
   const tabNames = TABS.map(([n]) => n);
   let cur = Math.max(0, tabNames.indexOf(arg));
-  let loose = false;
   let shown = 15;
   const unfolded = {}; // R15：VOO 的「別的標的」「理財與預測文」摺疊現在是不是打開的（重畫時保留）
 
-  const tabs = el("div", { class: "ftabs", role: "group", "aria-label": "篩選持股" });
   const list = el("div", { class: "feed" });
+  const pick = (name) => {
+    cur = tabNames.indexOf(name);
+    shown = 15;
+    for (const k of Object.keys(unfolded)) delete unfolded[k]; // 換分頁時摺疊回到預設（收起來）
+    draw();
+    // 頁籤寫在網址：重新讀取停在原本那一個。用 replaceState，不觸發換頁、不多一筆上一頁
+    history.replaceState(history.state, "", cur ? `#/news/${encodeURIComponent(name)}` : "#/news");
+    show();
+  };
+  const tabs = segmented(tabNames.map((n) => [n, n]), tabNames[cur], pick, "篩選持股", { signal });
+  const row = scrollRow(tabs, { signal, cls: "ftabs" });
+  const show = () => row.reveal(tabs.querySelector('[aria-pressed="true"]'));
   const item = (x) => {
     const src = x.also?.length ? `${x.source} 等 ${x.also.length + 1} 家` : x.source;
     const tags = holdTags(x).map(([c, direct]) => el("span", { class: "mini hold" }, direct ? c : `內文提到 ${c}`));
@@ -351,10 +376,7 @@ async function feedView(arg) {
     const by = { market: [], peer: [], advice: [] };
     for (const x of items) if (curF(x, loose)) by[foldKind(curName, x, loose)].push(x);
     const rows = by.market;
-    tabs.replaceChildren(...TABS.map(([name, f], i) => el("button", {
-      class: "ftab", type: "button", "aria-pressed": String(i === cur),
-      onclick: () => { cur = i; shown = 15; for (const k of Object.keys(unfolded)) delete unfolded[k]; draw(); }, // 換分頁時摺疊回到預設（收起來）
-    }, name, el("span", { class: "n" }, items.filter((x) => f(x, loose) && foldKind(name, x, loose) === "market").length))));
+    for (const [name, f] of TABS) tabs.label(name, `${name}（${items.filter((x) => f(x, loose) && foldKind(name, x, loose) === "market").length}）`);
     const folds = Object.entries(VOO_KIND_LABEL).filter(([k]) => by[k].length).map(([k, label]) => el("details", {
       class: "more", open: unfolded[k], ontoggle: (e) => { unfolded[k] = e.target.open; },
     }, el("summary", {}, `${label} ${by[k].length} 則`), el("p", { class: "tiny" }, FOLD_HINT[k]), by[k].map(item)));
@@ -370,10 +392,11 @@ async function feedView(arg) {
         : [el("div", { class: "row more-btn" }, moreBtn, looseBtn)]).filter(Boolean));
   };
   draw();
+  setTimeout(show, 0); // 放上畫面之後把選中的捲進來
 
   const hot = hotList(items, now);
   return el("div", { class: "layout" },
-    card("持股新聞", tabs, list,
+    card("持股新聞", row, list,
       el("p", { class: "tiny" }, `${taipeiTime(d.generated_at_utc)} 整理（最近 72 小時，Google News 與中央社的標題，沒有經過 AI）。`),
       el("p", { class: "tiny" }, COUNT_NOTE("「等 N 家」"))),
     card("多家媒體都在報",
@@ -452,8 +475,6 @@ function verifyBadge(v) {
   return null;
 }
 
-const IMPACT = { 偏多: "up", 偏空: "down" };
-
 // 一則一行：代號＋一句話（＋旗標、未查證警示）；點開看事實、標籤、理由、原文
 function evLine(e, ctx) {
   const flagged = e.flag !== "none";
@@ -473,7 +494,7 @@ function evLine(e, ctx) {
       el("div", { class: "ev-tags" },
         e.tier && el("span", { class: "tag" }, `Tier ${e.tier} ${TIER_LABEL[e.tier] || ""}`),
         verifyBadge(e.verify),
-        e.impact && el("span", { class: `tag ${IMPACT[e.impact] || ""}` }, e.impact),
+        e.impact && el("span", { class: "tag" }, e.impact),
         e.category && el("span", { class: "tag" }, e.category),
         e.eventTime && el("span", { class: "tag" }, e.eventTime),
         e.source && el("span", { class: "tag" }, e.source)),

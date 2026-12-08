@@ -3,7 +3,7 @@
 import { el, isNum } from "../fmt.js";
 import { DataError } from "../data.js";
 import { errorBox } from "../ui.js";
-import { playOnVisible, discardNumbers, dispose, retireLife } from "../motion.js";
+import { playOnVisible, discardNumbers, dispose, retireLife, lifetime } from "../motion.js";
 
 // ── 分類色：顏色跟著標的走，不跟排名；其他標的用灰。只用在 ≥10px 的圖形，不用在文字 ──
 export const CAT = ["009816", "00981A", "VOO", "GOOGL"];
@@ -21,6 +21,31 @@ export function pillRow(items, label) {
   return el("ul", { class: "lead-list pill-row", "aria-label": label },
     items.filter(Boolean).map((it) => el("li", {},
       it.href ? el("a", { class: `stat s-${it.kind}`, href: it.href }, it.text) : el("span", { class: `stat s-${it.kind}` }, it.text))));
+}
+
+// ── 一排可橫捲的膠囊（跳轉列、持股篩選）：右邊還有東西時右緣淡出；reveal(按鈕) 只捲這一排，不捲整頁。
+// 捲動的是外面這層，不是 .seg 本身（segmented 的滑動底色用相對位置量，自己捲會偏） ──
+export function scrollRow(node, { signal, cls = "" } = {}) {
+  const inner = el("div", { class: "hs-in" }, node);
+  const box = el("div", { class: `hscroll ${cls}`.trim() }, inner);
+  const check = () => box.classList.toggle("more-right", inner.scrollWidth - inner.clientWidth - inner.scrollLeft > 1);
+  inner.addEventListener("scroll", check, { passive: true });
+  const life = lifetime(signal);
+  box._dispose = () => retireLife(life);
+  if ("ResizeObserver" in window && !life.signal.aborted) {
+    const ro = new ResizeObserver(check);
+    ro.observe(inner);
+    ro.observe(node);
+    life.signal.addEventListener("abort", () => ro.disconnect(), { once: true });
+  }
+  box.reveal = (child) => {
+    if (!child) return;
+    const a = child.getBoundingClientRect(), b = inner.getBoundingClientRect();
+    if (a.left < b.left) inner.scrollLeft += a.left - b.left - 8;
+    else if (a.right > b.right - 40) inner.scrollLeft += a.right - b.right + 40; // 40px 是淡出的寬度
+    check();
+  };
+  return box;
 }
 
 // ── 口徑收合：預設收起，標題寫清楚裡面是什麼；手機的標題列 ≥44px（v2.css） ──

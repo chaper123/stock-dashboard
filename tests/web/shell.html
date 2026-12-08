@@ -1147,7 +1147,9 @@ await atest("手機開著「更多」或對話框時，底部導覽在遮罩底�
     $(opener).click();
     await waitFor(() => !$(dlg).hidden, `${dlg} 打開`, 5000);
     await sleep(350);
-    eq([hit().id, z($(scrim)) > z(nav), win().getComputedStyle($(scrim)).opacity], [scrim.slice(1), true, "1"], dlg);
+    // 對話框長到蓋住導覽的位置時（內容多、螢幕矮），點到的是對話框本身；不管哪一種都不能點到導覽
+    const at = hit();
+    eq([at.id === scrim.slice(1) || !!at.closest(dlg), z($(scrim)) > z(nav), win().getComputedStyle($(scrim)).opacity], [true, true, "1"], dlg);
     key(doc(), "Escape");
     await waitFor(() => $(dlg).hidden, `${dlg} 收掉`, 3000);
   }
