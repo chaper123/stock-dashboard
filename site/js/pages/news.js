@@ -380,9 +380,21 @@ async function feedView(arg, signal) {
     const folds = Object.entries(VOO_KIND_LABEL).filter(([k]) => by[k].length).map(([k, label]) => el("details", {
       class: "more", open: unfolded[k], ontoggle: (e) => { unfolded[k] = e.target.open; },
     }, el("summary", {}, `${label} ${by[k].length} 則`), el("p", { class: "tiny" }, FOLD_HINT[k]), by[k].map(item)));
-    const moreBtn = rows.length > shown && el("button", { class: "btn", type: "button", onclick: () => { shown += 15; draw(); } },
+    // 清單整個重畫，按下去的那顆按鈕會不見：焦點放到新出現的第一則（鍵盤與讀屏接著往下看），不能掉回頁首
+    const moreBtn = rows.length > shown && el("button", { class: "btn", type: "button", onclick: (e) => {
+      const had = document.activeElement === e.currentTarget, first = shown;
+      shown += 15;
+      draw();
+      if (had) list.querySelectorAll(":scope > .fi .fi-title")[first]?.focus();
+    } },
       `顯示更多（還有 ${rows.length - shown} 則）`);
-    const looseBtn = el("button", { class: "btn ghost", type: "button", onclick: () => { loose = !loose; shown = 15; draw(); } },
+    const looseBtn = el("button", { class: "btn ghost", type: "button", "data-act": "loose", onclick: (e) => {
+      const had = document.activeElement === e.currentTarget;
+      loose = !loose;
+      shown = 15;
+      draw();
+      if (had) list.querySelector("[data-act=loose]")?.focus();
+    } },
       loose ? "只看標題提到持股、主要媒體的" : "也顯示內文提到、非主要媒體的");
     list.replaceChildren(
       ...(rows.length ? rows.slice(0, shown).map(item)

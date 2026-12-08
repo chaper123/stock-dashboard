@@ -178,6 +178,17 @@ await atest("顯示更多：再多 15 則以內，按完剩 0 則就沒有按鈕
   eq([titles().length, more()], [20, undefined]);
 });
 
+await atest("鍵盤按「顯示更多」「也顯示內文提到」：焦點不掉回頁首", async () => {
+  await draw({ arg: "00981A" });
+  more().focus();
+  more().click();
+  eq(document.activeElement.textContent, titles()[15], "焦點要在新出現的第一則");
+  looseBtn().focus();
+  looseBtn().click();
+  eq(document.activeElement, looseBtn());
+  looseBtn().click();
+});
+
 await atest("也顯示內文提到：則數跟著變；重新讀取後還是開著，網址帶的頁籤也停在原處", async () => {
   tab("00981A").click();
   looseBtn().click();
