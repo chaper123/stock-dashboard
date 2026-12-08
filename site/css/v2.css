@@ -375,6 +375,9 @@
 .ch-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ch-line:not(.dashed) { stroke-dasharray: 1; stroke-dashoffset: 0; }
 .ch-line.dashed { stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ch-line.thin { stroke-width: 1.25; }
+.ch-mark { stroke: var(--control-line); stroke-width: 1; }
+.ch-mark-t { fill: var(--ink-2); }
 .ch-end-t { fill: var(--ink); font-size: var(--fs-axis); font-weight: 600; }
 .ch-end-t.dashed { fill: var(--ink-2); font-weight: 400; }
 .ch-dot { stroke: var(--card); stroke-width: 2; }
@@ -908,6 +911,26 @@
 @media (max-width: 767px), (pointer: coarse) { .v2 .jump button, .v2 .token-line .linkish { min-height: var(--touch-min); } }
 .v2 .token-line .linkish { margin: 0; font-size: inherit; }
 .nsf-more { margin-top: 10px; }
+
+/* 試算頁（#view.fresh）：五張卡都用整列寬；說明文字限一行的長度，滑桿與圖限寬才不會拉得太開 */
+.calc-pg .card :is(p, .notes) { max-width: 76ch; }
+.calc-pg .rng { max-width: 760px; }
+/* 標籤是整句話：數值欄照數值的寬度，不能被長標籤擠成直排 */
+.calc-pg .dlist { max-width: 760px; }
+.calc-pg .dl-row { grid-template-columns: minmax(0, 1fr) auto; }
+.calc-pg .dl-row dd.val { text-align: right; white-space: nowrap; }
+/* 「其中獲利…約投入本金的幾倍」整句是一個會跳的數字：要能換行（手機兩欄時一格不到 150px） */
+.v2 .calc-pg .scen-item .tiny .n { white-space: normal; }
+.calc-pg .scen-item .tiny .n::after { content: none; }
+.calc-pg .calc-chart { max-width: 860px; margin: 8px 0; }
+.calc-pg .calc-modes { margin: 8px 0; align-items: center; }
+.calc-pg .etf-row p { margin: -4px 0 10px; }
+.calc-pg .pig-lay { display: grid; gap: 8px; text-align: center; }
+.calc-pg .pig-lay p { margin-inline: auto; }
+@media (min-width: 768px) {
+  .calc-pg .pig-lay { grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: center; text-align: left; }
+  .calc-pg .pig-lay p { margin-inline: 0; }
+}
 
 /* 點開看明細的收合列，字都一樣：14px、600、--ink-2 */
 .v2 :is(.calc-fold, .ch-table, .fold-inline, details.more, .sc-more) > summary { font-size: var(--fs-ui); font-weight: 600; color: var(--ink-2); }

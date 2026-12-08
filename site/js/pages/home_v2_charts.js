@@ -174,6 +174,11 @@ function mixFrame(a, b, k) {
 // fmt.axis(v)、fmt.value(v)、fmt.diff(d)、fmt.end(v)（線末端的短寫法，沒給就用 axis）
 //   fmt.round(v)（可省）：value 顯示時的四捨五入；有給的話差距＝兩個四捨五入後的數相減，同一列自己減得起來
 // compact：窄卡的迷你圖，沒有座標軸，只在線的末端標數值
+// 以下是試算頁（橫軸不是日期）用的選項，不給就是原本的行為：
+//   fmt.x(point)：橫軸、浮層、朗讀、看數字表第一欄的寫法；fmt.xName：那一欄的欄名；fmt.xUnit：「按左右鍵看每一◯」的字
+//   series[].thin：細線；series[].end(v)：這條線末端自己的寫法
+//   get() 另可給 diff:false（不算第 0、1 條線的差距）、max（縱軸上限：超過的部分截掉，末端標在圖頂寫「↑」）、
+//   marks: [{ i, label }]（第 i 點畫一條直線）、every（看數字表每幾點一列）、summary（取代自動產生的 aria 摘要）
 export function lineChart({ get, fmt, label, height = 190, compact = false, onActive, signal: page }) {
   // 每張圖自己的壽命：頁面收尾或這張圖被換掉（wrap._dispose，home_v2 的 retire 呼叫）時，document 的監聽、尺寸監看、補間一起拿掉
   const life = lifetime(page), signal = life.signal;
@@ -190,6 +195,10 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
   table.append(el("summary", {}, "看數字"), tableBody);
   const id = `ch${++uid}`;
   const endFmt = fmt.end || fmt.axis;
+  const endText = (series, k, v) => (series[k].end || endFmt)(v);
+  const tickText = fmt.x || ((p) => shortDate(p.date));
+  const xText = fmt.x || ((p) => ymd(p.date));
+  const xName = fmt.xName || "日期", xUnit = fmt.xUnit || "天";
   const round = fmt.round || ((v) => v);
   const gap = (p) => round(p.values[0]) - round(p.values[1]);
   let data = get(), geo = null, tipLeft = null;
@@ -208,17 +217,21 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
     // 兩條以上的線，右邊留位置標末端數值
     const ends = series.map((s, k) => {
       const i = points.findLastIndex((p) => isNum(p.values[k]));
-      return i < 0 ? null : { k, i, v: points[i].values[k], text: endFmt(points[i].values[k]), dashed: s.dashed };
+      if (i < 0) return null;
+      const v = points[i].values[k], over = isNum(data.max) && v > data.max;
+      return { k, i, v, over, text: `${over ? "↑" : ""}${endText(series, k, v)}`, dashed: s.dashed };
     }).filter(Boolean);
     const labelled = series.length > 1 || compact;
     const L = compact ? 4 : 52, T = 10, B = compact ? 6 : 24;
     const R = labelled ? Math.max(...ends.map((e) => e.text.length)) * 7 + 12 : 10;
     const base = series.length === 1 && isNum(data.baseline) ? data.baseline : null;
     let lo = Math.min(...vals, ...(base == null ? [] : [base])), hi = Math.max(...vals, ...(base == null ? [] : [base]));
+    const capped = isNum(data.max) && hi > data.max; // 有超過上限的值才算截掉
+    if (capped) hi = data.max;
     const nonneg = lo >= 0;
     const pad = (hi - lo || Math.abs(hi) || 1) * 0.12;
     lo = nonneg ? Math.max(0, lo - pad) : lo - pad; // 資料全都 ≥0：下限不低於 0
-    hi += pad;
+    if (!capped) hi += pad;
     const step = niceStep(hi - lo, compact ? 2 : 4);
     lo = Math.floor(lo / step) * step;
     hi = Math.ceil(hi / step) * step;
@@ -237,7 +250,12 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
         axis.append(text({ class: "ch-axis-t", x: L - 8, y: y(v) + 4, "text-anchor": "end" }, fmt.axis(v, step)));
       }
       for (const i of [...new Set([0, Math.round((n - 1) / 2), n - 1])]) {
-        axis.append(text({ class: "ch-axis-t", x: x(i), y: H - 5, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, shortDate(points[i].date)));
+        axis.append(text({ class: "ch-axis-t", x: x(i), y: H - 5, "text-anchor": n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, tickText(points[i])));
+      }
+      for (const m of data.marks || []) {
+        axis.append(svg("line", { class: "ch-mark", x1: x(m.i), x2: x(m.i), y1: T, y2: H - B }));
+        const left = x(m.i) > (L + W - R) / 2; // 字放在空間比較大的那一邊
+        axis.append(text({ class: "ch-axis-t ch-mark-t", x: x(m.i) + (left ? -4 : 4), y: T + 9, "text-anchor": left ? "end" : "start" }, m.label));
       }
     }
     if (lo <= 0 && hi > 0) axis.append(svg("line", { class: "ch-zero", x1: L, x2: W - R, y1: y(0), y2: y(0) }));
@@ -272,21 +290,29 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
         d: `M${x(idx[0]).toFixed(1)},${H - B}${path(k).replace(/M/g, "L")}L${x(idx.at(-1)).toFixed(1)},${H - B}Z` });
       root.append(made.areas[k]);
     });
+    // 超過上限的線用繪圖區的矩形截掉（線從圖頂穿出去）
+    let clip = null;
+    if (capped) {
+      clip = `url(#${id}-cap)`;
+      root.append(svg("defs", {}, svg("clipPath", { id: `${id}-cap` }, svg("rect", { x: 0, y: y(hi), width: W, height: H - B - y(hi) + 2 }))));
+    }
     series.slice().reverse().forEach((s) => {
       const k = series.indexOf(s);
-      made.lines[k] = svg("path", { class: `ch-line${s.dashed ? " dashed" : ""}`, d: path(k), pathLength: s.dashed ? null : 1, style: `stroke:${s.color}` });
+      const over = capped && points.some((p) => p.values[k] > hi);
+      made.lines[k] = svg("path", { class: `ch-line${s.dashed ? " dashed" : ""}${s.thin ? " thin" : ""}`, d: path(k), pathLength: s.dashed ? null : 1, style: `stroke:${s.color}`, "clip-path": over ? clip : null });
       root.append(made.lines[k]);
     });
     const tips = series.map(() => null); // 每條線的末端：{ x, y, v, ly }
+    const endY = (e) => y(e.over ? hi : e.v);
     for (const e of ends) {
-      tips[e.k] = { x: x(e.i), y: y(e.v), v: e.v, ly: y(e.v) + 4 };
-      if (e.dashed) continue;
+      tips[e.k] = { x: x(e.i), y: endY(e), v: e.v, ly: endY(e) + 4 };
+      if (e.dashed || e.over) continue;
       made.dots[e.k] = svg("circle", { class: "ch-dot ch-enddot", cx: x(e.i), cy: y(e.v), r: 4, style: `fill:${series[e.k].color}` });
       root.append(made.dots[e.k]);
     }
     if (labelled) {
       // 由上到下排，兩個標籤至少隔 13px
-      const placed = ends.map((e) => ({ ...e, ly: y(e.v) + 4 })).sort((a, b) => a.ly - b.ly);
+      const placed = ends.map((e) => ({ ...e, ly: endY(e) + 4 })).sort((a, b) => a.ly - b.ly);
       for (let i = 1; i < placed.length; i++) placed[i].ly = Math.max(placed[i].ly, placed[i - 1].ly + 13);
       const over = (placed.at(-1)?.ly ?? 0) - (H - 2);
       if (over > 0) for (const p of placed) p.ly -= over;
@@ -322,7 +348,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
       if (labels[s]) {
         labels[s].setAttribute("x", e.x + 8);
         labels[s].setAttribute("y", e.ly);
-        labels[s].textContent = endFmt(e.v);
+        labels[s].textContent = `${isNum(data.max) && e.v > data.max ? "↑" : ""}${endText(data.series, s, e.v)}`;
       }
     });
     const floor = isNum(f.base) ? () => f.base : (j) => f.ys[1][j];
@@ -401,11 +427,12 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
     cross.setAttribute("x1", xx);
     cross.setAttribute("x2", xx);
     root.querySelectorAll(".ch-hov").forEach((dot, k) => {
-      dot.setAttribute("cx", isNum(p.values[k]) ? xx : -20);
-      dot.setAttribute("cy", isNum(p.values[k]) ? geo.y(p.values[k]) : -20);
+      const seen = isNum(p.values[k]) && !(isNum(data.max) && p.values[k] > data.max); // 截掉的部分不放點
+      dot.setAttribute("cx", seen ? xx : -20);
+      dot.setAttribute("cy", seen ? geo.y(p.values[k]) : -20);
     });
-    const diff = series.length > 1 && isNum(p.values[0]) && isNum(p.values[1]) ? gap(p) : null;
-    tip.replaceChildren(el("div", { class: "tip-d" }, ymd(p.date)),
+    const diff = data.diff !== false && series.length > 1 && isNum(p.values[0]) && isNum(p.values[1]) ? gap(p) : null;
+    tip.replaceChildren(el("div", { class: "tip-d" }, xText(p)),
       ...series.map((s, k) => el("div", { class: "tip-r" }, el("span", {}, el("i", { class: "ch-key", style: { background: s.color } }), s.name),
         el("b", {}, isNum(p.values[k]) ? fmt.value(p.values[k]) : "—"))),
       ...(diff != null ? [el("div", { class: "tip-r tip-diff" }, el("span", {}, diffLabel), el("b", {}, fmt.diff(diff)))] : []));
@@ -416,7 +443,7 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
     if (above) tipLeft = Math.max(0, Math.min(xx - tw / 2, geo.W - tw));
     else if (tipLeft == null || (xx >= tipLeft - 6 && xx <= tipLeft + tw + 6)) tipLeft = xx < geo.W / 2 ? geo.W - tw : geo.L;
     tip.style.transform = `translateX(${tipLeft}px)`;
-    say(`${ymd(p.date)}，${series.map((s, k) => `${s.name} ${valueText(p.values[k])}`).join("，")}${diff != null ? `，${diffLabel} ${fmt.diff(diff)}` : ""}`);
+    say(`${xText(p)}，${series.map((s, k) => `${s.name} ${valueText(p.values[k])}`).join("，")}${diff != null ? `，${diffLabel} ${fmt.diff(diff)}` : ""}`);
     onActive?.(p);
   };
   const hide = () => {
@@ -438,17 +465,21 @@ export function lineChart({ get, fmt, label, height = 190, compact = false, onAc
   const meta = () => {
     const { points, series, diffLabel, period } = data;
     const first = points[0], last = points.at(-1);
+    const keys = `按左右鍵看每一${xUnit}，Home、End 到頭尾，Esc 收起。`;
     wrap.setAttribute("aria-label", first
-      ? `${label}${period ? `，${period}` : ""}，${ymd(first.date)} 到 ${ymd(last.date)}：${series.map((s, k) => `${s.name}從 ${valueText(first.values[k])} 到 ${valueText(last.values[k])}`).join("；")}。按左右鍵看每一天，Home、End 到頭尾，Esc 收起。`
+      ? data.summary ? `${data.summary}${keys}`
+        : `${label}${period ? `，${period}` : ""}，${xText(first)} 到 ${xText(last)}：${series.map((s, k) => `${s.name}從 ${valueText(first.values[k])} 到 ${valueText(last.values[k])}`).join("；")}。${keys}`
       : `${label}：這段期間沒有資料。`);
     legend.replaceChildren(...(series.length > 1 ? series.map((s) => el("span", {},
       el("i", { class: `ch-key${s.dashed ? " dashed" : ""}`, style: s.dashed ? { borderColor: s.color } : { background: s.color } }), s.name)) : []));
-    const every = points.length > 24 ? 5 : 1;
-    const rows = points.filter((_, i) => i % every === 0 || i === points.length - 1).reverse(); // 由新到舊
+    const every = data.every || (points.length > 24 ? 5 : 1);
+    const rows = points.filter((_, i) => i % every === 0 || i === points.length - 1);
+    if (!fmt.x) rows.reverse(); // 日期由新到舊；年、年齡由小到大
+    const withDiff = data.diff !== false && series.length > 1;
     tableBody.replaceChildren(
-      dataTable(label, ["日期", ...series.map((s) => s.name), ...(series.length > 1 ? [diffLabel] : [])],
-        rows.map((p) => [ymd(p.date), ...series.map((_, k) => (isNum(p.values[k]) ? fmt.value(p.values[k]) : "—")),
-          ...(series.length > 1 ? [isNum(p.values[0]) && isNum(p.values[1]) ? fmt.diff(gap(p)) : "—"] : [])]),
+      dataTable(label, [xName, ...series.map((s) => s.name), ...(withDiff ? [diffLabel] : [])],
+        rows.map((p) => [xText(p), ...series.map((_, k) => (isNum(p.values[k]) ? fmt.value(p.values[k]) : "—")),
+          ...(withDiff ? [isNum(p.values[0]) && isNum(p.values[1]) ? fmt.diff(gap(p)) : "—"] : [])]),
         { note: every > 1 ? "（每 5 個交易日一列，含最後一天）" : "" }));
   };
   meta();

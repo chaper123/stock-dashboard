@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="zh-Hant" class="v2">
+<head><meta charset="utf-8"><title>試算頁（第 5 段）</title>
+<link rel="stylesheet" href="/site/css/tokens.css"><link rel="stylesheet" href="/site/css/app.css"><link rel="stylesheet" href="/site/css/v2.css">
+</head>
+<body>
+<h1>試算頁（site/js/pages/calc.js，docs/DESIGN.md 第 10.4 節）</h1>
+<p>頁面直接畫在下面，fetch 換成固定的假資料（不連網）。跑完把 localStorage 的值放回去。</p>
+<div id="view" class="fresh" style="width:1000px"></div>
+<script type="module">
+import { atest, eq, ok, report } from "./harness.js";
+
+const KEYS = ["piggy.seen", "life.ages", "motion", "fugle.key", "fugleKey"];
+const saved = KEYS.map((k) => [k, localStorage.getItem(k)]);
+for (const k of KEYS) localStorage.removeItem(k);
+
+// ── 固定資料 ──
+const TODAY = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+const day = (n) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const csv = (rows) => rows.map((r) => r.join(",")).join("\n");
+// 加權報酬指數：2003 年起每個月底一筆，固定的起伏（含幾段大跌）
+const TR = () => {
+  const rows = [];
+  let v = 4000;
+  for (let i = 0; i < 288; i++) {
+    const y = 2002 + Math.floor((i + 11) / 12), m = ((i + 11) % 12) + 1;
+    v *= 1 + 0.009 + 0.05 * Math.sin(i * 1.7) * Math.cos(i * 0.31) - (i % 71 === 40 ? 0.14 : 0);
+    rows.push([`${y}-${String(m).padStart(2, "0")}-28`, v.toFixed(2)]);
+  }
+  return csv(rows);
+};
+const trades = [["日期", "市場", "代號", "買賣", "股數", "成交價", "幣別", "台幣金額"],
+  [day(-200), "台股", "009816", "買進", 100000, 10, "TWD", 1000000], [day(-60), "台股", "00981A", "買進", 10000, 15, "TWD", 150000]];
+let pool = 30000, failIndex = false;
+const LEDGER = {
+  0: () => csv([["項目", "值"], ["可用資金", pool ?? ""], ["每月入金", 3000]]),
+  1: () => csv(trades),
+  2: () => csv([["市場", "代號", "名稱", "股數（券商確認）", "總成本", "幣別", "平均成本", "確認日"],
+    ["台股", "009816", "凱基台灣TOP50", 100000, 1000000, "TWD", 10, day(-1)], ["台股", "00981A", "主動統一台股增長", 10000, 150000, "TWD", 15, day(-1)]]),
+  10: () => csv([["生效月份", "每月定投"], ["2026-04", 3000]]),
+  11: () => csv([["入帳日", "市場", "代號", "類型", "原幣金額", "幣別", "台幣金額", "計入資金池"]]),
+};
+const bars = (a, b) => () => csv([[day(-200), 1, a, a, a, a], [day(-60), 1, a, a, a, a], [day(-2), 1, a, a, a, a], [day(-1), 1, b, b, b, b]]);
+const DATA = {
+  "tw/009816_norm.csv": bars(10, 11), "tw/00981A_norm.csv": bars(15, 16),
+  "tw/0056_norm.csv": bars(38, 40), "tw/00878_norm.csv": bars(21, 22), "tw/00919_norm.csv": bars(23, 24),
+  "dividends/tw_etf.json": () => JSON.stringify({ etfs: { "0056": { ttm_cash: 4.1, ttm_count: 4 }, "00878": { ttm_cash: 2, ttm_count: 4 }, "00919": { ttm_cash: 2.6, ttm_count: 4 } } }),
+  "index/TAIEX_TR.csv": () => (failIndex ? null : TR()),
+};
+window.fetch = async (input) => {
+  const u = new URL(String(input), location.href);
+  let body = null;
+  if (u.hostname === "docs.google.com") body = LEDGER[Number(u.searchParams.get("gid"))]?.() ?? null;
+  else if (u.hostname === "raw.githubusercontent.com") body = DATA[u.pathname.split("/market-data/main/data/")[1]]?.() ?? null;
+  return new Response(body ?? "", { status: body == null ? 404 : 200 });
+};
+
+const calc = await import("/site/js/pages/calc.js");
+const { clearCache } = await import("/site/js/data.js");
+const { clearPerformance } = await import("/site/js/perf.js");
+const { setMotion } = await import("/site/js/motion.js");
+setMotion(false); // 數字直接是最終值，比文字才準
+
+const view = document.getElementById("view");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let end = null;
+const $ = (s) => view.querySelector(s);
+const $$ = (s) => [...view.querySelectorAll(s)];
+async function draw(ctx = {}) {
+  end?.();
+  clearCache();
+  clearPerformance();
+  const root = document.createElement("div");
+  root.className = "route";
+  view.replaceChildren(root);
+  end = calc.render(root, { first: false, ...ctx });
+  const stop = performance.now() + 20000;
+  while (root.querySelector(".skel")) {
+    if (performance.now() > stop) throw new Error("等不到畫完");
+    await sleep(30);
+  }
+  await sleep(60);
+}
+const cardOf = (title) => $$("section.card").find((c) => c.querySelector("h2").textContent === title);
+const future = () => $$("section.card").find((c) => /^\d+ 年後$/.test(c.querySelector("h2").textContent));
+const fire = () => cardOf("財富自由試算");
+const life = () => cardOf("生命週期試算");
+const input = (card, label) => [...card.querySelectorAll("input[type=range]")].find((i) => i.getAttribute("aria-label").startsWith(label));
+const drag = (node, v) => {
+  node.value = v;
+  node.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const release = (node) => node.dispatchEvent(new Event("change", { bubbles: true }));
+const set = (node, v) => {
+  drag(node, v);
+  release(node);
+};
+const outOf = (node) => node.parentNode.querySelector("output").textContent;
+// 畫面上的文字：拿掉給讀屏的重複字；圖裡的字跟寬度有關，另外用數字表比
+const textOf = (card) => {
+  const c = card.cloneNode(true);
+  for (const n of c.querySelectorAll(".sr-only, .ch-box, .ch-legend")) n.remove();
+  return c.textContent;
+};
+const inFold = (card, s) => [...card.querySelectorAll("details")].some((d) => d.textContent.includes(s));
+
+await atest("五張卡照順序、都用整列寬，沒有錯誤框；撲滿是主角卡", async () => {
+  await draw();
+  eq($$("section.card h2").map((h) => h.textContent), ["小豬撲滿", "20 年後", "和巴菲特的差距", "財富自由試算", "生命週期試算"]);
+  eq($$(".pg > .sec").map((s) => s.classList.contains("c12")), [true, true, true, true, true]);
+  eq($$(".notice.err").map((n) => n.textContent), []);
+  ok(cardOf("小豬撲滿").classList.contains("hero"), "撲滿不是主角卡");
+});
+
+await atest("長說明預設收合；免責與「結果不保證」留在外面", async () => {
+  eq($$("#view details").filter((d) => d.open).length, 0);
+  ok(future().textContent.includes("結果不保證") && !inFold(future(), "結果不保證"), "結果不保證被收起來了");
+  ok(!inFold(future(), "不是預測。"), "不是預測被收起來了");
+  ok(fire().textContent.includes("這是試算，不是投資建議。") && !inFold(fire(), "這是試算，不是投資建議。"), "免責被收起來了");
+  ok(!inFold(cardOf("和巴菲特的差距"), "不代表你該期待這個報酬"), "巴菲特的提醒被收起來了");
+  for (const s of ["回測期間", "官方說明", "4% 法則（Bengen 1994）", "口徑："]) ok(inFold(fire(), s), `${s} 沒有收起來`);
+  ok(inFold(fire(), "高股息 ETF 近 12 個月配息（比例可調）"), "ETF 比重沒有收合");
+  ok(inFold(life(), "回測期間"), "生命週期的回測說明沒有收合");
+  eq($$("#view a[href^='http']").map((a) => new URL(a.href).hostname), ["www.twse.com.tw", "www.nhi.gov.tw", "www.financialplanningassociation.org"]);
+});
+
+await atest("滑桿：原生 range、觸控高度 ≥44px、讀屏念得到單位；比重的標籤只留代號、名稱、配息率", async () => {
+  const all = $$("#view input[type=range]");
+  eq(all.length, 15);
+  eq(input(future(), "每月投入").getAttribute("aria-valuetext"), "NT$3,000");
+  const etf = input(fire(), "0056");
+  eq(etf.getAttribute("aria-label"), "0056 元大高股息：配息率 10.25%");
+  ok(etf.closest(".etf-row").textContent.includes("4 次 4.1 元／"), "配息次數與收盤另外一行");
+  etf.closest("details").open = true;
+  for (const i of all) ok(i.getBoundingClientRect().height >= 44, `${i.getAttribute("aria-label")} 高度 ${i.getBoundingClientRect().height}`);
+  etf.closest("details").open = false;
+});
+
+await atest("窄版面：整句的小字可以換行（不撐寬手機版面）；長標籤不把數值擠成直排", async () => {
+  view.style.width = "296px";
+  await draw();
+  const notes = $$(".scen-item .tiny .n");
+  eq(notes.length, 3, "三個百分位的小字");
+  eq([...new Set(notes.map((n) => getComputedStyle(n).whiteSpace))], ["normal"]);
+  const tall = $$(".dl-row dd.val").filter((n) => n.getBoundingClientRect().height > 2 * parseFloat(getComputedStyle(n).fontSize));
+  eq(tall.map((n) => n.textContent), [], "數值被擠成好幾行");
+  view.style.width = "1000px";
+});
+
+await atest("20 年後：拉滑桿只改字，卡片和滑桿不重建；結果跟整頁重畫逐字相同", async () => {
+  await draw();
+  const card = future(), slider = input(card, "年數"), items = [...card.querySelectorAll(".scen-item")], chart = card.querySelector(".ch-wrap");
+  set(input(card, "每月投入"), 12000);
+  set(slider, 30);
+  await sleep(50);
+  ok(future() === card && input(card, "年數") === slider && card.querySelector(".ch-wrap") === chart, "卡片被重建了");
+  ok([...card.querySelectorAll(".scen-item")].every((n, i) => n === items[i]), "結果格被重建了");
+  eq(card.querySelector("h2").textContent, "30 年後");
+  ok(card.textContent.includes("超過歷史長度"), "超過歷史長度的提醒沒出現");
+  const after = textOf(card);
+  await draw();
+  eq(textOf(future()), after);
+  eq([input(future(), "每月投入").value, input(future(), "年數").value], ["12000", "30"], "重畫後滑桿停在原處");
+  set(input(future(), "年數"), 10);
+  await sleep(50);
+  ok(!future().textContent.includes("超過歷史長度"), "提醒沒收掉");
+  ok(!future().textContent.includes("湊不出"), "10 年湊得出區間");
+});
+
+await atest("財富自由：改五個滑桿和表示方式後，跟整頁重畫逐字相同", async () => {
+  await draw();
+  const card = fire(), rows = [...card.querySelectorAll(".pos")];
+  set(input(card, "每月想領"), 60000);
+  set(input(card, "每月投入"), 15000);
+  set(input(card, "幾年存到"), 10);
+  set(input(card, "年通膨"), 3.5);
+  set(input(card, "0056"), 40);
+  [...card.querySelectorAll(".seg button")].find((b) => b.textContent === "未來的名目金額").click();
+  await sleep(50);
+  ok(fire() === card && [...card.querySelectorAll(".pos")].every((n, i) => n === rows[i]), "列被重建了");
+  ok(card.textContent.includes("需要本金（10 年後名目）"), "名目金額的標籤沒換");
+  ok(card.textContent.includes("歷史上真的發生過（"), "10 年應該列得出歷史區間");
+  const after = textOf(card);
+  await draw();
+  eq(textOf(fire()), after);
+  eq(fire().querySelector('.seg button[aria-pressed="true"]').textContent, "未來的名目金額");
+  set(input(fire(), "幾年存到"), 30);
+  await sleep(50);
+  ok(!fire().textContent.includes("歷史上真的發生過（"), "30 年超過歷史長度，不該列");
+});
+
+await atest("生命週期：改年齡、投入、通膨、花費後，跟整頁重畫逐字相同；年齡寫進 localStorage", async () => {
+  await draw();
+  const card = life(), chart = card.querySelector(".ch-wrap");
+  set(input(card, "現在年齡"), 35);
+  set(input(card, "退休年齡"), 60);
+  set(input(card, "預期壽命"), 90);
+  set(input(card, "每月投入"), 20000);
+  set(input(card, "年通膨"), 2.5);
+  set(input(card, "退休後每月花費"), 45000);
+  await sleep(50);
+  ok(life() === card && card.querySelector(".ch-wrap") === chart, "卡片或圖被重建了");
+  eq(JSON.parse(localStorage.getItem("life.ages")), { now: 35, retire: 60, life: 90 });
+  const after = textOf(card);
+  await draw();
+  eq(textOf(life()), after);
+  eq(outOf(input(life(), "退休後每月花費")), "NT$45,000");
+});
+
+await atest("花費滑桿沒動過時跟著「每月可花」的中間值；動過就不再跟", async () => {
+  calc.forgetCalc();
+  localStorage.removeItem("life.ages");
+  await draw();
+  const mid = () => Number(life().querySelectorAll(".scen.three")[1].querySelectorAll(".scen-v .n-live")[1].textContent.replace(/\D/g, ""));
+  const spend = () => Number(input(life(), "退休後每月花費").value);
+  const first = spend();
+  eq(first, Math.floor(mid() / 1000) * 1000, "預設值");
+  set(input(life(), "每月投入"), 25000);
+  await sleep(50);
+  ok(spend() > first, `投得多、花費預設要跟著高（${first} → ${spend()}）`);
+  set(input(life(), "退休後每月花費"), 20000);
+  set(input(life(), "每月投入"), 1000);
+  await sleep(50);
+  eq(spend(), 20000);
+});
+
+await atest("年齡不合理：只留警告，圖和回測說明拿掉；改回來又出現", async () => {
+  calc.forgetCalc();
+  localStorage.removeItem("life.ages");
+  await draw();
+  const card = life();
+  set(input(card, "現在年齡"), 70);
+  await sleep(50);
+  ok(card.querySelector("[role=status] .notice")?.textContent === "退休年齡要大於現在年齡。（已經退休的情況這一版不處理。）", "沒有警告，或警告不在 role=status 裡");
+  eq([card.querySelectorAll(".ch-wrap").length, card.querySelectorAll(".scen").length, inFold(card, "回測期間")], [0, 0, false]);
+  set(input(card, "現在年齡"), 30);
+  await sleep(80);
+  eq([card.querySelectorAll(".ch-wrap").length, card.querySelectorAll(".scen").length, inFold(card, "回測期間")], [1, 2, true]);
+  ok(!card.textContent.includes("要大於"), "警告沒收掉");
+  // 一開始就不合理（存起來的年齡）
+  localStorage.setItem("life.ages", JSON.stringify({ now: 70, retire: 65, life: 85 }));
+  await draw();
+  eq([life().querySelectorAll(".ch-wrap").length, inFold(life(), "回測期間")], [0, false]);
+  set(input(life(), "現在年齡"), 30);
+  await sleep(80);
+  eq([life().querySelectorAll(".ch-wrap").length, inFold(life(), "回測期間")], [1, true]);
+  localStorage.removeItem("life.ages");
+});
+
+await atest("連續拖曳：旁邊的字立刻換，結果合併起來更新到最後的值", async () => {
+  calc.forgetCalc();
+  await draw();
+  const slider = input(future(), "年數");
+  for (const v of [11, 12, 13, 14]) drag(slider, v);
+  eq(outOf(slider), "14 年");
+  eq(future().querySelector("h2").textContent, "20 年後", "同一格裡不重算");
+  await sleep(200);
+  eq(future().querySelector("h2").textContent, "14 年後");
+});
+
+await atest("上一次算超過 100ms 的滑桿：拖的時候只換旁邊的字，放開才重算", async () => {
+  calc.forgetCalc();
+  await draw();
+  const slider = input(future(), "年數"), real = performance.now.bind(performance);
+  let t = real();
+  performance.now = () => (t += calc.SLOW_MS + 50); // 讓這次量到的時間超過門檻
+  set(slider, 25);
+  performance.now = real;
+  eq(future().querySelector("h2").textContent, "25 年後");
+  drag(slider, 26);
+  await sleep(200);
+  eq([outOf(slider), future().querySelector("h2").textContent], ["26 年", "25 年後"]);
+  release(slider);
+  eq(future().querySelector("h2").textContent, "26 年後");
+});
+
+await atest("圖用總覽那套 SVG：中位數品牌色，10、90 百分位石墨灰細線，本金中性灰虛線；不用紅綠", async () => {
+  calc.forgetCalc();
+  await draw();
+  await sleep(100);
+  const probe = document.createElement("span");
+  view.append(probe);
+  const color = (v) => {
+    probe.style.color = `var(${v})`;
+    return getComputedStyle(probe).color;
+  };
+  const lines = (card) => [...card.querySelectorAll(".ch-line")].reverse().map((p) => [getComputedStyle(p).stroke, p.classList.contains("thin"), p.classList.contains("dashed")]);
+  const three = [[color("--ink-2"), true, false], [color("--brand"), false, false], [color("--ink-2"), true, false]];
+  eq(lines(future()), [...three, [color("--control-line"), false, true]]);
+  eq(lines(life()), three);
+  const all = lines(future()).concat(lines(life())).map((x) => x[0]);
+  ok(!all.includes(color("--up")) && !all.includes(color("--down")), "線用了漲跌色");
+  probe.remove();
+  eq([...future().querySelectorAll(".ch-table th[scope=col]")].map((n) => n.textContent),
+    ["第幾年", "偏差的情況（第 10 百分位）", "中間（中位數）", "偏好的情況（第 90 百分位）", "投入本金"]);
+  eq(future().querySelectorAll(".ch-table tbody tr").length, 21);
+  eq(future().querySelector(".ch-table tbody th").textContent, "今天");
+  eq([...life().querySelectorAll(".ch-table tbody th")].slice(0, 2).map((n) => n.textContent), ["30 歲", "31 歲"]);
+  ok(life().querySelector(".ch-mark-t")?.textContent === "退休", "沒有退休線");
+  ok(/^今天到 20 年後的總資產推算：.*投入本金 .*Esc 收起。$/.test(future().querySelector(".ch-wrap").getAttribute("aria-label")), "圖的摘要");
+});
+
+await atest("小豬撲滿：填色用 token；新交易和裝滿用中性字加 ✓，piggy.seen 照舊", async () => {
+  localStorage.setItem("piggy.seen", JSON.stringify({ trades: 1, bucket: 0 }));
+  await draw();
+  const card = cardOf("小豬撲滿");
+  const notes = [...card.querySelectorAll(".pig-note")];
+  eq(notes.map((n) => n.textContent), ["✓ 上次打開後有 1 筆新交易（已關閉動畫）", "✓ 恭喜裝滿第 1 隻！換下一隻。"]);
+  eq(card.querySelectorAll(".up, .down, .coin, .fw").length, 0);
+  eq(notes[0].querySelector("[aria-hidden=true]").textContent, "✓ ");
+  eq(JSON.parse(localStorage.getItem("piggy.seen")), { trades: 2, bucket: 1 });
+  const probe = document.createElement("span");
+  probe.style.color = "var(--brand-solid)";
+  view.append(probe);
+  eq(getComputedStyle(card.querySelector(".pig-fill")).fill, getComputedStyle(probe).color);
+  probe.remove();
+  await draw();
+  eq(cardOf("小豬撲滿").querySelectorAll(".pig-note").length, 0);
+});
+
+await atest("小豬撲滿的動態：換頁進場才長高；重新讀取、動態關掉都不播", async () => {
+  setMotion(true);
+  const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  localStorage.setItem("piggy.seen", JSON.stringify({ trades: 1, bucket: 0 }));
+  await draw();
+  const grows = () => $(".pig").classList.contains("grow");
+  eq([grows(), $$(".coin").length, $$(".fw").length], motion ? [true, 1, 1] : [false, 0, 0]);
+  localStorage.setItem("piggy.seen", JSON.stringify({ trades: 1, bucket: 0 }));
+  await draw({ reload: true });
+  eq(grows(), false);
+  setMotion(false);
+  await draw();
+  eq([grows(), $$(".coin").length], [false, 0]);
+});
+
+await atest("四捨五入後是 0 的差額寫「其中獲利 NT$0」", async () => {
+  for (const v of [100, 100.4, 99.6]) ok(calc.splitNote(v, 100).startsWith("其中獲利 NT$0・"), `${v}：${calc.splitNote(v, 100)}`);
+  ok(calc.splitNote(98, 100).startsWith("比本金少 NT$2・"), calc.splitNote(98, 100));
+});
+
+await atest("缺可用資金：要用總資產的卡停算並說明，不拿部分資產推估", async () => {
+  pool = null;
+  await draw();
+  ok(cardOf("小豬撲滿").textContent.includes("部分資產"), "撲滿沒標部分資產");
+  for (const t of ["20 年後", "生命週期試算"]) {
+    ok(cardOf(t).textContent.includes("所以先不算"), `${t} 沒停算`);
+    eq(cardOf(t).querySelectorAll("input").length, 0);
+  }
+  ok(fire().textContent.includes("缺資料，先不算"), "財富自由沒停算");
+  pool = 30000;
+});
+
+await atest("指數讀不到：財富自由仍給「需要本金」，生命週期寫明先不算，20 年後是可重試的錯誤框", async () => {
+  failIndex = true;
+  await draw();
+  ok(fire().textContent.includes("歷史資料讀不到，先不算") && fire().textContent.includes("需要本金"), "財富自由");
+  ok(life().textContent.includes("這張卡先不算"), "生命週期");
+  const err = $$(".notice.err");
+  eq(err.length, 1);
+  eq(err[0].querySelector("button").getAttribute("aria-label"), "重試：20 年後");
+  failIndex = false;
+});
+
+await atest("離開頁面（收尾）之後回來的結果丟掉", async () => {
+  end?.();
+  clearCache();
+  const root = document.createElement("div");
+  view.replaceChildren(root);
+  const stop = calc.render(root, {});
+  stop();
+  await sleep(500);
+  eq(root.querySelectorAll(".card").length, 0);
+  end = null;
+});
+
+await atest("不連網：瀏覽器沒有載入任何本機以外的資源", async () => {
+  eq(performance.getEntriesByType("resource").map((r) => r.name).filter((n) => new URL(n).origin !== location.origin), []);
+});
+
+end?.();
+calc.forgetCalc();
+for (const [k, v] of saved) {
+  if (v === null) localStorage.removeItem(k);
+  else localStorage.setItem(k, v);
+}
+report();
+</script>
+</body>
+</html>

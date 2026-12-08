@@ -186,7 +186,7 @@ export function section(parent, build, { lines = 4, label = "讀取中…", cls 
   const box = el("div", { class: `slot sec ${cls}`.trim() });
   parent.append(box);
   let seq = 0;
-  const what = label.replace(/^(讀取|計算)/, "").replace(/…$/, "");
+  const what = label.replace(/^(讀取|計算)\s*/, "").replace(/…$/, "");
   const run = async () => {
     const token = ++seq;
     box.removeAttribute("aria-busy");

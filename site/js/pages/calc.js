@@ -1,5 +1,6 @@
 // 試算（原「資金」頁，2026-11-17 改名；docs/ASSETS_PAGE.md）：小豬撲滿、20 年後、和巴菲特的差距、財富自由計算機、生命週期試算。
 // 現金的來去（現金與投入）和實際的資產變化搬到「資產」頁（pages/assets.js）。都在瀏覽器計算，只是試算，不是投資建議。
+// 版面與互動照 docs/DESIGN.md 10.4：卡片只建一次，拉滑桿時只改變動的字與數字（句子裡的數字是各自的小節點），圖用總覽那套自畫 SVG。
 import { loadTrades, loadDividends, loadDaily, loadIndex, loadDca, loadSettings } from "../data.js";
 import { dcaFor } from "../discipline.js";
 import { depositNote } from "../cash.js";
@@ -11,7 +12,10 @@ import {
 import { loadPortfolio } from "../portfolio.js";
 import { loadPerformance } from "../perf.js";
 import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone, slashDates } from "../fmt.js";
-import { slot, card, pageHeader, kv, notice } from "../ui.js";
+import { card, pageHeader, notice } from "../ui.js";
+import { beginPage, number, roll, reduced, lifetime, retireLife, segmented } from "../motion.js";
+import { section, endPage, fold, dlist } from "./v2_parts.js";
+import { lineChart } from "./home_v2_charts.js";
 import { FUNDS as F, NAMES } from "../config.js";
 
 // 官方說明（2026-11-07 確認網址有效）
@@ -21,13 +25,25 @@ const LINKS = {
   nhi: "https://www.nhi.gov.tw/ch/cp-3283-34642-2589-1.html",
 };
 
-export async function render(root) {
+// 滑桿拉到哪裡：重新讀取、換頁回來停在原本的位置（只放記憶體，不寫 localStorage；年齡另外照舊存在瀏覽器）。沒拉過的不記，跟著預設值
+const freshKept = () => ({ future: {}, fire: { w: {} }, life: {} });
+let kept = freshKept();
+export const forgetCalc = () => { kept = freshKept(); }; // 測試用
+
+export function render(root, ctx = {}) {
+  beginPage({ first: ctx.first, reload: ctx.reload });
+  const view = new AbortController(), boxes = [];
   root.append(pageHeader("試算", "小豬撲滿、20 年後、和巴菲特比、財富自由要多少、一輩子夠不夠花，都是試算，不是預測，也不是投資建議。現金的來去和實際的資產變化在「資產」頁。"));
-  slot(root, piggyCard);
-  slot(root, futureCard);
-  slot(root, buffettCard);
-  slot(root, fireCard);
-  slot(root, lifeCard);
+  const grid = el("div", { class: "pg calc-pg" });
+  root.append(grid);
+  const env = { signal: view.signal, reload: !!ctx.reload };
+  const add = (build, label, lines) => boxes.push(section(grid, () => build(env), { signal: view.signal, cls: "c12", label, lines }));
+  add(piggyCard, "讀取小豬撲滿…", 6);
+  add(futureCard, "計算 20 年後…", 8);
+  add(buffettCard, "計算和巴菲特的差距…", 5);
+  add(fireCard, "計算財富自由…", 8);
+  add(lifeCard, "計算生命週期…", 8);
+  return () => endPage(view, boxes);
 }
 
 // ── 試算工具（年報酬換成等值月報酬，每月月底投入）──
@@ -49,6 +65,7 @@ function monthsToReach(target, pv, pmt, r) {
 // 年數只寫到整數（R11：不用 18.3 年這種精細數字營造確定感）
 const yearsText = (n) => (n == null ? "100 年以上" : n < 12 ? `${n} 個月` : `${Math.round(n / 12)} 年`);
 export const wan = (v) => (v >= 1e4 ? `${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)} 萬` : twd(v));
+const percent = (v) => pct(v, 1, false);
 
 function store(k, v) {
   try {
@@ -58,7 +75,6 @@ function store(k, v) {
     return null;
   }
 }
-const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // 每月投入金額：帳本「定投金額」這個月的金額（讀不到用 config 的 3,000，known 是 false）
 async function monthlyDeposit() {
@@ -89,19 +105,95 @@ const partialNotice = (t, stopped, list = true) => notice("warn",
   list && el("strong", {}, "部分資產"), list && `，缺：${missingText(t)}。`,
   `缺的部分沒有算進來，這不是完整的總資產；${stopped}。重新整理再試一次，資料齊了就會照常計算。`);
 
-// 滑桿＋數值
-function range(label, { min, max, step, value, fmt }, onInput) {
+// ── 局部更新用的小元件 ──
+// 一段會跟著滑桿變的文字。set([字串 | [數值或數值陣列, 格式(…數值)], …])：結構沒變時只改字、數字從畫面上的值滾到新值
+function liveText(tag, attrs, key) {
+  const node = el(tag, attrs);
+  let shape = null, slots = [];
+  node.set = (parts) => {
+    const next = parts.map((p) => (Array.isArray(p) ? "n" : "t")).join("");
+    const spec = (p) => [[].concat(p[0]), (v) => p[1](...v)];
+    if (next !== shape) {
+      shape = next;
+      slots = parts.map((p, i) => (Array.isArray(p) ? number(`${key}.${i}`, ...spec(p), { still: true }) : document.createTextNode(p)));
+      node.replaceChildren(...slots);
+      return;
+    }
+    parts.forEach((p, i) => {
+      if (Array.isArray(p)) roll(slots[i], `${key}.${i}`, ...spec(p));
+      else if (slots[i].nodeValue !== p) slots[i].nodeValue = p;
+    });
+  };
+  return node;
+}
+// 有條件才出現的段落：插入或移除（不用 hidden，藏著的字不該在頁面文字裡）。
+// here() 是放進版面的內容（一個記號，該出現時連段落一起）；show() 之後在記號前面插入或移除
+function slotFor(node) {
+  const anchor = document.createComment("");
+  let on = false;
+  return {
+    here: () => (on ? [node, anchor] : [anchor]),
+    show(next) {
+      on = next;
+      if (!on) node.remove();
+      else if (anchor.parentNode && !node.parentNode) anchor.before(node);
+    },
+  };
+}
+// 滑桿旁的字立刻換；結果合併成每一格最多算一次。上一次實際算超過 100ms 的滑桿，拖的時候只換旁邊的字，放開才算
+export const SLOW_MS = 100;
+function recalc(apply, signal, cost = 0) {
+  let raf = 0, timer = 0, dirty = false;
+  const cancel = () => {
+    cancelAnimationFrame(raf);
+    clearTimeout(timer);
+    raf = timer = 0;
+  };
+  const run = () => {
+    cancel();
+    if (!dirty || signal.aborted) return;
+    dirty = false;
+    const t = performance.now();
+    apply();
+    cost = performance.now() - t;
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  return {
+    input() {
+      dirty = true;
+      if (cost > SLOW_MS || raf || signal.aborted) return;
+      raf = requestAnimationFrame(run);
+      timer = setTimeout(run, 100); // 背景分頁不跑 requestAnimationFrame
+    },
+    change: run,
+  };
+}
+
+// 滑桿＋數值。calc：{ apply, signal, cost }；onInput 只記狀態，重算交給 recalc
+function range(label, { min, max, step, value, fmt }, onInput, calc) {
   const out = el("output", {}, fmt(value));
-  const input = el("input", { type: "range", min, max, step, value, "aria-label": label });
+  const input = el("input", { type: "range", min, max, step, value, "aria-label": label, "aria-valuetext": fmt(value) });
+  const show = (v) => {
+    out.textContent = fmt(v);
+    input.setAttribute("aria-valuetext", fmt(v));
+  };
+  const queue = recalc(calc.apply, calc.signal, calc.cost);
   input.addEventListener("input", () => {
-    out.textContent = fmt(Number(input.value));
+    show(Number(input.value));
     onInput(Number(input.value));
+    queue.input();
   });
-  return el("label", { class: "rng" }, el("span", {}, label), input, out);
+  input.addEventListener("change", queue.change);
+  const node = el("label", { class: "rng" }, el("span", {}, label), input, out);
+  node.set = (v) => { // 程式帶動的（不觸發 input）
+    input.value = v;
+    show(v);
+  };
+  return node;
 }
 
 // ── 小豬撲滿 ──
-async function piggyCard() {
+async function piggyCard({ reload }) {
   const dep = await monthlyDeposit();
   const [tot, trades] = await Promise.all([totalAssets(), loadTrades().catch(() => [])]);
   const total = tot.value;
@@ -114,30 +206,31 @@ async function piggyCard() {
   store("piggy.seen", { trades: trades.length, bucket: tot.complete ? full : prev?.bucket ?? null });
   const newTrades = prev ? Math.max(0, trades.length - prev.trades) : 0;
   const crossed = tot.complete && prev?.bucket != null && full > prev.bucket;
-  const motion = !reduceMotion();
+  const motion = !reduced();
 
   const pig = pigSvg(fill);
+  if (motion && !reload) pig.classList.add("grow"); // 填色只在換頁進場時長出來，重新讀取不重播
   const stage = el("div", { class: "pig-stage" }, pig);
   if (motion && newTrades) stage.append(...coins(Math.min(newTrades, 5)));
   if (motion && crossed) stage.append(fireworks());
   const eta = F.scenarios.map((r) => `${Math.round(r * 100)}% 約 ${yearsText(monthsToReach((full + 1) * B, total, dep.amount, r))}`);
-  const trade = newTrades > 0 && el("div", { class: "small up" }, `上次打開後有 ${newTrades} 筆新交易${motion ? "" : "（已關閉動畫）"}`);
+  const note = (text) => el("div", { class: "pig-note" }, el("span", { "aria-hidden": "true" }, "✓ "), text);
+  const trade = newTrades > 0 && note(`上次打開後有 ${newTrades} 筆新交易${motion ? "" : "（已關閉動畫）"}`);
+  const hero = (...children) => el("section", { class: "card hero piggy" }, el("h2", {}, "小豬撲滿"), el("div", { class: "pig-lay" }, stage, el("div", { class: "pig-text" }, children)));
   if (!tot.complete) {
-    return card("小豬撲滿", stage,
-      el("div", { class: "pig-text" },
-        el("div", { class: "value" }, twd(total)),
-        el("div", {}, el("span", { class: "badge b-warn" }, "部分資產"), ` 缺：${missingText(tot)}`),
-        trade),
+    return hero(
+      el("div", { class: "hero-value partial" }, twd(total)),
+      el("div", {}, el("span", { class: "badge b-warn" }, "部分資產"), ` 缺：${missingText(tot)}`),
+      trade,
       partialNotice(tot, "撲滿進度和裝滿要多久先不算", false));
   }
-  return card("小豬撲滿", stage,
-    el("div", { class: "pig-text" },
-      el("div", { class: "value" }, twd(total)),
-      el("div", { class: "small" }, `第 ${full + 1} 隻撲滿：${twd(total - full * B)}／${int(B)}（${pct(fill * 100, 1, false)}）${full ? `・已經裝滿 ${full} 隻` : ""}`),
-      trade,
-      crossed && el("div", { class: "small up" }, `恭喜裝滿第 ${full} 隻！換下一隻。`)),
+  return hero(
+    el("div", { class: "hero-value" }, twd(total)),
+    el("div", { class: "small" }, `第 ${full + 1} 隻撲滿：${twd(total - full * B)}／${int(B)}（${percent(fill * 100)}）${full ? `・已經裝滿 ${full} 隻` : ""}`),
+    trade,
+    crossed && note(`恭喜裝滿第 ${full} 隻！換下一隻。`),
     el("p", {}, "裝的是總資產（持倉市值＋可用資金），市場跌時撲滿也會變少。"),
-    el("p", { class: "small muted" }, `照每月 ${int(dep.amount)} 元${depositNote(dep)}裝滿這一隻，用固定年報酬試算：${eta.join("、")}。`));
+    el("p", { class: "small" }, `照每月 ${int(dep.amount)} 元${depositNote(dep)}裝滿這一隻，用固定年報酬試算：${eta.join("、")}。`));
 }
 
 function pigSvg(fill) {
@@ -154,11 +247,13 @@ function pigSvg(fill) {
   const defs = n("defs", {});
   defs.append(clip);
   const top = 36, h = 104; // 身體上下緣
+  const level = n("g", { "clip-path": `url(#${id})` });
+  level.append(n("rect", { x: 30, y: top + h * (1 - fill), width: 150, height: h * fill + 2, class: "pig-fill" }));
   svg.append(defs,
     n("rect", { x: 55, y: 125, width: 14, height: 22, rx: 4, class: "pig-leg" }), n("rect", { x: 140, y: 125, width: 14, height: 22, rx: 4, class: "pig-leg" }),
     n("path", { d: "M34 82 q-14 -6 -10 -18 q4 -8 12 0", class: "pig-tail" }),
     n("ellipse", { cx: 105, cy: 88, rx: 72, ry: 52, class: "pig-body" }),
-    n("rect", { x: 30, y: top + h * (1 - fill), width: 150, height: h * fill + 2, class: "pig-fill", "clip-path": `url(#${id})` }),
+    level,
     n("ellipse", { cx: 105, cy: 88, rx: 72, ry: 52, class: "pig-outline" }),
     n("path", { d: "M128 44 l12 -22 l10 26 z", class: "pig-body pig-outline" }),
     n("ellipse", { cx: 180, cy: 92, rx: 16, ry: 13, class: "pig-body pig-outline" }),
@@ -169,7 +264,7 @@ function pigSvg(fill) {
 }
 
 function coins(k) {
-  return Array.from({ length: k }, (_, i) => el("span", { class: "coin", style: { animationDelay: `${i * 0.35}s`, left: `${44 + (i % 3) * 3}%` } }, "$"));
+  return Array.from({ length: k }, (_, i) => el("span", { class: "coin", "aria-hidden": "true", style: { animationDelay: `${i * 0.35}s`, left: `${44 + (i % 3) * 3}%` } }, "$"));
 }
 function fireworks() {
   const box = el("div", { class: "fw", "aria-hidden": "true" });
@@ -184,7 +279,43 @@ function fireworks() {
 // 把加權報酬指數歷史上的月報酬，套在現在的總資產與每月定投上：一是歷史上真的發生過（每個月都當起點的滾動區間），
 // 二是區塊抽樣（隨機接出 2,000 條路徑，取第 10、50、90 百分位）。算法在 backtest.js，這裡只負責畫面
 const ymText = (ym) => ym.replace("-", "/");
-const PCT_ROWS = [["p10", "偏差的情況（第 10 百分位）", "s1"], ["p50", "中間（中位數）", "s2"], ["p90", "偏好的情況（第 90 百分位）", "s3"]];
+const PCT_ROWS = [["p10", "偏差的情況（第 10 百分位）"], ["p50", "中間（中位數）"], ["p90", "偏好的情況（第 90 百分位）"]];
+
+// 圖（DESIGN 10.4）：中間用品牌色實線，第 10、90 百分位石墨灰細線，本金中性灰虛線；不用紅綠
+const LOOKS = [{ color: "var(--ink-2)", thin: true }, { color: "var(--brand)" }, { color: "var(--ink-2)", thin: true }];
+const axisText = (v) => (v >= 1e8 ? `${+(v / 1e8).toFixed(1)} 億` : v >= 1e4 ? `${+(v / 1e4).toFixed(1)} 萬` : int(v));
+const CHART_FMT = { axis: axisText, value: wan, end: wan };
+
+// 「N 年後」的圖資料（lineChart 的 get() 回傳值）。rows：[{ label, line, v }]（偏差、中間、偏好；line 是第 0 年到第 N 年）；
+// principal：投入本金逐年累積
+export function futureData(rows, principal) {
+  const years = rows[0].line.length - 1;
+  return {
+    diff: false, every: 1,
+    series: [...rows.map((x, i) => ({ name: x.label, ...LOOKS[i] })),
+      { name: "投入本金", color: "var(--control-line)", dashed: true, end: (v) => `本金 ${wan(v)}` }],
+    points: Array.from({ length: years + 1 }, (_, y) => ({ date: y, values: [...rows.map((x) => x.line[y]), principal[y]] })),
+    summary: `今天到 ${years} 年後的總資產推算：${rows.map((x) => `${x.label} ${wan(x.v)}`).join("、")}、投入本金 ${wan(principal[years])}。`,
+  };
+}
+export const FUTURE_X = { x: (p) => (p.date ? `${p.date} 年` : "今天"), xName: "第幾年", xUnit: "年" };
+
+// 生命週期的圖資料：橫軸是年齡、退休那一年畫直線、縱軸上限 max（超過的截掉、末端寫「↑」）
+export function lifeData(rows, { now, retire, life, max }) {
+  const atRetire = retire - now;
+  return {
+    diff: false, every: 1, max,
+    marks: [{ i: atRetire, label: "退休" }],
+    series: rows.map((x, i) => ({ name: x.label, ...LOOKS[i] })),
+    points: rows[0].line.map((_, y) => ({ date: now + y, values: rows.map((x) => x.line[y]) })),
+    summary: `${now} 歲到 ${life} 歲的資產（今天的購買力），${retire} 歲退休。`
+      + `${rows.map((x) => `${x.label}：退休時 ${wan(x.line[atRetire])}、${life} 歲 ${wan(x.v)}`).join("、")}。`,
+  };
+}
+export const LIFE_X = { x: (p) => `${p.date} 歲`, xName: "年齡", xUnit: "年" };
+
+const chartOf = (label, get, x, signal) => lineChart({ get, label, height: 220, signal, fmt: { ...CHART_FMT, ...x } });
+const disposeChart = (chart) => chart?.node.querySelector(".ch-wrap")?._dispose();
 
 // 「N 年後」與「財富自由試算」兩張回測卡共用的註腳：回測期間、代表性、不含費用與稅、沒扣通膨、偏樂觀、過去不代表未來。
 // samplingNote 是各卡自己對抽樣方式的說明，extra 是各卡自己的補充（字串陣列）；
@@ -201,16 +332,24 @@ function backtestNotes(bt, samplingNote, extra = [], { realInfl = null } = {}) {
     el("li", { class: "tiny" }, samplingNote),
     extra.map((t) => el("li", { class: "tiny" }, t)));
 }
+const NOTES_TITLE = "回測怎麼做、有哪些限制";
 // 年數超過歷史長度時，滾動區間湊不出來，抽樣推估也只是把歷史重新排列延伸出來的
 const beyondNote = (bt) => el("p", { class: "tiny" }, `超過歷史長度（約 ${bt.years.toFixed(1)} 年）的年數只有抽樣推估，是把歷史重新排列延伸出來的，參考價值更低。`);
 
-// 每一格的小字：其中獲利（期末低於本金時寫「比本金少」）與約投入本金的幾倍
+// 每一格的小字：其中獲利（期末低於本金時寫「比本金少」；四捨五入後是 0 的算「其中獲利 NT$0」）與約投入本金的幾倍
 export function splitNote(value, principal) {
   const gain = value - principal;
-  return `${gain < 0 ? "比本金少" : "其中獲利"} ${wan(Math.abs(gain))}・約投入本金的 ${(value / principal).toFixed(1)} 倍`;
+  return `${Math.round(gain) < 0 ? "比本金少" : "其中獲利"} ${wan(Math.abs(Math.round(gain) || 0))}・約投入本金的 ${(value / principal).toFixed(1)} 倍`;
 }
 
-async function futureCard() {
+// 一格情境：標題、大數字、小字
+function scenItem(title, key, sub = true) {
+  const value = liveText("div", { class: "scen-v" }, `${key}.v`);
+  const note = sub ? liveText("div", { class: "tiny" }, `${key}.n`) : null;
+  return { value, note, node: el("div", { class: "scen-item" }, el("div", { class: "tiny" }, title), value, note) };
+}
+
+async function futureCard({ signal }) {
   const tot = await totalAssets();
   // 起始本金不完整就不算：拿部分資產算出來的 20 年後看起來完整，其實偏低或偏高
   if (!tot.complete) return card("20 年後", partialNotice(tot, "20 年後的試算要從完整的總資產開始，所以先不算"));
@@ -219,121 +358,78 @@ async function futureCard() {
   const rets = monthlyReturns(series);
   const bt = describeBacktest(series);
   if (!bt || !rets.length) return card("20 年後", notice("warn", "加權報酬指數的歷史資料不夠，這張卡先不算。"));
-  const state = { pmt: dep.amount, years: 20 };
-  const outBox = el("div");
-  let heading = null;
-  const draw = () => {
+  const life = lifetime(signal);
+  const state = { pmt: kept.future.pmt ?? dep.amount, years: kept.future.years ?? 20 };
+
+  const principal = scenItem("投入本金", "calc.future.principal");
+  const scens = PCT_ROWS.map(([k, label]) => scenItem(label, `calc.future.${k}`));
+  const beyond = slotFor(beyondNote(bt));
+  const total = liveText("p", { class: "small" }, "calc.future.total");
+  const history = liveText("p", { class: "small" }, "calc.future.history");
+  const smallText = liveText("span", {}, "calc.future.small");
+  const small = slotFor(notice("warn", el("strong", {}, "樣本太少"), smallText));
+
+  let model = null;
+  const compute = () => {
     const n = state.years * 12;
-    if (heading) heading.textContent = `${state.years} 年後`;
     const s = blockSample(rets, n, pv, state.pmt);
-    const rows = PCT_ROWS.map(([k, label, cls]) => ({ label, cls, v: s.final[k], line: [pv, ...s.yearly.map((y) => y[k])] }));
-    const roll = rollingWindows(rets, n, pv, state.pmt);
-    outBox.replaceChildren(...[
-      el("div", { class: "scen" }, [
-        el("div", { class: "scen-item" },
-          el("div", { class: "tiny" }, "投入本金"), el("div", { class: "scen-v" }, wan(s.principal)),
-          el("div", { class: "tiny" }, `現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月`)),
-        ...rows.map((x) => el("div", { class: `scen-item ${x.cls}` },
-          el("div", { class: "tiny" }, x.label), el("div", { class: "scen-v" }, wan(x.v)),
-          el("div", { class: "tiny" }, splitNote(x.v, s.principal))))]),
-      state.years > bt.years && beyondNote(bt),
-      el("p", { class: "small" }, `投入本金合計 ${twd(s.principal)}（現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月）；`
-        + `期末低於投入本金的機率 ${pct(s.below * 100, 1, false)}（${int(s.paths)} 條路徑裡有 ${int(Math.round(s.below * s.paths))} 條）。`),
-      futureChart(state, rows, { principal: { line: principalLine(pv, state.pmt, state.years), v: s.principal } }),
-      el("h3", {}, "歷史上真的發生過"),
-      roll.count === 0
-        ? el("p", { class: "small" }, `歷史資料只有約 ${bt.years.toFixed(1)} 年，湊不出 ${state.years} 年的連續區間。`)
-        : el("p", { class: "small" }, `每個月都當一次起點、各投 ${state.years} 年，共 ${roll.count} 個起點：`
-          + `最差 ${wan(roll.worst.value)}（${ymText(roll.worst.start)} 開始）、中位數 ${wan(roll.median)}、最好 ${wan(roll.best.value)}（${ymText(roll.best.start)} 開始）。`),
-      roll.count > 0 && roll.small && notice("warn", el("strong", {}, "樣本太少"),
-        `：只有 ${roll.count} 個起點，而且彼此高度重疊（相鄰起點的 ${state.years} 年幾乎是同一段歷史），只能當參考。`)].filter(Boolean));
+    model = {
+      n, s,
+      rows: PCT_ROWS.map(([k, label]) => ({ label, v: s.final[k], line: [pv, ...s.yearly.map((y) => y[k])] })),
+      principal: principalLine(pv, state.pmt, state.years),
+      past: rollingWindows(rets, n, pv, state.pmt),
+    };
   };
-  draw();
+  let heading = null, chart = null;
+  const paint = () => {
+    const { n, s, rows, past } = model;
+    if (heading) heading.textContent = `${state.years} 年後`;
+    principal.value.set([[s.principal, wan]]);
+    principal.note.set([`現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月`]);
+    rows.forEach((x, i) => {
+      scens[i].value.set([[x.v, wan]]);
+      scens[i].note.set([[[x.v, s.principal], splitNote]]);
+    });
+    beyond.show(state.years > bt.years);
+    total.set(["投入本金合計 ", [s.principal, twd], `（現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月）；期末低於投入本金的機率 `,
+      [s.below * 100, percent], `（${int(s.paths)} 條路徑裡有 ${int(Math.round(s.below * s.paths))} 條）。`]);
+    history.set(past.count === 0
+      ? [`歷史資料只有約 ${bt.years.toFixed(1)} 年，湊不出 ${state.years} 年的連續區間。`]
+      : [`每個月都當一次起點、各投 ${state.years} 年，共 ${past.count} 個起點：最差 `, [past.worst.value, wan], `（${ymText(past.worst.start)} 開始）、中位數 `,
+        [past.median, wan], "、最好 ", [past.best.value, wan], `（${ymText(past.best.start)} 開始）。`]);
+    small.show(past.count > 0 && past.small);
+    smallText.set([`：只有 ${past.count} 個起點，而且彼此高度重疊（相鄰起點的 ${state.years} 年幾乎是同一段歷史），只能當參考。`]);
+  };
+  compute();
+  chart = chartOf("總資產推算", () => futureData(model.rows, model.principal), FUTURE_X, life.signal);
+  const calc = {
+    signal: life.signal,
+    apply: () => {
+      compute();
+      paint();
+      chart.update();
+    },
+  };
   const c = card("20 年後",
     el("p", {}, "用加權報酬指數的歷史回測推算，不是預測。"),
-    range("每月投入", { min: 0, max: 30000, step: 500, value: state.pmt, fmt: (v) => twd(v) }, (v) => { state.pmt = v; draw(); }),
-    range("年數", { min: 5, max: 30, step: 1, value: state.years, fmt: (v) => `${v} 年` }, (v) => { state.years = v; draw(); }),
-    outBox,
+    range("每月投入", { min: 0, max: 30000, step: 500, value: state.pmt, fmt: (v) => twd(v) }, (v) => { state.pmt = kept.future.pmt = v; }, calc),
+    range("年數", { min: 5, max: 30, step: 1, value: state.years, fmt: (v) => `${v} 年` }, (v) => { state.years = kept.future.years = v; }, calc),
+    el("div", { class: "scen" }, principal.node, scens.map((x) => x.node)),
+    beyond.here(),
+    total,
+    el("div", { class: "calc-chart" }, chart.legend, chart.node, chart.table),
+    el("h3", {}, "歷史上真的發生過"),
+    history,
+    small.here(),
     el("p", {}, `從目前總資產 ${twd(pv)} 開始、每月月底投入。實際報酬每年不同，有的年份會虧損，結果不保證。`),
-    backtestNotes(bt,
+    fold(NOTES_TITLE, backtestNotes(bt,
       `「偏差、中間、偏好」是抽樣推估：從這段月報酬隨機接出和你選的年數一樣長的路徑（每次連續取 12 個月、超過結尾就接回開頭），共 ${SAMPLE_PATHS.toLocaleString("en-US")} 條，`
         + "取期末值的第 10、50、90 百分位；亂數種子固定，同樣的輸入每次結果相同。",
-      [`每月投入預設是這個月的定投金額${depositNote(dep)}。不用你未滿 1 年的實際報酬推估。`]));
+      [`每月投入預設是這個月的定投金額${depositNote(dep)}。不用你未滿 1 年的實際報酬推估。`])));
   heading = c.querySelector("h2");
+  paint();
+  c._dispose = () => retireLife(life);
   return c;
-}
-
-// 圖：三個百分位逐年的值（rows[i].line 是第 0 年到第 N 年，v 是右端標的值）。
-// o：years 橫軸總年數、max 縱軸最大值、left／right 橫軸兩端的字、aria、retire（退休在第幾年，畫一條直線標「退休」）、
-// dedupe（右端標籤上下距離不到 10 個單位的不標，生命週期的三條線常常一起落到 0）、
-// principal（{ line, v }：投入本金逐年累積的灰色虛線，右端標「本金 X」，跟其他標籤上下距離不到 10 個單位時不標；
-// 可再給 name＝線的名稱（預設「投入本金」，進 aria-label 與提示）、label＝右端標籤的字（預設「本金」，給空字串就只標數字））、
-// clip（線超過 max 的部分用 clipPath 截掉、讓線從圖頂穿出去；期末值超過 max 的線，右端標籤放在圖頂、寫成「↑」加期末值）
-let clipSeq = 0; // clipPath 的 id 要在整頁唯一
-export function futureChart(state, rows, o = {}) {
-  const NS = "http://www.w3.org/2000/svg";
-  const W = 320, H = 150, L = 6, R = 64, T = 8, Bm = 18;
-  const { principal = null } = o;
-  const {
-    years = state.years, max = Math.max(...rows.map((x) => x.v), principal?.v ?? 0), left = "今天", right = `${state.years} 年`,
-    aria = rows.map((x) => `${x.label} ${wan(x.v)}`).join("、") + (principal ? `、${principal.name ?? "投入本金"} ${wan(principal.v)}` : ""),
-    retire = null, dedupe = false, clip = false,
-  } = o;
-  const X = (y) => L + (y / years) * (W - L - R);
-  const Y = (v) => T + (1 - v / max) * (H - T - Bm);
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("class", "fchart");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", aria);
-  const add = (tag, a, text) => {
-    const n = document.createElementNS(NS, tag);
-    for (const [k, v] of Object.entries(a)) n.setAttribute(k, v);
-    if (text != null) n.textContent = text;
-    svg.append(n);
-    return n;
-  };
-  add("line", { x1: L, x2: W - R, y1: H - Bm, y2: H - Bm, class: "fc-axis" });
-  if (retire != null) {
-    add("line", { x1: X(retire), x2: X(retire), y1: T, y2: H - Bm, class: "fc-axis" });
-    add("text", { x: X(retire) - 3, y: T + 8, class: "fc-label", "text-anchor": "end" }, "退休");
-  }
-  const ly = (v) => Math.max(T, Y(v)); // 標籤的高度：超過圖頂的放在圖頂
-  const labelled = new Set(), placed = [];
-  for (const x of dedupe ? [...rows].reverse() : rows) { // 後面的線（偏好的情況）優先標
-    const y = ly(x.v);
-    if (!dedupe || !placed.some((p) => Math.abs(p - y) < 10)) {
-      placed.push(y);
-      labelled.add(x);
-    }
-  }
-  let clipUrl = null;
-  for (const x of rows) {
-    const attrs = { points: x.line.map((v, y) => `${X(y).toFixed(1)},${Y(v).toFixed(1)}`).join(" "), class: `fc-line ${x.cls}` };
-    if (clip && Math.max(...x.line) > max) { // 有超過圖頂的部分：用繪圖區的矩形截掉
-      if (!clipUrl) {
-        const id = `fchart-clip-${++clipSeq}`;
-        const rect = document.createElementNS(NS, "rect");
-        for (const [k, v] of Object.entries({ x: 0, y: T, width: W, height: H - Bm - T })) rect.setAttribute(k, v);
-        add("clipPath", { id }).append(rect);
-        clipUrl = `url(#${id})`;
-      }
-      attrs["clip-path"] = clipUrl;
-    }
-    const line = add("polyline", attrs);
-    line.append(Object.assign(document.createElementNS(NS, "title"), { textContent: `${x.label}：${wan(x.v)}` }));
-    if (labelled.has(x)) add("text", { x: W - R + 4, y: ly(x.v) + 4, class: "fc-label" }, (clip && x.v > max ? "↑" : "") + wan(x.v));
-  }
-  if (principal) {
-    const pts = principal.line.map((v, y) => `${X(y).toFixed(1)},${Y(v).toFixed(1)}`);
-    const line = add("polyline", { points: pts.join(" "), class: "fc-line s0" });
-    line.append(Object.assign(document.createElementNS(NS, "title"), { textContent: `${principal.name ?? "投入本金"}：${wan(principal.v)}` }));
-    const y = Y(principal.v);
-    if (!placed.some((p) => Math.abs(p - y) < 10)) add("text", { x: W - R + 4, y: y + 4, class: "fc-label" }, [principal.label ?? "本金", wan(principal.v)].filter(Boolean).join(" "));
-  }
-  add("text", { x: L, y: H - 4, class: "fc-label" }, left);
-  add("text", { x: W - R, y: H - 4, class: "fc-label", "text-anchor": "end" }, right);
-  return svg;
 }
 
 // ── 和巴菲特的差距 ──
@@ -353,24 +449,30 @@ async function buffettCard() {
   const brkV = ifRate(B.brk), spxV = ifRate(B.spx);
   const under1 = perf.years < 1;
   const annual = (x) => Math.pow(1 + x, 1 / perf.years) - 1;
+  const noBench = tr ? "沒有資料" : "讀不到";
   return card("和巴菲特的差距",
-    under1
-      ? [kv(`你的累積報酬（已投入部位、${months} 個月，扣掉入金影響）`, el("strong", { class: tone(perf.twr * 100, 1) }, pct(perf.twr * 100))),
-        kv("同期台股加權報酬指數（含股利）", bench == null ? (tr ? "沒有資料" : "讀不到") : pct(bench * 100)),
-        el("p", {}, "投資未滿 1 年，只比累積報酬；滿 1 年後改比年化報酬。")]
-      : [kv("你的年化報酬（已投入部位，扣掉入金影響）", el("strong", {}, pct(annual(perf.twr) * 100))),
-        kv("同期台股加權報酬指數（含股利，年化）", bench == null ? (tr ? "沒有資料" : "讀不到") : pct(annual(bench) * 100))],
-    kv(`波克夏 ${B.period} 年化`, pct(B.brk * 100, 1, false)),
-    kv(`S&P 500 ${B.period} 年化`, pct(B.spx * 100, 1, false)),
-    perf.xirr != null && kv("照每筆錢投入時間與金額算的年化報酬（XIRR）", pct(perf.xirr * 100)),
+    dlist([
+      under1
+        ? [`你的累積報酬（已投入部位、${months} 個月，扣掉入金影響）`, pct(perf.twr * 100), null, tone(perf.twr * 100, 1)]
+        : ["你的年化報酬（已投入部位，扣掉入金影響）", pct(annual(perf.twr) * 100)],
+      under1
+        ? ["同期台股加權報酬指數（含股利）", bench == null ? noBench : pct(bench * 100)]
+        : ["同期台股加權報酬指數（含股利，年化）", bench == null ? noBench : pct(annual(bench) * 100)],
+      [`波克夏 ${B.period} 年化`, pct(B.brk * 100, 1, false)],
+      [`S&P 500 ${B.period} 年化`, pct(B.spx * 100, 1, false)],
+      perf.xirr != null && ["照每筆錢投入時間與金額算的年化報酬（XIRR）", pct(perf.xirr * 100)],
+    ]),
+    under1 && el("p", {}, "投資未滿 1 年，只比累積報酬；滿 1 年後改比年化報酬。"),
     el("h3", {}, "如果每筆錢都有巴菲特的報酬"),
-    kv("你的持倉現值（台股收盤、美股換台幣，不含可用資金）", twd(perf.value)),
-    perf.divTotal > 0 && kv("加上已領的台股 ETF 股利（稅前）", twd(perf.value + perf.divTotal)),
-    kv(`每筆都照波克夏 ${pct(B.brk * 100, 1, false)}`, twd(brkV)),
-    kv(`每筆都照 S&P 500 ${pct(B.spx * 100, 1, false)}`, twd(spxV)),
+    dlist([
+      ["你的持倉現值（台股收盤、美股換台幣，不含可用資金）", twd(perf.value)],
+      perf.divTotal > 0 && ["加上已領的台股 ETF 股利（稅前）", twd(perf.value + perf.divTotal)],
+      [`每筆都照波克夏 ${pct(B.brk * 100, 1, false)}`, twd(brkV)],
+      [`每筆都照 S&P 500 ${pct(B.spx * 100, 1, false)}`, twd(spxV)],
+    ]),
     el("p", {}, "巴菲特的數字是 60 年的平均，短期拿來比只是好玩，不代表你該期待這個報酬。"),
-    el("p", { class: "tiny" }, `你的報酬只算已投入的持股（不含可用資金）：時間加權報酬，台股 ETF 含現金股利、美股價格之外只算帳本「其他入帳」記的配息與手續費折抵（沒記的那幾天會少算一點）；組合有美股，跟台股大盤的差距也包含台美配置與匯率。`
-      + `算法與假設見資產頁「投資報酬率對比較標的」。出處：${B.source}（${B.period} 每股市值年化與 S&P 500 含股利年化）。投入金額 ${twd(perf.invested)}，算到 ${slashDates(perf.last)}。`));
+    fold("怎麼算與出處", el("p", { class: "tiny" }, `你的報酬只算已投入的持股（不含可用資金）：時間加權報酬，台股 ETF 含現金股利、美股價格之外只算帳本「其他入帳」記的配息與手續費折抵（沒記的那幾天會少算一點）；組合有美股，跟台股大盤的差距也包含台美配置與匯率。`
+      + `算法與假設見資產頁「投資報酬率對比較標的」。出處：${B.source}（${B.period} 每股市值年化與 S&P 500 含股利年化）。投入金額 ${twd(perf.invested)}，算到 ${slashDates(perf.last)}。`)));
 }
 
 // ── 財富自由試算（改進報告 R11）──
@@ -415,7 +517,37 @@ export function yearsRange(list) {
   return lo === hi && ys.length === list.length ? `約 ${lo} 年` : `約 ${lo} 年～${top}`;
 }
 
-async function fireCard() {
+const monthsText = (m) => (m === Infinity ? "100 年以上" : m === 0 ? "已達到" : m < 12 ? `${Math.round(m)} 個月` : `${Math.round(m / 12)} 年`);
+// 「中間 X（偏好的情況 Y、偏差的情況 Z）」：第 10 百分位是偏好的情況（投得少、存得快），第 90 是偏差的情況
+const spread = (a, f) => ["中間 ", [a.p50, f], "（偏好的情況 ", [a.p10, f], "、偏差的情況 ", [a.p90, f], "）"];
+
+// 一個情境一塊（手機上不用左右捲表格）：需要本金、多久存到、N 年存到每月要投、照現在每月投的達標機率
+function fireRow(label, key, none) {
+  const sub = el("span", { class: "tiny" });
+  const cells = [0, 1, 2, 3].map((i) => ({ k: el("span", { class: "k" }), v: liveText("span", { class: "v" }, `${key}.${i}`) }));
+  const grid = el("div", { class: "pos-grid" }, cells.map((c) => el("div", {}, c.k, c.v)));
+  const empty = el("div", { class: "small" }, none);
+  const past = liveText("p", { class: "tiny" }, `${key}.past`);
+  const node = el("div", { class: "pos" }, el("div", {}, el("strong", {}, label), sub));
+  return {
+    node, cells, past,
+    sub: (text) => { sub.textContent = text ? `　${text}` : ""; },
+    // on：這一列有沒有比率可算；history：要不要列「歷史上真的發生過」
+    mode(on, history) {
+      if (on) {
+        empty.remove();
+        if (!grid.parentNode) node.append(grid);
+      } else {
+        grid.remove();
+        if (!empty.parentNode) node.append(empty);
+      }
+      if (!history) past.remove();
+      else if (!past.parentNode) node.append(past);
+    },
+  };
+}
+
+async function fireCard({ signal }) {
   const tot = await totalAssets();
   // 起始本金不完整時，「需要本金」照算（跟目前資產無關），「多久存到」「每月要投」停算
   const pv = tot.complete ? tot.value : null;
@@ -432,8 +564,12 @@ async function fireCard() {
   const series = await loadIndex("TAIEX_TR").catch(() => null);
   const rets = series ? monthlyReturns(series) : [];
   const bt = series && rets.length ? describeBacktest(series) : null;
-  const state = { monthly: F.fire.monthly, infl: FIRE_INFL, real: true, pmt: dep.amount, years: 20, w: Object.fromEntries(etfs.map((x) => [x.code, 1])) };
-  const outBox = el("div");
+  const life = lifetime(signal);
+  const k = kept.fire;
+  const state = {
+    monthly: k.monthly ?? F.fire.monthly, infl: k.infl ?? FIRE_INFL, real: k.real ?? true, pmt: k.pmt ?? dep.amount, years: k.years ?? 20,
+    w: Object.fromEntries(etfs.map((x) => [x.code, k.w[x.code] ?? 1])),
+  };
   // 路徑的 G、A 只跟年數有關：年數沒變就不重抽。多久存到只跟目標、每月投入、通膨有關，同樣的輸入算過就不再算
   let growth = null;
   const growthFor = (n) => (growth?.months === n ? growth : (growth = pathGrowth(rets, n)));
@@ -442,111 +578,126 @@ async function fireCard() {
     const key = `${rate}|${state.monthly}|${state.infl}|${state.pmt}`;
     if (!reach.has(key)) {
       if (reach.size > 60) reach.clear();
-      reach.set(key, monthsToTarget(rets, pv, state.pmt, (k) => needAt(state.monthly, rate, state.infl, k)));
+      reach.set(key, monthsToTarget(rets, pv, state.pmt, (m) => needAt(state.monthly, rate, state.infl, m)));
     }
     return reach.get(key);
   };
-  const monthsText = (m) => (m === Infinity ? "100 年以上" : m === 0 ? "已達到" : m < 12 ? `${Math.round(m)} 個月` : `${Math.round(m / 12)} 年`);
-  // 「中間 X（偏好的情況 Y、偏差的情況 Z）」：第 10 百分位是偏好的情況（投得少、存得快），第 90 是偏差的情況
-  const spread = (a, f) => `中間 ${f(a.p50)}（偏好的情況 ${f(a.p10)}、偏差的情況 ${f(a.p90)}）`;
 
-  // 每個情境一塊（手機上不用左右捲表格）：需要本金、多久存到、N 年存到每月要投、照現在每月投的達標機率
-  const cell = (k, v) => el("div", {}, el("span", { class: "k" }, k), el("span", { class: "v" }, v));
-  const row = (label, sub, rate) => {
-    const title = el("div", {}, el("strong", {}, label), sub && el("span", { class: "tiny" }, `　${sub}`));
-    if (!isNum(rate) || rate <= 0) return el("div", { class: "pos" }, title, el("div", { class: "small muted" }, div ? "沒有資料" : "讀不到"));
+  const none = div ? "沒有資料" : "讀不到";
+  const ruleRows = FIRE_RULES.map(([r, label], i) => fireRow(`提領率 ${label}`, `calc.fire.rule${i}`, none));
+  const cutRows = FIRE_CUTS.map(([cut, label], i) => fireRow(label, `calc.fire.cut${i}`, none));
+  const fill = (row, rate) => {
+    if (!isNum(rate) || rate <= 0) return row.mode(false, false);
     const n = state.years * 12;
     const need = needAt(state.monthly, rate, state.real ? 0 : state.infl, state.real ? 0 : n);
     const stop = pv == null ? "缺資料，先不算" : !bt ? "歷史資料讀不到，先不算" : null;
     // N 年後的名目目標（跟原本一樣：每個月跟著通膨長）
     const target = needAt(state.monthly, rate, state.infl, n);
-    let reachV = stop, payV = stop, hitV = stop, rolling = null;
+    let reachV = [stop], payV = [stop], hitV = [stop], past = null;
     if (!stop) {
       const ga = growthFor(n);
       reachV = spread(reachFor(rate), monthsText);
       payV = spread(requiredMonthly(ga, pv, target), wan);
-      hitV = pct(hitProbability(ga, pv, state.pmt, target) * 100, 1, false);
+      hitV = [[hitProbability(ga, pv, state.pmt, target) * 100, percent]];
       // N 年不超過歷史長度而且起點夠多，才列「歷史上真的發生過」
-      const roll = state.years <= bt.years ? rollingRequired(rets, n, pv, target) : null;
-      if (roll && roll.count > 0 && !roll.small) {
-        rolling = el("p", { class: "tiny" }, `歷史上真的發生過（${roll.count} 個起點，每個都從某個月開始連續 ${state.years} 年）：每月要投，`
-          + `最差 ${wan(roll.worst.value)}（${ymText(roll.worst.start)} 開始）、中位數 ${wan(roll.median)}、最好 ${wan(roll.best.value)}（${ymText(roll.best.start)} 開始）。`);
+      const r = state.years <= bt.years ? rollingRequired(rets, n, pv, target) : null;
+      if (r && r.count > 0 && !r.small) {
+        past = [`歷史上真的發生過（${r.count} 個起點，每個都從某個月開始連續 ${state.years} 年）：每月要投，最差 `, [r.worst.value, wan],
+          `（${ymText(r.worst.start)} 開始）、中位數 `, [r.median, wan], "、最好 ", [r.best.value, wan], `（${ymText(r.best.start)} 開始）。`];
       }
     }
-    return el("div", { class: "pos" }, title, el("div", { class: "pos-grid" },
-      cell(state.real ? "需要本金（今天的購買力）" : `需要本金（${state.years} 年後名目）`, wan(need)),
-      cell("多久存到", reachV),
-      cell(`${state.years} 年存到，每月要投`, payV),
-      cell(`照現在每月投 ${twd(state.pmt)}，${state.years} 年內達標的機率`, hitV)), rolling);
+    row.mode(true, !!past);
+    const labels = [state.real ? "需要本金（今天的購買力）" : `需要本金（${state.years} 年後名目）`, "多久存到",
+      `${state.years} 年存到，每月要投`, `照現在每月投 ${twd(state.pmt)}，${state.years} 年內達標的機率`];
+    [[[need, wan]], reachV, payV, hitV].forEach((parts, i) => {
+      row.cells[i].k.textContent = labels[i];
+      row.cells[i].v.set(parts);
+    });
+    if (past) row.past.set(past);
+    return undefined;
   };
   const unit = () => (state.real ? "本金是今天的購買力（實質）" : `本金是 ${state.years} 年後的名目金額（照年通膨 ${(state.infl * 100).toFixed(1)}% 換算）`);
 
+  const inflation = liveText("p", { class: "small" }, "calc.fire.inflation");
+  const beyond = bt ? slotFor(beyondNote(bt)) : null;
+  const missingNote = el("span");
+  const missing = slotFor(notice("warn", missingNote));
+  const ruleHow = el("p", { class: "tiny" }), cutHow = el("p", { class: "tiny" });
   const draw = () => {
     const wy = weightedYield(etfs, state.w);
     const later = Math.pow(1 + state.infl, state.years);
-    // replaceChildren 會把 false 與陣列變成文字：先攤平、濾掉條件式的 false
-    outBox.replaceChildren(...[
-      el("p", { class: "small" }, `通膨是假設、不是預測：年 ${(state.infl * 100).toFixed(1)}% 的話，今天每月 ${twd(state.monthly)} 的購買力，`
-        + `${state.years} 年後每月要 ${twd(state.monthly * later)}（名目）。`),
-      bt && state.years > bt.years && beyondNote(bt),
-      el("h3", {}, "退休可持續提領（4% 法則）"),
-      FIRE_RULES.map(([r, label, sub]) => row(`提領率 ${label}`, sub, r)),
-      el("p", { class: "tiny" }, `口徑：每月想領的是稅前金額；${unit()}；每月要投是名目的固定金額。提領率是退休第一年領起始資產的比例，之後每年照通膨調整領的金額。`
-        + "「多久存到」「每月要投」用加權報酬指數的歷史回測抽樣推估，寫成「中間（偏好的情況、偏差的情況）」：偏好的情況是 2,000 條路徑裡第 10 百分位（投得少、存得快），"
-        + "偏差的情況是第 90 百分位；目標金額每年照通膨變大。"),
-      el("h3", {}, "以歷史配息率估算的稅前現金流（高股息 ETF）"),
-      wy.missing.length > 0 && notice("warn", `${wy.missing.join("、")} 沒有近 12 個月的配息率，`
-        + (wy.used.length ? `下面只用 ${wy.used.join("、")} 算，不是三檔的完整組合。` : "先不算。")),
-      FIRE_CUTS.map(([cut, label]) => row(label, isNum(wy.yield) ? `配息率 ${pct(wy.yield * (1 - cut) * 100, 2, false)}` : null, isNum(wy.yield) ? wy.yield * (1 - cut) : null)),
-      el("p", { class: "tiny" }, `口徑：配息率是稅前、名目（近 12 個月配息 ÷ 最新收盤）；${unit()}；每月要投是名目的固定金額。`
-        + "用今天的購買力表示時，等於假設配息會跟著通膨增加；配息金額如果不變，"
-        + `${state.years} 年後的購買力只剩約 ${Math.round((1 / later) * 100)}%。股價下跌時，用現價當分母的配息率會變高，看起來需要的本金變少，這不代表比較安全。`)].flat().filter(Boolean));
+    inflation.set([`通膨是假設、不是預測：年 ${(state.infl * 100).toFixed(1)}% 的話，今天每月 ${twd(state.monthly)} 的購買力，${state.years} 年後每月要 `,
+      [state.monthly * later, twd], "（名目）。"]);
+    beyond?.show(state.years > bt.years);
+    FIRE_RULES.forEach(([r, , sub], i) => {
+      ruleRows[i].sub(sub);
+      fill(ruleRows[i], r);
+    });
+    missing.show(wy.missing.length > 0);
+    missingNote.textContent = `${wy.missing.join("、")} 沒有近 12 個月的配息率，${wy.used.length ? `下面只用 ${wy.used.join("、")} 算，不是三檔的完整組合。` : "先不算。"}`;
+    FIRE_CUTS.forEach(([cut], i) => {
+      cutRows[i].sub(isNum(wy.yield) ? `配息率 ${pct(wy.yield * (1 - cut) * 100, 2, false)}` : null);
+      fill(cutRows[i], isNum(wy.yield) ? wy.yield * (1 - cut) : null);
+    });
+    ruleHow.textContent = `口徑：每月想領的是稅前金額；${unit()}；每月要投是名目的固定金額。提領率是退休第一年領起始資產的比例，之後每年照通膨調整領的金額。`
+      + "「多久存到」「每月要投」用加權報酬指數的歷史回測抽樣推估，寫成「中間（偏好的情況、偏差的情況）」：偏好的情況是 2,000 條路徑裡第 10 百分位（投得少、存得快），"
+      + "偏差的情況是第 90 百分位；目標金額每年照通膨變大。";
+    cutHow.textContent = `口徑：配息率是稅前、名目（近 12 個月配息 ÷ 最新收盤）；${unit()}；每月要投是名目的固定金額。`
+      + "用今天的購買力表示時，等於假設配息會跟著通膨增加；配息金額如果不變，"
+      + `${state.years} 年後的購買力只剩約 ${Math.round((1 / later) * 100)}%。股價下跌時，用現價當分母的配息率會變高，看起來需要的本金變少，這不代表比較安全。`;
   };
+  const started = performance.now();
   draw();
-  const set = (k) => (v) => {
-    state[k] = v;
+  const first = performance.now() - started; // 第一次算多久：想領、投入、通膨這三個滑桿跟它差不多重
+  const heavy = { signal: life.signal, apply: draw, cost: first }, light = { signal: life.signal, apply: draw };
+  const set = (key) => (v) => { state[key] = k[key] = v; };
+  const modes = segmented([["real", "今天的購買力"], ["nominal", "未來的名目金額"]], state.real ? "real" : "nominal", (key) => {
+    state.real = k.real = key === "real";
     draw();
-  };
-  const modes = el("div", { class: "chips", role: "group", "aria-label": "本金的表示方式" },
-    [[true, "今天的購買力"], [false, "未來的名目金額"]].map(([v, label]) => {
-      const b = el("button", { class: "chip", type: "button", "aria-pressed": String(v === state.real) }, label);
-      b.addEventListener("click", () => {
-        state.real = v;
-        for (const x of modes.children) x.setAttribute("aria-pressed", String(x === b));
-        draw();
-      });
-      return b;
-    }));
+  }, "本金的表示方式", { signal: life.signal });
   const okEtfs = etfs.filter((x) => isNum(x.yield));
-  return card("財富自由試算",
+  const c = card("財富自由試算",
     el("p", {}, "用加權報酬指數的歷史回測推算，不是預測。"),
-    range("每月想領（今天的錢，稅前）", { min: 30000, max: 300000, step: 10000, value: state.monthly, fmt: (v) => twd(v) }, set("monthly")),
-    range("每月投入", { min: 0, max: 30000, step: 500, value: state.pmt, fmt: (v) => twd(v) }, set("pmt")),
-    range("幾年存到", { min: 5, max: 30, step: 1, value: state.years, fmt: (v) => `${v} 年` }, set("years")),
-    range("年通膨（假設）", { min: 0, max: 5, step: 0.5, value: state.infl * 100, fmt: (v) => `${v.toFixed(1)}%` }, (v) => set("infl")(v / 100)),
-    el("div", { class: "row" }, el("span", { class: "small" }, "本金用："), modes),
+    range("每月想領（今天的錢，稅前）", { min: 30000, max: 300000, step: 10000, value: state.monthly, fmt: (v) => twd(v) }, set("monthly"), heavy),
+    range("每月投入", { min: 0, max: 30000, step: 500, value: state.pmt, fmt: (v) => twd(v) }, set("pmt"), heavy),
+    range("幾年存到", { min: 5, max: 30, step: 1, value: state.years, fmt: (v) => `${v} 年` }, set("years"), light),
+    range("年通膨（假設）", { min: 0, max: 5, step: 0.5, value: state.infl * 100, fmt: (v) => `${v.toFixed(1)}%` }, (v) => set("infl")(v / 100), heavy),
+    el("div", { class: "row calc-modes" }, el("span", { class: "small" }, "本金用："), modes),
     !tot.complete && partialNotice(tot, "「需要本金」照算，「多久存到」和「每月要投」要從完整的總資產開始，所以先不算"),
     !bt && notice("warn", "加權報酬指數的歷史資料讀不到，「多久存到」「每月要投」「達標機率」先不算；重新整理再試一次。"),
-    outBox,
-    el("h3", {}, "高股息 ETF 近 12 個月配息（比例可調）"),
-    okEtfs.length ? okEtfs.map((x) => range(`${x.code} ${NAMES[x.code] || ""}：配息率 ${pct(x.yield * 100, 2, false)}（${x.n} 次 ${x.ttm} 元／${shortDate(x.date)} 收盤 ${x.close}）`,
-      { min: 0, max: 100, step: 10, value: 100, fmt: (v) => `比重 ${v}` }, (v) => { state.w[x.code] = v / 100; draw(); }))
+    inflation,
+    beyond?.here(),
+    el("h3", {}, "退休可持續提領（4% 法則）"),
+    ruleRows.map((r) => r.node),
+    fold("這三列怎麼算", ruleHow),
+    el("h3", {}, "以歷史配息率估算的稅前現金流（高股息 ETF）"),
+    missing.here(),
+    cutRows.map((r) => r.node),
+    fold("這三列怎麼算", cutHow),
+    okEtfs.length ? fold("高股息 ETF 近 12 個月配息（比例可調）", okEtfs.map((x) => el("div", { class: "etf-row" },
+      range(`${x.code} ${NAMES[x.code] || ""}：配息率 ${pct(x.yield * 100, 2, false)}`,
+        { min: 0, max: 100, step: 10, value: Math.round(state.w[x.code] * 100), fmt: (v) => `比重 ${v}` }, (v) => { state.w[x.code] = k.w[x.code] = v / 100; }, light),
+      el("p", { class: "tiny" }, `${x.n} 次 ${x.ttm} 元／${shortDate(x.date)} 收盤 ${x.close}`))))
       : notice("info", div ? "高股息 ETF 沒有配息資料。" : "高股息 ETF 配息資料讀不到。"),
-    el("ul", { class: "notes" },
-      el("li", {}, "這兩種算法回答的是不同問題：配息率是過去 1 年的現金配息 ÷ 現在的股價，不保證會維持，也不等於能長期維持購買力的提領率；兩者不能直接比誰需要的本金少。"),
-      el("li", {}, "配息的數字都是稅前。ETF 的收益分配可能來自股利、利息、資本利得或收益平準金等不同組成，要繳多少所得稅和二代健保補充保費，要看每次配息的實際組成和你自己的條件（例如單次金額、投保身分），這裡不精算。"),
-      el("li", {}, "配息不是多出來的錢：除息當天股價會扣掉配息金額。"),
-      el("li", {}, "4% 法則（Bengen 1994）：退休第一年提領起始資產的 4%，之後每年照通膨調整這個金額（不是每年重新領當時餘額的 4%）。這是用美國股債歷史資料、30 年退休期做的研究，不保證未來，也不是提領建議；3.5%、3% 是退休更久或更保守時的情境假設。"),
-      el("li", {}, pv == null ? "這是試算，不是投資建議。"
-        : `從目前總資產 ${twd(pv)} 開始試算；每月投入預設是這個月的定投金額${depositNote(dep)}，可用滑桿改。這是試算，不是投資建議。`)),
-    bt && backtestNotes(bt,
-      `「偏好、中間、偏差」是抽樣推估：從這段月報酬隨機接出 ${SAMPLE_PATHS.toLocaleString("en-US")} 條路徑（每次連續取 12 個月、超過結尾就接回開頭）。`
-        + "每月要投與達標機率看每條路徑在你選的年數結束時的結果；多久存到是每條路徑照現在的每月投入一個月一個月往下跑到達標為止，最長 100 年，到不了記成「100 年以上」；"
-        + "取第 10、50、90 百分位。亂數種子固定，同樣的輸入每次結果相同。"),
-    el("p", { class: "tiny" }, "官方說明（2026/11/07 查核網址）：",
-      extLink(LINKS.twseDividend, "證交所 ETF 配息清單"), "（每檔的收益分配標準與歷次配息）、",
-      extLink(LINKS.nhi, "健保署補充保險費計算公式"), "（股利、利息所得的門檻、上限與例外）、",
-      extLink(LINKS.bengen, "Bengen 原始研究（重刊）"), "。"));
+    el("p", { class: "small" }, pv == null ? "這是試算，不是投資建議。"
+      : `從目前總資產 ${twd(pv)} 開始試算；每月投入預設是這個月的定投金額${depositNote(dep)}，可用滑桿改。這是試算，不是投資建議。`),
+    fold("稅、限制與官方說明", [
+      el("ul", { class: "notes" },
+        el("li", {}, "這兩種算法回答的是不同問題：配息率是過去 1 年的現金配息 ÷ 現在的股價，不保證會維持，也不等於能長期維持購買力的提領率；兩者不能直接比誰需要的本金少。"),
+        el("li", {}, "配息的數字都是稅前。ETF 的收益分配可能來自股利、利息、資本利得或收益平準金等不同組成，要繳多少所得稅和二代健保補充保費，要看每次配息的實際組成和你自己的條件（例如單次金額、投保身分），這裡不精算。"),
+        el("li", {}, "配息不是多出來的錢：除息當天股價會扣掉配息金額。"),
+        el("li", {}, "4% 法則（Bengen 1994）：退休第一年提領起始資產的 4%，之後每年照通膨調整這個金額（不是每年重新領當時餘額的 4%）。這是用美國股債歷史資料、30 年退休期做的研究，不保證未來，也不是提領建議；3.5%、3% 是退休更久或更保守時的情境假設。")),
+      bt && backtestNotes(bt,
+        `「偏好、中間、偏差」是抽樣推估：從這段月報酬隨機接出 ${SAMPLE_PATHS.toLocaleString("en-US")} 條路徑（每次連續取 12 個月、超過結尾就接回開頭）。`
+          + "每月要投與達標機率看每條路徑在你選的年數結束時的結果；多久存到是每條路徑照現在的每月投入一個月一個月往下跑到達標為止，最長 100 年，到不了記成「100 年以上」；"
+          + "取第 10、50、90 百分位。亂數種子固定，同樣的輸入每次結果相同。"),
+      el("p", { class: "tiny" }, "官方說明（2026/11/07 查核網址）：",
+        extLink(LINKS.twseDividend, "證交所 ETF 配息清單"), "（每檔的收益分配標準與歷次配息）、",
+        extLink(LINKS.nhi, "健保署補充保險費計算公式"), "（股利、利息所得的門檻、上限與例外）、",
+        extLink(LINKS.bengen, "Bengen 原始研究（重刊）"), "。"),
+    ]));
+  c._dispose = () => retireLife(life);
+  return c;
 }
 
 // ── 生命週期試算（docs/FUNDS_BACKTEST.md 第三部分）──
@@ -565,7 +716,7 @@ export const LIFE_CHART_HEADROOM = 1.5;
 export const lifeChartMax = (rows) => Math.min(Math.max(...rows.flatMap((x) => x.line)), Math.max(...rows[1].line) * LIFE_CHART_HEADROOM);
 const clampSpend = (v) => Math.min(SPEND_RANGE.max, Math.max(SPEND_RANGE.min, Math.floor(v / SPEND_RANGE.step) * SPEND_RANGE.step));
 
-async function lifeCard() {
+async function lifeCard({ signal }) {
   const tot = await totalAssets();
   if (!tot.complete) return card("生命週期試算", partialNotice(tot, "生命週期試算要從完整的總資產開始，所以先不算"));
   const pv = tot.value;
@@ -573,7 +724,9 @@ async function lifeCard() {
   const rets = series ? monthlyReturns(series) : [];
   const bt = series && rets.length ? describeBacktest(series) : null;
   if (!bt) return card("生命週期試算", notice("warn", "加權報酬指數的歷史資料讀不到，這張卡先不算；重新整理再試一次。"));
-  const state = { ages: lifeSaved(), pmt: dep.amount, infl: FIRE_INFL, spend: 0, touched: false };
+  const life = lifetime(signal);
+  const k = kept.life;
+  const state = { ages: lifeSaved(), pmt: k.pmt ?? dep.amount, infl: k.infl ?? FIRE_INFL, spend: k.spend ?? 0, touched: k.spend != null };
   const span = () => lifecycleSpan(state.ages.now, state.ages.retire, state.ages.life);
   // 每月可花只跟年齡、每月投入、通膨有關：拉「退休後每月花費」滑桿時不重抽
   let cache = null;
@@ -582,67 +735,83 @@ async function lifeCard() {
     if (cache?.key !== key) cache = { key, res: lifecycleSpend(rets, { pv, pmt: state.pmt, infl: state.infl, S: sp.S, D: sp.D }) };
     return cache.res;
   };
-  const first = span();
-  state.spend = first ? clampSpend(spendFor(first).spend.p50) : 30000;
+  if (!state.touched) {
+    const sp = span();
+    state.spend = sp ? clampSpend(spendFor(sp).spend.p50) : 30000;
+  }
 
-  const top = el("div"), bottom = el("div"), notes = el("div");
-  const ageRange = (label, k) => range(label, { min: LIFE_AGES[k][0], max: LIFE_AGES[k][1], step: 1, value: state.ages[k], fmt: (v) => `${v} 歲` },
-    (v) => {
-      state.ages[k] = v;
-      store("life.ages", state.ages);
-      draw();
-    });
-  const spendRange = range("退休後每月花費（今天的錢）", { ...SPEND_RANGE, value: state.spend, fmt: (v) => twd(v) },
-    (v) => {
-      state.spend = v;
-      state.touched = true;
-      draw();
-    });
-  const spendInput = spendRange.querySelector("input"), spendOut = spendRange.querySelector("output");
-  const setSpend = (v) => {
-    state.spend = v;
-    spendInput.value = v;
-    spendOut.textContent = twd(v);
-  };
+  // 上半（退休時的資產、每月可花）、下半（撐不撐得到、圖）、說明：節點建一次，之後只改字
+  const atRetire = el("h3"), canSpend = el("h3");
+  const retireScen = PCT_ROWS.map(([p, label]) => scenItem(label, `calc.life.retire.${p}`, false));
+  const spendScen = PCT_ROWS.map(([p, label]) => scenItem(label, `calc.life.spend.${p}`, false));
+  const nominal = liveText("p", { class: "small" }, "calc.life.nominal");
+  const topNodes = [atRetire, el("div", { class: "scen three" }, retireScen.map((x) => x.node)), nominal,
+    canSpend, el("div", { class: "scen three" }, spendScen.map((x) => x.node))];
+  const survive = liveText("p", { class: "small" }, "calc.life.survive");
+  const depleted = el("p", { class: "small" });
+  const chartBox = el("div", { class: "calc-chart" });
+  const clipText = el("p", { class: "tiny" });
+  const clipNote = slotFor(clipText);
+  const top = el("div"), bottom = el("div");
+  const warn = el("div", { role: "status" }); // 一直留在版面上：拉滑桿時才冒出來的警告，讀屏念得到
+  const notes = fold(NOTES_TITLE, []);
+  const notesBody = notes.querySelector(".fold-in");
+  const notesSlot = slotFor(notes);
 
-  const scen = (vals, fmt = wan) => el("div", { class: "scen" }, PCT_ROWS.map(([k, label, cls]) => el("div", { class: `scen-item ${cls}` },
-    el("div", { class: "tiny" }, label), el("div", { class: "scen-v" }, fmt(vals[k])))));
+  let chart = null, model = null, valid = null;
   const draw = () => {
-    const { now, retire, life } = state.ages;
+    const { now, retire, life: end } = state.ages;
     const sp = span();
     if (!sp) {
-      top.replaceChildren(notice("warn", retire <= now ? "退休年齡要大於現在年齡。" : "預期壽命要大於退休年齡。", "（已經退休的情況這一版不處理。）"));
+      valid = false;
+      disposeChart(chart);
+      chart = null;
+      chartBox.replaceChildren();
+      const message = `${retire <= now ? "退休年齡要大於現在年齡。" : "預期壽命要大於退休年齡。"}（已經退休的情況這一版不處理。）`;
+      if (warn.textContent !== message) warn.replaceChildren(notice("warn", message)); // 同一句不重念
+      top.replaceChildren();
       bottom.replaceChildren();
-      notes.replaceChildren();
+      notesSlot.show(false);
       return;
     }
     const spend = spendFor(sp);
-    if (!state.touched) setSpend(clampSpend(spend.spend.p50)); // 還沒動過花費滑桿：跟著每月可花的中間值
+    if (!state.touched) {
+      state.spend = clampSpend(spend.spend.p50); // 還沒動過花費滑桿：跟著每月可花的中間值
+      spendRange.set(state.spend);
+    }
     const W = state.spend;
     const run = lifecycleRun(rets, { pv, pmt: state.pmt, infl: state.infl, S: sp.S, D: sp.D, W });
-    top.replaceChildren(
-      el("h3", {}, `退休時（${retire} 歲）的資產（今天的購買力）`),
-      scen(spend.retire),
-      el("p", { class: "small" }, `中間情況換成 ${retire} 歲當時的錢約 ${wan(spend.retireNominal.p50)}。`),
-      el("h3", {}, `退休後每月可花（花到 ${life} 歲剛好用完，今天的錢）`),
-      scen(spend.spend, (v) => twd(v)));
-    const when = (m) => (m == null ? `撐到 ${life} 歲還有剩` : `約 ${now + Math.floor(m / 12)} 歲用完`);
-    const rows = PCT_ROWS.map(([k, label, cls]) => ({ label, cls, line: run.yearly.map((y) => y[k]), v: run.yearly.at(-1)[k] }));
+    const rows = PCT_ROWS.map(([p, label]) => ({ label, line: run.yearly.map((y) => y[p]), v: run.yearly.at(-1)[p] }));
     const max = lifeChartMax(rows);
+    model = { rows, now, retire, life: end, max };
+    if (valid !== true) {
+      valid = true;
+      warn.replaceChildren();
+      top.replaceChildren(...topNodes);
+      bottom.replaceChildren(survive, depleted, chartBox, ...clipNote.here());
+    }
+    atRetire.textContent = `退休時（${retire} 歲）的資產（今天的購買力）`;
+    canSpend.textContent = `退休後每月可花（花到 ${end} 歲剛好用完，今天的錢）`;
+    PCT_ROWS.forEach(([p], i) => {
+      retireScen[i].value.set([[spend.retire[p], wan]]);
+      spendScen[i].value.set([[spend.spend[p], twd]]);
+    });
+    nominal.set([`中間情況換成 ${retire} 歲當時的錢約 `, [spend.retireNominal.p50, wan], "。"]);
+    survive.set([`照每月花 ${twd(W)}，錢撐到 ${end} 歲的機率 `, [run.survive * 100, percent],
+      `（${int(run.paths)} 條路徑裡有 ${int(Math.round(run.survive * run.paths))} 條）。`]);
+    const when = (m) => (m == null ? `撐到 ${end} 歲還有剩` : `約 ${now + Math.floor(m / 12)} 歲用完`);
+    depleted.textContent = `偏差的情況（第 10 百分位）${when(run.depleted.p10)}、中間${when(run.depleted.p50)}。`;
+    if (chart) chart.update();
+    else {
+      chart = chartOf("一輩子的資產推算", () => lifeData(model.rows, model), LIFE_X, life.signal);
+      chartBox.replaceChildren(chart.legend, chart.node, chart.table);
+    }
     const high = rows.at(-1); // 偏好的情況
-    const clipped = Math.max(...high.line) > max;
-    const atRetire = sp.S / 12;
-    bottom.replaceChildren(
-      el("p", { class: "small" }, `照每月花 ${twd(W)}，錢撐到 ${life} 歲的機率 ${pct(run.survive * 100, 1, false)}（${int(run.paths)} 條路徑裡有 ${int(Math.round(run.survive * run.paths))} 條）。`),
-      el("p", { class: "small" }, `偏差的情況（第 10 百分位）${when(run.depleted.p10)}、中間${when(run.depleted.p50)}。`),
-      futureChart(state, rows, {
-        years: life - now, max, clip: true, left: `${now} 歲`, right: `${life} 歲`, retire: atRetire, dedupe: true,
-        aria: `${now} 歲到 ${life} 歲的資產（今天的購買力），${retire} 歲退休。`
-          + rows.map((x) => `${x.label}：退休時 ${wan(x.line[atRetire])}、${life} 歲 ${wan(x.v)}`).join("、"),
-      }),
-      ...(clipped ? [el("p", { class: "tiny" }, `圖的高度配合中間的情況；偏好的情況超出的部分沒畫出來，${life} 歲約 ${wan(high.v)}（今天的錢）。`)] : []));
-    notes.replaceChildren(backtestNotes(bt,
-      `「偏差、中間、偏好」是抽樣推估：從這段月報酬隨機接出每條都是從現在（${now} 歲）到預期壽命（${life} 歲）、共 ${sp.N} 個月的路徑（每次連續取 12 個月、超過結尾就接回開頭），共 ${SAMPLE_PATHS.toLocaleString("en-US")} 條，`
+    clipNote.show(Math.max(...high.line) > max);
+    clipText.textContent = `圖的高度配合中間的情況；偏好的情況超出的部分沒畫出來，${end} 歲約 ${wan(high.v)}（今天的錢）。`;
+    notesSlot.show(true);
+    notesBody.replaceChildren(backtestNotes(bt,
+      `「偏差、中間、偏好」是抽樣推估：從這段月報酬隨機接出每條都是從現在（${now} 歲）到預期壽命（${end} 歲）、共 ${sp.N} 個月的路徑（每次連續取 12 個月、超過結尾就接回開頭），共 ${SAMPLE_PATHS.toLocaleString("en-US")} 條，`
         + "取第 10、50、90 百分位；亂數種子固定，同樣的輸入每次結果相同。「每月可花」是每條路徑剛好花到預期壽命用完的每月花費；偏差的情況（第 10 百分位）是只能花比較少。",
       ["一輩子的長度遠超過歷史，結果是把約 24 年的歷史重新排列接長，參考價值比「N 年後」更低。",
         "退休後仍假設全部放在股票（加權報酬指數）；實際上多數人退休後會降低股票比重，波動與結果都會不同。",
@@ -652,22 +821,32 @@ async function lifeCard() {
         "投入與提領都假設在月底；沒有算提領時的稅與費用。"],
       { realInfl: state.infl }));
   };
+  const started = performance.now();
+  const heavy = { signal: life.signal, apply: () => draw(), cost: 0 };
+  const light = { signal: life.signal, apply: () => draw() };
+  const spendRange = range("退休後每月花費（今天的錢）", { ...SPEND_RANGE, value: state.spend, fmt: (v) => twd(v) },
+    (v) => {
+      state.spend = k.spend = v;
+      state.touched = true;
+    }, light);
+  draw();
+  heavy.cost = performance.now() - started;
+  const ageRange = (label, key) => range(label, { min: LIFE_AGES[key][0], max: LIFE_AGES[key][1], step: 1, value: state.ages[key], fmt: (v) => `${v} 歲` },
+    (v) => {
+      state.ages[key] = v;
+      store("life.ages", state.ages);
+    }, heavy);
   const c = card("生命週期試算",
     el("p", {}, "用加權報酬指數的歷史回測推算，不是預測。"),
     ageRange("現在年齡", "now"), ageRange("退休年齡", "retire"), ageRange("預期壽命", "life"),
-    range("每月投入（到退休為止）", { min: 0, max: 30000, step: 500, value: state.pmt, fmt: (v) => twd(v) }, (v) => {
-      state.pmt = v;
-      draw();
-    }),
-    range("年通膨（假設）", { min: 0, max: 5, step: 0.5, value: state.infl * 100, fmt: (v) => `${v.toFixed(1)}%` }, (v) => {
-      state.infl = v / 100;
-      draw();
-    }),
+    range("每月投入（到退休為止）", { min: 0, max: 30000, step: 500, value: state.pmt, fmt: (v) => twd(v) }, (v) => { state.pmt = k.pmt = v; }, heavy),
+    range("年通膨（假設）", { min: 0, max: 5, step: 0.5, value: state.infl * 100, fmt: (v) => `${v.toFixed(1)}%` }, (v) => { state.infl = k.infl = v / 100; }, heavy),
     el("p", { class: "tiny" }, `年齡只存在這台裝置的瀏覽器，不會送到任何地方。從目前總資產 ${twd(pv)} 開始；每月投入預設是這個月的定投金額${depositNote(dep)}。`),
+    warn,
     top,
     spendRange,
     bottom,
-    notes);
-  draw();
+    notesSlot.here());
+  c._dispose = () => retireLife(life);
   return c;
 }
