@@ -4,7 +4,7 @@
 import { loadNewsView, sentimentParts, firstSentence, TIER_LABEL, SECTIONS, sectionOf, newsWhen, laterNsf } from "../news.js";
 import { loadFearGreed, loadTopics, loadHeadlines, loadNsf, loadIndex, loadCalendar } from "../data.js";
 import { cnnReading, gaugeBlock, pocketBlock } from "../gauge.js";
-import { el, taipeiTime, shortDate, taipeiToday, extLink, daysBetween, int, pct, twd, tone, sfix } from "../fmt.js";
+import { el, taipeiTime, shortDate, taipeiToday, extLink, daysBetween, int, pct, twd, tone, sfix, slashDates } from "../fmt.js";
 import { slot, card, pageHeader, notice } from "../ui.js";
 import { DROPPED } from "../config.js";
 import { TABS, holdTags, sortItems, hotList, nsfNews, nsfStatus, nsfDecisionNews, ago, timeOf, foldKind, VOO_KIND_LABEL } from "../headlines.js";
@@ -116,7 +116,7 @@ async function nsfView() {
       el("h3", {}, "官方公告（財政部・國安基金新聞稿）"),
       official.length ? el("ul", { class: "nsf-list" }, official.slice(0, 3).map((x) => el("li", {},
         el("span", { class: "mini hold" }, "官方"), " ", ext(x.link, x.title),
-        el("span", { class: "k" }, `${x.date}${fresh(x.date) ? "・兩週內" : ""}`))))
+        el("span", { class: "k" }, `${slashDates(x.date)}${fresh(x.date) ? "・2 週內" : ""}`))))
         : el("p", { class: "muted small" }, nsfR.status === "rejected" ? "讀不到財政部的國安基金新聞稿。" : "沒有公告。"),
       el("p", { class: "tiny" }, ext(NSF_LIST, "財政部「國家金融安定基金訊息」全部公告 ↗")),
       el("h3", {}, "主要媒體怎麼報（最近 72 小時）"),
@@ -181,7 +181,7 @@ async function weekUnits({ doc, hist }) {
   const last = hist.dates.at(-1), from = weekStart(hist.dates);
   if (from >= last || doc.date !== last || !(doc.units > 0)) return { from, a: null, b: null, why: "最新一天沒有流通單位數" };
   const a = await loadUnitsOn(doc.code || "00981A", from).catch((e) => ({ error: e.message }));
-  return { from, a: a?.units ?? null, b: doc.units, why: a?.error ? `讀不到 ${shortDate(from)} 的流通單位數（${a.error}）` : a ? null : `${shortDate(from)} 沒有流通單位數的紀錄` };
+  return { from, a: a?.units ?? null, b: doc.units, why: a?.error ? `讀不到 ${shortDate(from)} 的流通單位數：${a.error}` : a ? null : `${shortDate(from)} 沒有流通單位數的紀錄` };
 }
 
 const sp = (v) => `${sfix(v, 0)}%`;
@@ -261,7 +261,7 @@ function indexFund({ doc, hist }, calR, today) {
 // 你的台股實際押在哪些公司：ETF 市值 × 成分股權重
 function exposure(pR, funds) {
   const head = el("b", {}, "你的台股實際押在哪些公司");
-  if (pR.status === "rejected") return el("div", { class: "ai" }, head, `讀不到帳本持倉（${pR.reason?.message || "未知原因"}），算不出來。`);
+  if (pR.status === "rejected") return el("div", { class: "ai" }, head, `讀不到帳本持倉：${pR.reason?.message || "未知原因"}。算不出來。`);
   const lt = lookThrough(pR.value.positions, funds, FUND_CODES);
   if (lt.missing) return el("div", { class: "ai" }, head, `讀不到 ${lt.missing.join("、")} 的持股，先不算。`);
   if (!lt.total) return el("div", { class: "ai" }, head, "帳本沒有台股持倉。");
@@ -412,7 +412,7 @@ async function moreView() {
       el("div", { class: "sent-grid" },
         el("div", { class: "fg-pair" },
           fg ? gaugeBlock("CNN 恐懼貪婪（美股）", `更新 ${taipeiTime(fg.time_utc)}`, cnnReading(fg), "沒有分數") : notice("err", "讀不到 CNN 恐懼貪婪"),
-          pocketBlock(v?.pocket, v ? null : "讀不到新聞分頁")),
+          pocketBlock(v?.pocket, v ? null : "新聞分頁沒有資料")),
         el("div", { class: "sent-line" }, sentiment.join("・"),
           el("div", { class: "tiny" }, "情緒只當參考。")))),
   ];
@@ -429,7 +429,7 @@ function topicTable(t) {
       el("thead", {}, el("tr", {}, ["主題", "24 小時", "7 天", "上升倍數"].map((h, i) => el("th", { class: i ? "r" : "" }, h)))),
       el("tbody", {}, list.map((x) => el("tr", {}, el("td", {}, x.label || x.topic), el("td", { class: "r" }, x.count_1d),
         el("td", { class: "r" }, x.count_7d), el("td", { class: "r" }, x.rise.toFixed(1))))))),
-    el("p", { class: "tiny" }, `${t.generated_at_taipei} 統計；歷史 ${t.days_available} 天（不足 30 天時上升倍數參考就好）。固定規則計數，不做預測。`));
+    el("p", { class: "tiny" }, `${slashDates(t.generated_at_taipei)} 統計；歷史 ${t.days_available} 天（不足 30 天時上升倍數參考就好）。固定規則計數，不做預測。`));
 }
 
 // 今天的重點與旗標（總覽也用）
@@ -468,7 +468,7 @@ export function highlightsCard(v, { title = "今天的重點", link = false, lat
     list, flags,
     w && el("p", { class: "tiny" }, `新聞晨報 ${w.at} 產生・資料日 ${w.day}${w.fresh ? "" : "（最近一份；晨報只在平日產生）"}`),
     by === "site" && el("p", { class: "tiny" }, "晨報還沒有「重點」列，先由網站依規則挑：非 none 旗標 → 持有標的、Tier 1～2 且已查證 → 必寫事項（保留一格）。"),
-    link && el("p", { class: "small" }, el("a", { href: "#/news" }, `看全部新聞（${v.events.length} 件）→`)));
+    link && el("p", { class: "small" }, el("a", { href: "#/news" }, `看全部新聞（${v.events.length} 件）`, el("span", { "aria-hidden": "true" }, " →"))));
 }
 
 // 「看明細」：晨報事件收在折疊區裡，先打開外層再打開這一則

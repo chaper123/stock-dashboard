@@ -10,7 +10,8 @@ import { dlist, tableRegion } from "./v2_parts.js";
 
 const name = (code) => NAMES[code] || "";
 const label = (code) => el("span", {}, el("strong", {}, code), name(code) ? ` ${name(code)}` : "");
-const money = (n) => (n == null ? "金額未公布" : String(n));
+// 「每單位 0.63 元」；金額沒有就寫「每單位還沒公布」
+const per = (unit, n, show) => (n == null ? `${unit}還沒公布` : `${unit} ${show(n)}`);
 
 // 一個標的一列：標的、估算金額、說明（除息日、每單位、發放日）
 function upcomingRow(it) {
@@ -18,17 +19,17 @@ function upcomingRow(it) {
   let what;
   let amount;
   if (it.status === "next") {
-    what = `${shortDate(it.exDate)} 除息，每單位 ${money(it.perUnit)}${it.perUnit == null ? "" : " 元"}・${it.payDate ? `${shortDate(it.payDate)} 發放` : "發放日還沒公布"}`;
+    what = `${shortDate(it.exDate)} 除息，${per("每單位", it.perUnit, (n) => `${n} 元`)}・${it.payDate ? `${shortDate(it.payDate)} 發放` : "發放日還沒公布"}`;
     amount = est(it.estimate);
   } else if (it.status === "est") {
-    const last = it.perUnit == null ? "上次金額未公布" : `上次每單位 ${it.perUnit} 元`;
+    const last = it.perUnit == null ? "上次金額還沒公布" : `上次每單位 ${it.perUnit} 元`;
     what = it.overdue ? `推估 ${shortDate(it.exDate)} 前後，還沒公告，${last}` : `約 ${shortDate(it.exDate)} 除息（推估，還沒公告），${last}`;
     amount = est(it.estimate);
   } else if (it.status === "paying") {
-    what = `已在 ${shortDate(it.exDate)} 除息，每單位 ${money(it.perUnit)}${it.perUnit == null ? "" : " 元"}・${it.payDate ? `${shortDate(it.payDate)} 發放` : "發放日還沒公布"}`;
+    what = `已在 ${shortDate(it.exDate)} 除息，${per("每單位", it.perUnit, (n) => `${n} 元`)}・${it.payDate ? `${shortDate(it.payDate)} 發放` : "發放日還沒公布"}`;
     amount = est(it.estimate);
   } else if (it.status === "usLast") {
-    what = `上次除息 ${shortDate(it.exDate)}，每股 ${it.perShare == null ? "金額未公布" : `US$${it.perShare}`}（約每季一次）`;
+    what = `上次除息 ${shortDate(it.exDate)}，${per("每股", it.perShare, (n) => `US$${n}`)}（約每季一次）`;
     amount = isNum(it.estimate) ? el("span", {}, `下次約 ${twd(it.estimate)}`, el("span", { class: "tag" }, "估算"))
       : el("span", { class: "muted" }, it.rate == null ? "匯率讀不到，沒算" : "金額還沒公布");
   } else {

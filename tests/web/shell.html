@@ -845,13 +845,13 @@ await atest("下拉：拉過門檻放手重新讀取一次；指示器「下拉�
   try {
     const target = plain();
     const small = await swipe(target, 0, 60, { release: false }); // 位移 25px：還沒到門檻
-    eq([small.mid.state, small.mid.text, small.mid.main], ["pull", "下拉重新整理", "translateY(25px)"], "拉一半");
+    eq([small.mid.state, small.mid.text, small.mid.main], ["pull", "下拉重新讀取", "translateY(25px)"], "拉一半");
     small.end();
     eq([$(".ptr").dataset.state, $("#main").style.transform, p.runs], ["idle", "", 0], "放手彈回");
     await sleep(300);
     const big = await swipe(target, 0, 300, { release: false }); // 位移上限 96px
     ok(big.prevented.at(-1) === true, "拉的時候要擋掉瀏覽器自己的動作");
-    eq([big.mid.state, big.mid.text, big.mid.o, big.mid.main], ["ready", "放開重新整理", "96px", "translateY(96px)"], "拉過門檻");
+    eq([big.mid.state, big.mid.text, big.mid.o, big.mid.main], ["ready", "放開重新讀取", "96px", "translateY(96px)"], "拉過門檻");
     big.end();
     eq($(".ptr").dataset.state, "loading");
     eq($(".ptr-txt").textContent, "重新讀取中…");

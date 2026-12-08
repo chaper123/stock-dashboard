@@ -323,7 +323,7 @@ export function render(root, ctx = {}) {
       el("h3", {}, "數據表（最近 20 個交易日）"),
       dataTable(model),
     ].filter(Boolean));
-    warn.replaceChildren(...[tradesError && notice("warn", `讀不到交易紀錄（${tradesError.message}），圖上沒有成交標記。`)].filter(Boolean));
+    warn.replaceChildren(...[tradesError && notice("warn", `讀不到交易紀錄：${tradesError.message}。圖上沒有成交標記。`)].filter(Boolean));
     kc.setModel(model, ind);
     frame();
     readout();

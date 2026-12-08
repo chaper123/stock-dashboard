@@ -237,12 +237,12 @@ export async function compareCard({ periods, signal }) {
   if (trOk) {
     series.tr = valuesAt(tr, dates);
     lastDay.tr = tr.at(-1).date;
-  } else problems.push(`加權報酬指數（${tr.message}）`);
+  } else problems.push(`加權報酬指數，${tr.message}`);
   const hasDiv = {};
   codes.forEach((c, i) => {
     const bars = etfBars[i];
     if (!Array.isArray(bars)) {
-      problems.push(`${c} 的日線（${bars.message}）`);
+      problems.push(`${c} 的日線，${bars.message}`);
       return;
     }
     const events = divs?.etfs?.[c]?.events || [];
@@ -374,7 +374,7 @@ export async function compareCard({ periods, signal }) {
       + `比較線可以選：加權報酬指數（含股利）、0050、009816、00981A；ETF 用收盤價加除息的現金股利逐日連乘（稅前），跟組合同一個算法。`
       + (noPayList.length ? `${noPayList.join("、")} 不配息，價格報酬就是總報酬。` : "")
       + (noDivList.length ? `${noDivList.join("、")} 沒有配息資料，只用價格，所以選項上標「（不含股利）」；之後有配息資料會自動算進來。` : "")
-      + `組合裡有美股，跟台股比較的差距也包含台美配置與匯率，不等於選股能力。算到 ${perf.last}。`)]),
+      + `組合裡有美股，跟台股比較的差距也包含台美配置與匯率，不等於選股能力。算到 ${ymd(perf.last)}。`)]),
     perfMethod(perf));
   periods.on(card, apply);
   card._dispose = () => periods.drop(card);
@@ -394,6 +394,6 @@ export function perfMethod(perf) {
       el("li", {}, "台股 ETF 股利：帳本「交易紀錄」只有買進、賣出，沒有記股利；這裡用 market-data 的配息資料（每單位現金）× 除息日前一天收盤時的持股，在除息日計入，稅前、未扣二代健保補充保費。", divLine),
       el("li", {}, "美股股利：market-data 的美股日線是 Yahoo 與 MoneyDJ 的收盤（只調整分割，不含股利），所以美股配息改看帳本「其他入帳」分頁——記了的配息（扣稅後實收的台幣）與手續費折抵算進報酬、損益與 XIRR，沒記的那幾天報酬會少算一點。"),
       el("li", {}, "估值時點：美股用不晚於當天日期的最後一個美國收盤（美國收盤在台北隔天清晨），乘當天（或之前最近一天）的美元兌台幣市場中間價；同一個日期的台股與美股收盤相差約 15 小時。帳本沒有台幣金額的美股買進，投入金額用買進當天的參考匯率換算。"),
-      el("li", {}, "XIRR：照每筆投入、拿回、股利的日期與金額，加上最後的收盤市值，算出的年化報酬；投資未滿一年時，年化會放大短期的漲跌。"),
+      el("li", {}, "XIRR：照每筆投入、拿回、股利的日期與金額，加上最後的收盤市值，算出的年化報酬；投資未滿 1 年時，年化會放大短期的漲跌。"),
       el("li", {}, "這是照上面的假設在瀏覽器算的，不是任何績效標準的符合聲明，也不是投資建議。")));
 }

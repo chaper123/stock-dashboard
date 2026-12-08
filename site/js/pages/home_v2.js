@@ -248,7 +248,7 @@ async function heroCard() {
         el("div", { class: "hero-label" }, partial ? "部分資產：有資料讀不到，這不是完整總額" : "投資帳戶（持倉市值＋可用資金）"),
         el("div", { class: `hero-value${partial ? " partial" : ""}`, "data-check": "total" }, money("hero.total", t.mvTwd + (pool || 0))),
         el("div", { class: "hero-day" }, "最近交易日 ", el("b", {}, delta("hero.day", t.dayChgTwd)))),
-      el("a", { class: "pill-link", href: "#/holdings" }, "持倉明細", el("span", { "aria-hidden": "true" }, " →"))),
+      el("a", { class: "pill-link", href: "#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " →"))),
     partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分（原因見持倉頁）。`),
     facts,
     status,
@@ -550,7 +550,7 @@ async function holdCard() {
   const comp = compbarEl(list.map((p) => ({ code: p.code, name: p.name, pct: share(p) })));
   const label = (t) => el("span", { class: "k" }, t);
   return el("section", { class: "card hov" },
-    head("持倉", el("a", { class: "more-link", href: "#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " ›"))),
+    head("持倉", el("a", { class: "more-link", href: "#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " →"))),
     comp,
     list.length ? [el("div", { class: "hold-head", "aria-hidden": "true" }, el("span", {}, "標的"), el("span", {}, "股數"), el("span", {}, "市值（台幣）"), el("span", {}, "未實現損益"), el("span", {}, "價格日期")),
       list.map((p) => el("a", { class: "hold-row", href: "#/holdings" },
@@ -610,7 +610,7 @@ async function eventsCard() {
       why ? line("為什麼", why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。")));
   };
   return el("section", { class: "card hov", id: "news" },
-    head(old ? `${w.name}的重點` : "今天的重點", more("#/news", old ? "全部新聞" : `全部新聞（${v.events.length} 件）`)), // 舊晨報的標題較長，件數會把手機標題擠成兩行
+    head(old ? `${w.name}的重點` : "今天的重點", more("#/news", old ? "看全部新聞" : `看全部新聞（${v.events.length} 件）`)), // 舊晨報的標題較長，件數會把手機標題擠成兩行
     old && el("p", { class: "ev-old" }, `${w.at} 寫的，「今天」指 ${shortDate(v.dataDate)}，不是現在。${kind === "closed" ? "晨報只在平日產生。" : ""}`),
     quiet && el("p", { class: "ev-lead ev-quiet" }, `${old ? "" : "今天 "}${all.length} 則都不用動作`),
     rest > 0 && el("p", { class: "ev-lead" }, `另有 ${rest} 則要做事，在新聞頁`),
@@ -676,8 +676,7 @@ async function macroCard() {
 }
 
 // ── 其他資訊：預設收合，內容打開才讀；標題旁固定顯示摘要膠囊，不是正常的預設展開 ──
-const PAGE = { analysis: "分析", charts: "K 線" };
-const dataPill = (kind) => [kind, { ok: "資料正常", closed: "資料正常", disabled: "資料正常", stale: "資料沿用", missing: "資料缺失", fail: "讀不到" }[kind]];
+const dataPill = (kind) => [kind, { ok: "資料已更新", closed: "資料已更新", disabled: "資料已更新", stale: "資料沿用", missing: "資料缺失", fail: "讀不到" }[kind]];
 // 台股收盤檔停在哪一天
 async function twSummary() {
   const [S, ix] = await Promise.all([loadStatus(), loadIndex("TAIEX")]);
@@ -697,27 +696,28 @@ async function riskFold() {
     mark.setAttribute("aria-hidden", "true");
     li.querySelector("strong")?.after(" ", el("span", { class: `lt-word lt-word-${kind}` }, LIGHT_WORD[kind]));
   }
-  const note = node.querySelector(".risk-list + .tiny");
-  if (note) note.textContent = "燈號只代表這幾條自訂條件有沒有觸發：✓ 沒觸發是評估過、沒觸發，不等於沒有風險；"
-    + "◐ 部分評估是沒觸發但只評估了部分條件；◌ 資料不足是資料不夠或讀不到。門檻是預設值，可以再調。";
   return node;
 }
+// R10：只說有沒有觸發、哪幾項沒有評估完整，不寫「正常」「安全」
+let riskGap = ""; // 收合區標題列也要寫是哪幾項
 async function riskSummary() {
   const risks = await loadRisks(await loadCheckup());
-  const lit = risks.filter((r) => r.light === "red" || r.light === "yellow").length;
-  if (lit) return ["stale", `${lit} 盞燈亮起`];
-  const unknown = risks.filter((r) => r.light === "gray" || r.light === "partial").length;
-  return unknown ? ["disabled", `沒有燈亮起，${unknown} 項沒評估完`] : ["ok", "正常"];
+  const n = (light) => risks.filter((r) => r.light === light).length;
+  const gray = n("gray"), partial = n("partial"), lit = n("red") + n("yellow");
+  riskGap = [gray && `${gray} 項資料不足`, partial && `${partial} 項部分評估`].filter(Boolean).join("、");
+  if (lit) return ["stale", `${lit} 項觸發`];
+  if (!riskGap) return ["ok", "沒有條件觸發"];
+  return ["disabled", gray === risks.length ? riskGap : `沒有條件觸發，${riskGap}`];
 }
 async function backgroundSummary() {
   const meta = await loadMeta();
   return dataPill(worst(["longterm/tw_business_cycle", "longterm/buffett_indicator"].map((k) => datasetKind(meta, k))));
 }
 const FOLDS = [
-  { id: "risk", title: "風險燈號", build: riskFold, summary: riskSummary, page: "analysis" },
-  { id: "market", title: "市場狀態", build: marketCard, summary: twSummary, page: "analysis" },
-  { id: "tw-intraday", title: "台股盤中", build: twCard, summary: twSummary, page: "charts" },
-  { id: "background", title: "市場背景（參考）", build: backgroundCard, summary: backgroundSummary, page: "analysis" },
+  { id: "risk", title: "風險燈號", build: riskFold, summary: riskSummary, go: ["analysis", "看風險燈號的完整分析"] },
+  { id: "market", title: "市場狀態", build: marketCard, summary: twSummary, go: ["analysis", "看分析頁"] },
+  { id: "tw-intraday", title: "台股盤中", build: twCard, summary: twSummary, go: ["charts", "看 K 線"] },
+  { id: "background", title: "市場背景（參考）", build: backgroundCard, summary: backgroundSummary, go: ["analysis", "看分析頁"] },
   { id: "data-status", title: "資料狀態", summary: async () => dataPill(await latestStatus()), build: async () => {
     const node = await healthCard();
     node.open = true;
@@ -737,9 +737,9 @@ function moreBlock() {
     const bad = all.filter((k) => ["stale", "missing", "fail"].includes(k)).length;
     // 圖示：✕ 讀不到、▲ 有要看的或燈號沒評估完、✓ 都正常（刻意停用的資料不算異常）
     sum.replaceChildren(bad ? stat(all.includes("fail") ? "fail" : "stale", `${bad} 項要看`)
-      : kinds.get("risk") === "disabled" ? stat("stale", "有項目沒評估完") : stat("done", "都正常"));
+      : kinds.get("risk") === "disabled" ? stat("stale", `風險燈號 ${riskGap}`) : stat("done", "都正常"));
   };
-  const folds = FOLDS.map(({ id, title, build, summary, page }) => {
+  const folds = FOLDS.map(({ id, title, build, summary, go }) => {
     const body = el("div", { class: "fold-body" });
     const pill = el("span", { class: "fold-pill" });
     const d = el("details", { class: "fold", id }, el("summary", {}, el("span", {}, title), pill), body);
@@ -754,7 +754,7 @@ function moreBlock() {
       try {
         const made = [await build()].flat().filter(Boolean);
         if (token !== seq) return;
-        body.replaceChildren(...made, page ? el("p", { class: "fold-go" }, more(`#/${page}`, `前往${PAGE[page]}頁`)) : "");
+        body.replaceChildren(...made, go ? el("p", { class: "fold-go" }, more(`#/${go[0]}`, go[1])) : "");
         state = "done";
       } catch (e) {
         if (token !== seq) return;

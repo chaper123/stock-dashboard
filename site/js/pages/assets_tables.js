@@ -1,5 +1,5 @@
 // 資產頁的表格類卡片：個股表現、報酬日曆。個股表現跟著整頁的期間；報酬日曆有自己的月份切換。
-import { loadHoldings, loadDaily, loadIndex } from "../data.js";
+import { loadHoldings, loadDaily, loadIndex, loadCalendar } from "../data.js";
 import { loadPerformance } from "../perf.js";
 import { periodStart, daysFrom, performanceRows, dailyPnl, monthsBetween, calendarMonth } from "../assets.js";
 import { el, pct, tone, shortDate, twd, int, signed, taipeiToday, roundYuan } from "../fmt.js";
@@ -34,16 +34,16 @@ export async function stocksCard({ periods, signal }) {
   const problems = [];
   holdings.forEach((h, i) => {
     if (Array.isArray(loaded[i])) bars[h.code] = loaded[i];
-    else problems.push(`${h.code} 的日線（${loaded[i].message}）`);
+    else problems.push(`${h.code} 的日線，${loaded[i].message}`);
   });
   const indices = {};
   if (holdings.some((h) => h.market === "tw")) {
     if (Array.isArray(taiex)) indices.tw = { code: "TAIEX", name: "加權指數", bars: asBars(taiex) };
-    else problems.push(`加權指數（${taiex.message}）`);
+    else problems.push(`加權指數，${taiex.message}`);
   }
   if (holdings.some((h) => h.market === "us")) {
     if (Array.isArray(spx)) indices.us = { code: "SPX", name: "S&P 500", bars: spx.map((b) => ({ time: b.time, close: b.close })) };
-    else problems.push(`S&P 500（${spx.message}）`);
+    else problems.push(`S&P 500，${spx.message}`);
   }
   const table = Object.fromEntries(periods.keys.map(([k]) => {
     const start = periodStart(k, perf.first, perf.last);
@@ -65,11 +65,11 @@ export async function stocksCard({ periods, signal }) {
         { key: "name", label: "名稱", left: true, dir: 1, get: (r) => r.code, cell: nameCell },
         { key: "period", label: `${periods.name()}報酬`, dir: -1, get: (r) => r.period ?? null, cell: value("period") },
         { key: "day", label: "近 1 日", dir: -1, get: (r) => r.day ?? null, cell: value("day") },
-        { key: "week", label: "近一週", dir: -1, get: (r) => r.week ?? null, cell: value("week") },
+        { key: "week", label: "近 1 週", dir: -1, get: (r) => r.week ?? null, cell: value("week") },
       ],
     }));
     note.textContent = `期間：${periods.name()}（${base.replaceAll("-", "/")}～${perf.last.replaceAll("-", "/")}，跟「資產走勢」的期間選擇一樣）；`
-      + `近一週是跟 7 天前（含）以前最近的收盤比。只列現在還持有的。最後一根收盤：${[...new Set(rows.filter((r) => r.endDate).map((r) => `${r.market === "us" ? "美股" : "台股"} ${shortDate(r.endDate)}`))].join("、")}。`;
+      + `近 1 週是跟 7 天前（含）以前最近的收盤比。只列現在還持有的。最後一根收盤：${[...new Set(rows.filter((r) => r.endDate).map((r) => `${r.market === "us" ? "美股" : "台股"} ${shortDate(r.endDate)}`))].join("、")}。`;
   };
   draw();
   const card = el("section", { class: "card stocks-card" },
@@ -99,11 +99,14 @@ const shownSum = (cells) => {
 // 看得到的短寫法不念，念的是整句
 const both = (spoken, ...visual) => [el("span", { "aria-hidden": "true", class: "cal-v" }, ...visual), el("span", { class: "sr-only" }, spoken)];
 
-function dayCell(c) {
+// 沒有數字的格子要說是哪一種：休市日曆有的寫休市，其他分成還沒到、收盤資料還沒進來
+const offText = (date, ctx) => (ctx.closed.has(date) ? "休市" : date > ctx.today ? "還沒到" : date > ctx.last ? "還沒有收盤資料" : "休市或沒有資料");
+
+function dayCell(c, ctx) {
   if (!c) return el("td", { class: "cal-c none" });
   if (!c.trading) {
-    return el("td", { class: "cal-c off", title: `${shortDate(c.date)} 休市或沒有資料` },
-      both(`${shortDate(c.date)} 休市或沒有資料`, el("span", { class: "cal-d" }, String(c.day))));
+    const why = `${shortDate(c.date)} ${offText(c.date, ctx)}`;
+    return el("td", { class: "cal-c off", title: why }, both(why, el("span", { class: "cal-d" }, String(c.day))));
   }
   return el("td", { class: `cal-c ${kind(c.pnl)}` },
     both(`${shortDate(c.date)} 損益 ${money(c.pnl)}${c.ret == null ? "" : `，報酬率 ${rate(c.ret)}`}`,
@@ -122,9 +125,10 @@ function weekCell(w) {
 }
 
 export async function calendarCard({ signal }) {
-  const perf = await loadPerformance();
+  const [perf, holidays] = await Promise.all([loadPerformance(), loadCalendar().catch(() => null)]);
   if (signal.aborted) return null;
   const daily = dailyPnl(perf.days);
+  const ctx = { today: taipeiToday(), last: perf.last, closed: new Set(holidays?.tw_market?.closed || []) };
   const months = monthsBetween(perf.first.slice(0, 7), [perf.last.slice(0, 7), taipeiToday().slice(0, 7)].sort().at(-1));
   let at = months.indexOf(perf.last.slice(0, 7)); // 預設有資料的最後一個月（月初「這個月」還沒有資料）
   const title = el("strong", { class: "cal-title" });
@@ -145,7 +149,7 @@ export async function calendarCard({ signal }) {
         el("caption", { class: "sr-only" }, `${ym.replace("-", "/")} 報酬日曆：每週一列，週一到週五與週損益`),
         el("thead", {}, el("tr", {}, WEEKDAYS.map((w) => el("th", { scope: "col", class: "cal-h" }, el("span", { class: "sr-only" }, "週"), w)),
           el("th", { scope: "col", class: "cal-h cal-wh" }, "週損益"))),
-        el("tbody", {}, m.weeks.map((w) => el("tr", {}, w.cells.map(dayCell), weekCell(w))))));
+        el("tbody", {}, m.weeks.map((w) => el("tr", {}, w.cells.map((c) => dayCell(c, ctx)), weekCell(w))))));
     return m;
   };
   // 標題與按鈕立刻換，月份格子淡換

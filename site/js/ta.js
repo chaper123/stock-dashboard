@@ -149,7 +149,7 @@ function rankInYear(values, high) {
   const n = win.filter((v) => (high ? v > x : v < x)).length + 1;
   return { n, of: win.length };
 }
-const rankText = (r, word) => (r.n === 1 ? `近一年最${word}` : `近一年第 ${r.n} ${word}`);
+const rankText = (r, word) => (r.n === 1 ? `近 1 年最${word}` : `近 1 年第 ${r.n} ${word}`);
 
 // 白話描述（固定規則，只描述）：回傳 [{ k: 指標, t: 句子 }]
 export function describe(bars, market, [n1, n2]) {

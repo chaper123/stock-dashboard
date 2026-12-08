@@ -1,7 +1,7 @@
 {
   "name": "股票儀表板",
   "short_name": "儀表板",
-  "description": "台美股買點訊號、持倉與晨報。依自訂規則的訊號，不是投資建議。",
+  "description": "台美股持倉與新聞晨報。依自訂規則的訊號，不是投資建議。",
   "lang": "zh-Hant-TW",
   "start_url": "./#/overview",
   "scope": "./",

@@ -4,7 +4,7 @@
 import { loadIndex, loadDaily, loadMarketInsti, loadMargin } from "./data.js";
 import { fugleQuote, fugleUsable, fugleClosed } from "./fugle.js";
 import { loadNewsView } from "./news.js";
-import { el, price, shortDate, dateVs, taipeiTime, sfix, signMark, zeroed } from "./fmt.js";
+import { el, price, shortDate, dateVs, taipeiTime, sfix, signMark, zeroed, slashDates } from "./fmt.js";
 import { card } from "./ui.js";
 import { TRACK, NAMES } from "./config.js";
 
@@ -124,8 +124,8 @@ export async function marketCard() {
         el("caption", { class: "sr-only" }, `加權指數歷史上跌 ${BEAR}% 以上的每一次`),
         el("thead", {}, el("tr", {}, ["高點", "最深", "跌到最低花了", "從最低回到高點花了"].map((h, i) => el("th", { scope: "col", class: i ? "r" : "" }, h)))),
         el("tbody", {}, eps.map((e) => el("tr", {},
-          el("td", {}, e.peak.date),
-          el("td", { class: "r" }, `${sfix(-Math.abs(e.dd), 1)}%（${e.trough.date}）`),
+          el("td", {}, slashDates(e.peak.date)),
+          el("td", { class: "r" }, `${sfix(-Math.abs(e.dd), 1)}%（${slashDates(e.trough.date)}）`),
           el("td", { class: "r" }, span(e.peak.date, e.trough.date)),
           el("td", { class: "r" }, e.recovered ? span(e.trough.date, e.recovered.date) : "尚未回到")))))),
       el("p", { class: "tiny" }, "加權指數是價格指數（不含股利），回到高點的時間會比含息的報酬指數長。只列已經發生的事，不代表這次會一樣。"));
@@ -137,7 +137,7 @@ export async function marketCard() {
     sum && el("div", { class: "ai" }, el("b", {}, "原因（新聞晨報）"), sum.fact,
       el("p", { class: "tiny" }, `新聞晨報 ${taipeiTime(v.generatedAt)}・AI 依數字與新聞整理，只描述現況，不是預測。`)),
     history,
-    el("p", { class: "small" }, el("a", { href: "#/opportunity" }, "跌到級距之後的歷史與三種做法 → 機會頁（擇時，只當參考）")),
+    el("p", { class: "small" }, el("a", { href: "#/opportunity" }, "跌到級距之後的歷史與三種做法 ", el("span", { "aria-hidden": "true" }, "→"), " 機會頁（擇時，只當參考）")),
     failed.length > 0 && el("p", { class: "tiny" }, `讀不到：${failed.join("、")}。`),
     el("p", { class: "tiny" }, `「修正」「熊市」是常見定義（從歷史高點跌 ${CORRECTION}%、${BEAR}%），只描述現況；ETF 的高點從上市起算，韓國綜合指數只有近 2 年資料。外資是集中市場外資及陸資買賣超，融資是集中市場融資金額。`));
 }

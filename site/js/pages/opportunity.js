@@ -7,7 +7,7 @@ import { loadPortfolio } from "../portfolio.js";
 import { loadStatus, statusLine, worst, datasetKind } from "../status.js";
 import { nextDepositDate } from "../discipline.js";
 import { DISCIPLINE as D, NAMES, IS_DEV_CAND } from "../config.js";
-import { el, price, twd, int, pct, tone, shortDate, dateVs, taipeiToday, isNum, sfix, wordNum, zeroed } from "../fmt.js";
+import { el, price, twd, int, pct, tone, shortDate, dateVs, taipeiToday, isNum, sfix, wordNum, zeroed, slashDates } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { beginPage, segmented, lifetime, retireLife } from "../motion.js";
 import { TIERS, EXPAND_FROM, HORIZONS, tierCrossings, tierReport, baseline, currentEpisode } from "../opportunity.js";
@@ -20,7 +20,7 @@ export function render(root, ctx = {}) {
   beginPage({ first: ctx.first, reload: ctx.reload });
   const view = new AbortController(), boxes = [], opts = { signal: view.signal };
   root.append(pageHeader("機會", `擇時分析，只當參考。研究與 10/29 的回測都顯示，擇時長期很難贏紀律定投；每月 ${TARGET_TEXT} 定投的核心規則不受這頁影響。這頁不建議金額，也不寫該選哪一種做法。`));
-  root.append(el("a", { class: "back-link", href: "#/analysis" }, "← 回分析頁"));
+  root.append(el("a", { class: "back-link", href: "#/analysis" }, el("span", { "aria-hidden": "true" }, "← "), "回分析頁"));
   const base = loadBase();
   base.catch(() => {}); // 每個區塊各自顯示錯誤
   const grid = el("div", { class: "pg" });
@@ -121,11 +121,11 @@ function historyCard({ ix, ep, reports, base, years }) {
       el("caption", { class: "sr-only" }, `−${t}% 的每一次`),
       el("thead", {}, el("tr", {}, ["觸發日", "當天離高點", ...HORIZONS.map(([l]) => `${l}後`), "之後還多跌", "回到高點"].map((h, i) => el("th", { scope: "col", class: i ? "r" : "" }, h)))),
       el("tbody", {}, [...r.rows].reverse().map((x) => el("tr", {},
-        el("td", {}, x.date, x.peak.date === ep.peak.date && el("span", { class: "tag", style: { marginLeft: "6px" } }, "這一段")),
+        el("td", {}, slashDates(x.date), x.peak.date === ep.peak.date && " ", x.peak.date === ep.peak.date && el("span", { class: "tag" }, "這一段")),
         el("td", { class: "r" }, pct(x.dd)),
         x.fwd.map(fwd),
         el("td", { class: "r" }, x.further.pct === 0 ? "沒有再跌" : pct(x.further.pct), !x.further.recovered && el("span", { class: "tiny" }, "（到目前）")),
-        el("td", { class: "r" }, x.further.recovered || "尚未回到")))));
+        el("td", { class: "r" }, x.further.recovered ? slashDates(x.further.recovered) : "尚未回到")))));
     return el("details", { class: "more", open: ep.top === t },
       el("summary", {}, `−${t}% 的每一次（${r.rows.length} 次）`), tableRegion(table, `−${t}% 的每一次`));
   });
@@ -258,13 +258,13 @@ async function candidatesCard({ ep }) {
 
   const intro = [
     IS_DEV_CAND && notice("warn", "本機預覽（網址有 ?devcand）：候選資料讀自 site/dev-data/candidates/，不是線上的 market-data。"),
-    el("p", { class: "small" }, `名單：${u.rule}。排名日 ${u.ranked_on}，用近 ${u.window_days} 個交易日的日均成交金額排；名單 ${u.items.length} 檔`
+    el("p", { class: "small" }, `名單：${u.rule}。排名日 ${slashDates(u.ranked_on)}，用近 ${u.window_days} 個交易日的日均成交金額排；名單 ${u.items.length} 檔`
       + `${ev.skipped.length ? `，其中 ${ev.skipped.join("、")} 是現有持股，不參加排名` : ""}${ev.missing.length ? `；${ev.missing.join("、")} 在收盤檔裡沒有欄位，先不列` : ""}。`),
-    el("p", { class: "small" }, `連動、漲跌、波動用最近 ${WINDOW_DAYS} 個交易日裡，現有組合（${wText}）有報酬的日子：共 ${ev.window.n} 天（${ev.window.from}～${ev.window.to}）`
+    el("p", { class: "small" }, `連動、漲跌、波動用最近 ${WINDOW_DAYS} 個交易日裡，現有組合（${wText}）有報酬的日子：共 ${ev.window.n} 天（${slashDates(ev.window.from)}～${slashDates(ev.window.to)}）`
       + `${ev.window.n < WINDOW_DAYS ? `，組合的資料還不到 ${WINDOW_DAYS} 天` : ""}；每一檔實際用到的天數寫在數字後面。`),
-    el("p", { class: "small" }, `收盤資料到 ${ev.lastDate}`
+    el("p", { class: "small" }, `收盤資料到 ${slashDates(ev.lastDate)}`
       + `${behind.length ? `（${behind.map((r) => r.code).join("、")} 那天還沒有收盤，用它們自己最後一個有收盤的日子，日期寫在代號下面）` : ""}。`
-      + `這一段＝加權指數 ${dateVs(ep.peak.date, ev.lastDate)} 的高點起，到 ${ev.lastDate} 共 ${ev.episode.days} 個交易日。`),
+      + `這一段＝加權指數 ${dateVs(ep.peak.date, ev.lastDate)} 的高點起，到 ${slashDates(ev.lastDate)} 共 ${ev.episode.days} 個交易日。`),
   ];
 
   // 兩個前 5 名清單：每檔一張摘要卡（四個數字＋一句理由與代價）
@@ -309,13 +309,13 @@ async function candidatesCard({ ep }) {
       candTable(ev, wText)),
     fold("口徑與資料來源", [
       el("p", { class: "tiny" }, `價格沒有還原配息：高股息 ETF 除息時價格會掉，跌幅與漲跌會被放大。分割由網站濾掉：單日漲跌超過 ${SPLIT_LIMIT * 100}% 視為分割或資料異常，那一天不算。`
-        + (ev.filtered.length ? `目前被濾掉的有 ${ev.filtered.map((f) => `${f.code} ${f.date}（${pct(f.r)}）`).join("、")}。` : "目前沒有被濾掉的日子。")
+        + (ev.filtered.length ? `目前被濾掉的有 ${ev.filtered.map((f) => `${f.code} ${slashDates(f.date)}（${pct(f.r)}）`).join("、")}。` : "目前沒有被濾掉的日子。")
         + "停牌或空白（上市前、當天還沒有收盤）前後的漲跌也不算。"),
       el("p", { class: "tiny" }, `連動是日資料的皮爾森相關係數（−1～1，1 是每天同方向同幅度）；整體連動至少 ${MIN_DAYS} 天、下跌日連動（只看現有組合下跌的日子）至少 ${MIN_DOWN_DAYS} 天，不足寫「資料不足」。`
-        + `「期間漲跌」「年化波動」的期間，就是算連動用的同一段交易日：目前從 ${D.core} 上市後第一個有報酬的日子（${ev.window.from}）起、共 ${ev.window.n} 天，滿 ${WINDOW_DAYS} 個交易日後就是近一年。「這一段跌幅」是這一段裡最高到其後最低的最大跌幅（還原後的價格），「現在離高點」是離這一段裡的最高。`
+        + `「期間漲跌」「年化波動」的期間，就是算連動用的同一段交易日：目前從 ${D.core} 上市後第一個有報酬的日子（${slashDates(ev.window.from)}）起、共 ${ev.window.n} 天，滿 ${WINDOW_DAYS} 個交易日後就是近 1 年。「這一段跌幅」是這一段裡最高到其後最低的最大跌幅（還原後的價格），「現在離高點」是離這一段裡的最高。`
         + `日均成交金額是排名日往前 ${u.window_days} 個交易日的平均。`),
       el("p", { class: "tiny" }, `對照列（現有組合、${D.core}、${D.satellite}）不參加排名，放在表格最上面；現有組合的日報酬＝${wText}。`
-        + `資料來源：${u.source}。其中 FinMind 的條款只寫「教育、非商業用途」。名單 ${u.generated_at_taipei} 產生，每月重排。`)])));
+        + `資料來源：${u.source}。其中 FinMind 的條款只寫「教育、非商業用途」。名單 ${slashDates(u.generated_at_taipei)} 產生，每月重排。`)])));
 }
 
 // 全部候選的表格：欄位標題可以點來排序（再點一次反向）；空值一律排最後；三列對照固定在最上面
@@ -361,7 +361,7 @@ async function whatIfCard(signal) {
 
   const out = el("div", { class: "whatif-out" });
   const say = el("p", { class: "sr-only", role: "status", "aria-live": "polite" });
-  const input = el("input", { type: "number", inputmode: "numeric", min: 1, step: 1, placeholder: "輸入金額", "aria-describedby": "whatif-note" });
+  const input = el("input", { type: "number", inputmode: "numeric", min: 1, step: 1, placeholder: "例如 3,000", "aria-describedby": "whatif-note" });
   const life = lifetime(signal);
   let timer = 0;
   const announce = (text) => {
@@ -378,18 +378,23 @@ async function whatIfCard(signal) {
     }
     const amount = Number(input.value);
     if (!(amount > 0) || amount > 1e9) {
-      out.replaceChildren(notice("warn", "金額要大於 0。"));
-      announce("金額要大於 0。");
+      const bad = amount > 1e9 ? "金額很大，請確認單位是新台幣元。" : "金額要大於 0。";
+      out.replaceChildren(notice("warn", bad));
+      announce(bad);
       return;
     }
     const w = whatIf({ coreMv: core.mvTwd, satMv: sat.mvTwd, amount, target: D.target[D.core], corePrice: core.price, satPrice: sat.price });
-    out.replaceChildren(dlist([
+    // 分完之後買不到 1 股的那一檔要講出來，不然只看到「約 0 股」
+    const none = [[D.core, w.sharesCore, core], [D.satellite, w.sharesSat, sat]].filter(([, n]) => n < 1);
+    const unable = none.length === 2 ? `照 ${TARGET_TEXT} 分完，兩檔都買不到 1 股（1 股約 ${none.map(([c, , p]) => `${c} NT$${price(p.price)}`).join("、")}）。`
+      : none.length ? `照 ${TARGET_TEXT} 分完，${none[0][0]} 買不到 1 股（1 股約 NT$${price(none[0][2].price)}）。` : "";
+    out.replaceChildren(...[dlist([
       [`${D.core} ${NAMES[D.core] || ""}`, twd(w.addCore), `約 ${int(w.sharesCore)} 股（照 ${asOf(core)} ${price(core.price)} 元估）`],
       [`${D.satellite} ${NAMES[D.satellite] || ""}`, twd(w.addSat), `約 ${int(w.sharesSat)} 股（照 ${asOf(sat)} ${price(sat.price)} 元估）`],
       [`買完的比例（${D.core}：${D.satellite}）`, ratio(w.after.core),
         `現在 ${ratio(w.before.core)}，目標 ${TARGET_TEXT.replace("／", "：")}；偏離 ${pts(w.before.dev)} → ${pts(w.after.dev)} 個百分點`],
-      ["台股部位變大", pct(w.growth), `現在兩檔合計 ${twd(total)}，買完 ${twd(total + amount)}`]]));
-    announce(`${D.core} 買 ${twd(w.addCore)}，${D.satellite} 買 ${twd(w.addSat)}，買完的比例 ${ratio(w.after.core)}。`);
+      ["台股部位變大", pct(w.growth), `現在兩檔合計 ${twd(total)}，買完 ${twd(total + amount)}`]]), unable && notice("info", unable)].filter(Boolean));
+    announce(`${D.core} 買 ${twd(w.addCore)}，${D.satellite} 買 ${twd(w.addSat)}，買完的比例 ${ratio(w.after.core)}。${unable}`);
   };
   input.addEventListener("input", update);
   update();

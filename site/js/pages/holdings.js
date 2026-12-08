@@ -3,7 +3,7 @@
 // 手機沒有橫向捲動：已實現與交易紀錄都是一筆一張卡，不用表格；「怎麼算」的口徑收在摺疊裡，但「實際台幣成本尚缺」的提示留在外面。
 import { loadTrades, loadHoldings } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { el, twd, usd, price, pct, shares, shortDate, signed, tone, int } from "../fmt.js";
+import { el, twd, usd, price, pct, shares, shortDate, signed, tone, int, slashDates } from "../fmt.js";
 import { pageHeader, notice } from "../ui.js";
 import { MARKET_LABEL, NAMES } from "../config.js";
 import { loadStatus, marketItem, statusLine } from "../status.js";
@@ -141,7 +141,7 @@ async function realizedCard() {
     const tag = (r.est ? "（估）" : "") + (r.ref ? "（參考匯率）" : "");
     return stockCard({ code: r.code, name: name(r), level: 3,
       lead: el("span", { class: tone(r.pnl, 0) }, `${signed(r.pnl, int)}（${r.pct == null ? "—" : pct(r.pct, 2)}）`),
-      facts: [["賣出日", r.date], ["股數", shares(r.shares)], ["首次買進", `${shortDate(r.since)}・${r.days} 天`],
+      facts: [["賣出日", slashDates(r.date)], ["股數", shares(r.shares)], ["首次買進", `${shortDate(r.since)}・${r.days} 天`],
         ["成本", int(r.cost) + tag], ["賣出拿回", int(r.proceeds) + tag]] });
   };
   return el("section", { class: "card" }, el("h2", {}, "已實現損益"),
@@ -156,7 +156,7 @@ async function realizedCard() {
 // ── 交易紀錄：一筆一張卡，最近 8 筆先看，較早的收合 ──
 async function tradesCard() {
   const trades = (await loadTrades()).slice().sort((a, b) => b.date.localeCompare(a.date));
-  const rec = (t) => stockCard({ code: t.code, name: `${MARKET_LABEL[t.market]}・${t.side}`, marker: false, level: 3, lead: t.date,
+  const rec = (t) => stockCard({ code: t.code, name: `${MARKET_LABEL[t.market]}・${t.side}`, marker: false, level: 3, lead: slashDates(t.date),
     facts: [["股數", shares(t.shares)], ["成交價", price(t.price)], ["台幣", t.twd != null ? int(t.twd) : "—"], ["計入資金池", t.inPool ? "是" : "否"]] });
   const list = (xs) => el("div", { class: "scards three" }, xs.map(rec));
   return el("section", { class: "card" }, el("h2", {}, "交易紀錄"),

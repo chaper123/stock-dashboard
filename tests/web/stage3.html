@@ -96,7 +96,7 @@ await atest("報告：停用說明置頂且原因收合；原因文字還在 DOM
   const f = n.querySelector("details.calc-fold");
   eq(f.open, false, "原因應該預設收合");
   const t = n.textContent;
-  for (const s of ["這兩種晨報已經停止產生", "不是排程故障", "最後一份：", "2026-10-29", "11/03 為什麼沒有報告", "新聞晨報", "舊策略的歷史紀錄"]) ok(t.includes(s), `缺：${s}`);
+  for (const s of ["這兩種晨報已經停止產生", "不是排程故障", "最後一份：", "2026/10/29", "11/03 為什麼沒有報告", "新聞晨報", "舊策略的歷史紀錄"]) ok(t.includes(s), `缺：${s}`);
   const text = $(".reading").textContent;
   ok(text.indexOf("這兩種晨報已經停止產生") < text.indexOf("全部"), "停用說明要在篩選之前");
 });
@@ -175,7 +175,7 @@ await atest("分析：一個 h1、新版面、免責行；摘要列一行講完�
   ok($("#view").classList.contains("fresh"), "沒有 .fresh");
   eq($$("#view h1").length, 0, "頁內不能有 h1");
   const t = $(".pill-row").textContent;
-  ok(/風險燈號：(沒有條件觸發（評估 \d+ 項）|\d+ 項觸發（)|項資料不足或讀不到/.test(t), t);
+  ok(/風險燈號：(沒有條件觸發（評估 \d+ 項）|\d+ 項觸發（)|項資料不足/.test(t), t);
   eq($(".pill-row").getAttribute("aria-label"), "風險燈號摘要");
   const checkup = await win().eval('import("/site/js/checkup.js")');
   ok($("#view").textContent.includes(checkup.LIGHT_NOTE), "燈號說明（LIGHT_NOTE）要原文放在風險燈號卡裡");
@@ -187,7 +187,7 @@ await atest("分析：riskPills 兩種狀態的措辭（沒觸發 vs 有觸發�
   const a = await win().eval('import("/site/js/pages/analysis.js")');
   const none = a.riskPills([{ light: "green" }, { light: "green" }, { light: "partial" }, { light: "gray" }]);
   eq(none[0].text, "風險燈號：沒有條件觸發（評估 3 項）");
-  eq([none[1].text, none[2].text], ["1 項只評估了部分條件", "1 項資料不足或讀不到"]);
+  eq([none[1].text, none[2].text], ["1 項部分評估", "1 項資料不足"]);
   const hit = a.riskPills([{ light: "red" }, { light: "yellow" }, { light: "yellow" }, { light: "green" }]);
   eq(hit[0].text, "風險燈號：3 項觸發（紅燈 1、黃燈 2）");
   eq(hit[0].kind, "crit");
@@ -197,8 +197,8 @@ await atest("分析：riskPills 兩種狀態的措辭（沒觸發 vs 有觸發�
 await atest("分析：riskPills 的綠膠囊只算評估過的項數；全部資料不足時不出綠膠囊", async () => {
   const a = await win().eval('import("/site/js/pages/analysis.js")');
   const pills = (...lights) => a.riskPills(lights.map((light) => ({ light }))).filter(Boolean).map((x) => `${x.kind}｜${x.text}`);
-  eq(pills("green", "green", "green", "green", "gray"), ["ok｜風險燈號：沒有條件觸發（評估 4 項）", "gray｜1 項資料不足或讀不到"], "有一項資料不足");
-  eq(pills("gray", "gray", "gray"), ["gray｜3 項資料不足或讀不到"], "全部資料不足");
+  eq(pills("green", "green", "green", "green", "gray"), ["ok｜風險燈號：沒有條件觸發（評估 4 項）", "gray｜1 項資料不足"], "有一項資料不足");
+  eq(pills("gray", "gray", "gray"), ["gray｜3 項資料不足"], "全部資料不足");
 });
 
 // 收合列看得出可以點：看得到的 summary 要有原生記號，或 ::before／::after 畫的記號
@@ -425,6 +425,9 @@ await atest("機會：加碼試算在候選之前（手機最實用）；輸入�
   eq(status.textContent, "", "停手之前讀屏不念");
   await sleep(900);
   ok(/買完的比例/.test(status.textContent), `停手後念一次：${status.textContent}`);
+  const typed = (v) => { input.value = v; input.dispatchEvent(new (win().Event)("input", { bubbles: true })); return $(".whatif-out").textContent; };
+  ok(typed("1").includes("兩檔都買不到 1 股"), `金額太小要講出來：${$(".whatif-out").textContent}`);
+  ok(typed("2000000000").includes("金額很大，請確認單位是新台幣元。"), `金額太大：${$(".whatif-out").textContent}`);
   input.value = "";
   input.dispatchEvent(new (win().Event)("input", { bubbles: true }));
   ok($(".whatif-out").textContent.includes("輸入金額後"), "清空回到說明");

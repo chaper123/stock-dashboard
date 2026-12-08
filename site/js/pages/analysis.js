@@ -44,8 +44,8 @@ export function riskPills(risks) {
     hit > 0
       ? { kind: red ? "crit" : "stale", text: `風險燈號：${hit} 項觸發（${[red && `紅燈 ${red}`, yellow && `黃燈 ${yellow}`].filter(Boolean).join("、")}）` }
       : judged > 0 && { kind: "ok", text: `風險燈號：沒有條件觸發（評估 ${judged} 項）` },
-    n("partial") > 0 && { kind: "partial", text: `${n("partial")} 項只評估了部分條件` },
-    n("gray") > 0 && { kind: "gray", text: `${n("gray")} 項資料不足或讀不到` },
+    n("partial") > 0 && { kind: "partial", text: `${n("partial")} 項部分評估` },
+    n("gray") > 0 && { kind: "gray", text: `${n("gray")} 項資料不足` },
     n("info") > 0 && { kind: "info", text: `${n("info")} 項提醒` },
   ];
 }
@@ -69,16 +69,16 @@ const pp = (x) => sfix(x, 1);
 const fullDate = (d) => d.replaceAll("-", "/");
 const underText = (c) => (c.under != null ? `${Math.round(c.under * 100)}%${c.underDays < 240 ? `（${c.underDays} 天）` : ""}`
   : c.n < 200 ? `上市才 ${c.n} 個交易日` : `資料不足（${c.underDays} 天）`);
-const LIGHT_WORD = { green: "綠燈", yellow: "黃燈", red: "紅燈", partial: "半綠", gray: "資料不足" };
-// R10：「綠燈」兩個字容易讀成「沒問題」，讀屏與滑鼠停留時把意思說完整（跟舊版燈號的讀屏名稱相同）
-const GREEN_MEANS = "綠燈：評估過、沒觸發";
+const LIGHT_WORD = { green: "沒觸發", yellow: "黃燈", red: "紅燈", partial: "部分評估", gray: "資料不足" };
+// R10：「沒觸發」不等於沒問題，讀屏與滑鼠停留時把意思說完整（跟燈號圖示的讀屏名稱相同）
+const GREEN_MEANS = "評估過、沒觸發";
 const lightWord = (light) => el("span", { class: `lt-word lt-word-${light}`, ...(light === "green" && { role: "img", "aria-label": GREEN_MEANS, title: GREEN_MEANS }) }, LIGHT_WORD[light] || light);
 
 export function checkCard(c) {
   const name = NAMES[c.code] || "";
-  if (c.error) return stockCard({ code: c.code, name, lead: lightWord("gray"), facts: [["狀態", `讀不到（${c.error}）`]] });
+  if (c.error) return stockCard({ code: c.code, name, lead: lightWord("gray"), facts: [["狀態", `讀不到：${c.error}`]] });
   const facts = c.benches.map((b) => (b.error
-    ? [`對 ${b.label}`, `讀不到（${b.error}）`]
+    ? [`對 ${b.label}`, `讀不到：${b.error}`]
     : [`對 ${b.label}`, [`${pp(b.mine)}% 對 ${pp(b.bench)}%，差 `, el("span", { class: tone(b.mine - b.bench, 1) }, pp(b.mine - b.bench))], `${fullDate(b.start)} 起`]));
   facts.push(["離高點", `${pp(-Math.abs(c.dd))}%`], ["200 日線下", underText(c)]);
   return stockCard({ code: c.code, name, lead: lightWord(c.light), facts });
@@ -87,7 +87,7 @@ export function checkCard(c) {
 function healthCard(list, S) {
   return card("持股體檢", checkupStatus(list, S), el("div", { class: "scards" }, list.map(checkCard)),
     fold("口徑：報酬怎麼算、燈號規則", el("p", { class: "tiny" }, "報酬：台股 ETF 含息（除息日把現金股利加回），美股只有價格；加權報酬指數含息，標普 500 是價格指數。期間是近 1 年，資料不夠就從兩邊都有資料的第一天起。",
-      "燈號：落後第一個基準超過 10 個百分點、近 1 年六成以上交易日在 200 日均線下，各算一項；一項黃燈、兩項紅燈；只評估到一項（例如還沒有 200 日均線）是半綠，不是完整綠燈。離高點的回落幅度只列出來，不在燈號條件裡。200 日均線要上市滿 200 個交易日才有（不夠就寫上市幾個交易日）；算得出來但不到一年的，括號寫實際算了幾天。")));
+      "燈號：落後第一個基準超過 10 個百分點、近 1 年六成以上交易日在 200 日均線下，各算一項；一項黃燈、兩項紅燈；只評估到一項（例如還沒有 200 日均線）是部分評估，不算完整的沒觸發。離高點的回落幅度只列出來，不在燈號條件裡。200 日均線要上市滿 200 個交易日才有（不夠就寫上市幾個交易日）；算得出來但不到一年的，括號寫實際算了幾天。")));
 }
 
 // ── 機會入口：離高點多遠、這一段到過哪個級距，連到機會頁。只描述已發生的事，不是買賣訊號 ──
@@ -95,7 +95,7 @@ async function oppEntry() {
   const ep = currentEpisode(await loadIndex("TAIEX"));
   return card("機會分析",
     el("p", {}, "加權指數離高點 ", el("strong", { class: tone(ep.dd, 1) }, pct(ep.dd)), `（${shortDate(ep.last.date)} 收盤）；這一段${ep.top === 0 ? `還沒有跌到 −${TIERS[0]}%` : `到過 −${ep.top}% 級距`}。`),
-    el("a", { class: "go-card", href: "#/opportunity" }, "機會分析：大盤跌到 −10%／−20%／−30% 之後的歷史與三種做法（擇時，只當參考）→"),
+    el("a", { class: "go-card", href: "#/opportunity" }, "機會分析：大盤跌到 −10%／−20%／−30% 之後的歷史與三種做法（擇時，只當參考）", el("span", { "aria-hidden": "true" }, "→")),
     el("p", { class: "tiny" }, "只描述已經發生的事；這頁不建議金額，也不寫該選哪一種做法。"));
 }
 
@@ -110,7 +110,7 @@ async function tsmcCard() {
     loadDaily("macro", "TSM"), loadFx(), fugleQuote("2330"), loadHeadlines()]);
   const S = await loadStatus();
   const title = "台積電（2330）";
-  if (barsR.status !== "fulfilled") return card(title, notice("warn", `讀不到台積電日線（${barsR.reason?.message || "未知原因"}）`));
+  if (barsR.status !== "fulfilled") return card(title, notice("warn", `讀不到台積電日線：${barsR.reason?.message || "未知原因"}`));
   const failed = [];
 
   // 股價：market-data 日線，加上比它新的富果報價
@@ -125,7 +125,7 @@ async function tsmcCard() {
   const pk = fromPeak(bars.slice(-250).map((b) => ({ date: b.time, value: b.close }))); // 近一年（約 250 個交易日）
   const b20 = bias(bars, 20).get(last.time), b60 = bias(bars, 60).get(last.time);
   const rows = [["股價", [price(last.close), " ", el("span", { class: tone(chg, 2) }, `（${sfix(chg, 2)}%）`)],
-    `${shortDate(last.time)} ${qNote || "收盤"}；近一年高點 ${dateVs(pk.peak.date, last.time)} ${price(pk.peak.value)}，離高點 ${pp(-Math.abs(pk.dd))}%`
+    `${shortDate(last.time)} ${qNote || "收盤"}；近 1 年高點 ${dateVs(pk.peak.date, last.time)} ${price(pk.peak.value)}，離高點 ${pp(-Math.abs(pk.dd))}%`
     + (b20 != null ? `；比 MA20 ${wordNum(b20, 1, "高", "低")}%${b60 != null ? `、MA60 ${wordNum(b60, 1, "高", "低")}%` : ""}` : "")]];
 
   // ADR 溢價

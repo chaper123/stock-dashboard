@@ -8,7 +8,7 @@ import { loadFugle, getKey, fugleUsable, quoteTime, FUGLE_NOTE } from "../fugle.
 import { dcaFor, nextDepositDate, nextCheckDate } from "../discipline.js";
 import { loadNewsView, sentimentParts, newsWhen } from "../news.js";
 import { cnnReading, gaugeBlock, pocketBlock } from "../gauge.js";
-import { el, twd, pct, price, taipeiTime, shortDate, taipeiToday, daysBetween, tone, signed, isNum, wordNum } from "../fmt.js";
+import { el, twd, pct, price, taipeiTime, shortDate, taipeiToday, daysBetween, tone, signed, isNum, wordNum, slashDates } from "../fmt.js";
 import { card, kv, notice } from "../ui.js";
 import { NAMES, TRACK, NO_DIVIDEND } from "../config.js";
 import { loadStatus, statusLine, datasetKind, newsKind, worst, STATUS } from "../status.js";
@@ -83,7 +83,7 @@ export async function twCard() {
     fugleFail && { kind: "fail", what: "富果盤中報價", note: `${fugleFail}，改用前一交易日收盤` },
     !navFresh && { kind: navKind === "disabled" ? "disabled" : "stale", what: "ETF 淨值",
       when: latestNav ? `最後 ${shortDate(latestNav)}` : null,
-      note: navKind === "disabled" ? "2026-11-03 起照計畫停用（找不到可公開使用的即時來源），所以不顯示折溢價" : "淨值沒有更新，不顯示折溢價" }]);
+      note: navKind === "disabled" ? "2026/11/03 起照計畫停用（找不到可公開使用的即時來源），所以不顯示折溢價" : "淨值沒有更新，不顯示折溢價" }]);
   const refreshBtn = el("button", { class: "btn small", type: "button" }, "↻ 更新");
   refreshBtn.addEventListener("click", () => document.dispatchEvent(new Event("refresh-request")));
   return card("台股盤中",
@@ -160,12 +160,13 @@ export async function dividendEventsCard() {
   const held = new Set(holdings.map((h) => h.code));
   const r = nearbyDividendEvents({ tw, us, held, noDividend: NO_DIVIDEND, tracks: TRACK, today });
   const label = (code) => `${code}${NAMES[code] ? ` ${NAMES[code]}` : ""}${held.has(code) ? "（持有）" : ""}`;
-  const money = (x) => (x.market === "us" ? (x.perShare == null ? "金額未公布" : `US$${x.perShare}`) : x.perUnit == null ? "金額未公布" : `${x.perUnit} 元`);
+  const money = (x) => (x.market === "us" ? (x.perShare == null ? null : `US$${x.perShare}`) : x.perUnit == null ? null : `${x.perUnit} 元`);
   const text = (x) => {
     if (x.kind === "pay") return `${x.code} 發放`;
     const who = label(x.code) + (x.held ? "" : " "); // 「（持有）」後面不加空格
-    if (x.approx) return `${who}除息（推估${x.overdue ? "，還沒公告" : ""}）・上次${x.market === "us" ? "每股" : "每單位"} ${money(x)}`;
-    return `${who}除息・每單位 ${money(x)}`;
+    const amount = money(x);
+    if (x.approx) return `${who}除息（推估${x.overdue ? "，還沒公告" : ""}）・${amount ? `上次${x.market === "us" ? "每股" : "每單位"} ${amount}` : "上次金額還沒公布"}`;
+    return `${who}除息・${amount ? `每單位 ${amount}` : "每單位還沒公布"}`;
   };
   const when = (x) => {
     const n = daysBetween(today, x.date);
@@ -194,19 +195,20 @@ export async function backgroundCard() {
   const bc = ds["longterm/tw_business_cycle"], bf = ds["longterm/buffett_indicator"];
   const parts = (await sentimentParts(v)).filter((p) => !p.startsWith("恐懼貪婪") && !p.startsWith("口袋"));
   const light = bc && LIGHT[bc.last_light];
+  const lack = (d) => (!meta || d?.status === "fail" ? "讀不到" : "資料準備中"); // 讀不到的時候不說「準備中」
   return card("市場背景（參考）",
     bc && isNum(bc.last_score) ? kv("景氣燈號",
       el("span", {}, light && el("i", { class: "fg-dot", style: { background: light[0] } }),
         `${Number(bc.last.slice(5))} 月 ${bc.last_score} 分 ${bc.last_light}燈${light ? `（${light[1]}）` : ""}`),
       el("div", { class: "tiny" }, bc.next_release_est ? `下次公布約 ${shortDate(bc.next_release_est)}` : ""))
-      : kv("景氣燈號", "資料準備中"),
+      : kv("景氣燈號", lack(bc)),
     bf && isNum(bf.last_ratio_pct) ? kv("巴菲特指標（美國）",
       `${bf.last_ratio_pct.toFixed(0)}%（趨勢 ${bf.last_trend_pct.toFixed(0)}%，${wordNum(bf.last_dev_sigma, 1, "高於趨勢", "低於趨勢", "跟趨勢持平")} 個標準差）`,
       el("div", { class: "tiny" }, `${bf.last}，股市總市值／GDP`))
-      : kv("巴菲特指標", "資料準備中"),
+      : kv("巴菲特指標", lack(bf)),
     el("div", { class: "fg-pair", style: { marginTop: "10px" } },
       fg ? gaugeBlock("CNN 恐懼貪婪（美股）", `更新 ${taipeiTime(fg.time_utc)}`, cnnReading(fg), "沒有分數") : notice("err", "讀不到 CNN 恐懼貪婪"),
-      pocketBlock(v?.pocket, v ? null : "讀不到新聞分頁")),
+      pocketBlock(v?.pocket, v ? null : "新聞分頁沒有資料")),
     el("p", { class: "small" }, parts.join("・")),
     el("p", { class: "tiny" }, "這些只是背景參考，不改變每月投入與配置紀律。"));
 }
@@ -214,6 +216,28 @@ export async function backgroundCard() {
 // 每天收盤後更新的行情檔：用日期判斷沿用（台股、美股各照自己的交易日）；其他照 meta 記的狀態
 const dailyMarket = (k) => (/^(us|macro)\//.test(k) && !/^macro\/(DXY|GOLD|WTI|KOSPI)$/.test(k) ? "us"
   : /^(tw\/(?!quotes|nav)|tw_watch\/|index\/|fx\/usdtwd_mid)/.test(k) ? "tw" : null);
+
+// 資料狀態面板用中文名稱；對照不到的才顯示原本的檔案代號
+const DATASET = {
+  "tw/quotes": "台股報價", "tw/nav": "ETF 淨值", "intraday/tw": "台股盤中價", "tv/snapshot": "TradingView 快照",
+  "fx/usdtwd_mid": "美元兌台幣（中間價）", "fx/usdtwd_bot_sell": "美元兌台幣（臺銀賣出價）",
+  "macro/SPX": "S&P 500", "macro/IXIC": "那斯達克指數", "macro/SOX": "費城半導體指數", "macro/VIX": "VIX 指數", "macro/TNX": "美國 10 年期公債殖利率",
+  "macro/DXY": "美元指數", "macro/GOLD": "黃金", "macro/WTI": "西德州原油", "macro/TSM": "台積電 ADR", "macro/KOSPI": "韓國綜合指數",
+  "sentiment/cnn_fear_greed": "CNN 恐懼貪婪", "sentiment/taifex_vix": "台指 VIX",
+  "calendar/tw_holidays": "台股休市日曆", "calendar/fomc": "聯準會會議日期", "valuation/earnings": "美股財報日期",
+  "index/TAIEX": "加權指數", "index/TAIEX_TR": "加權報酬指數", "dividends/tw_etf": "台股 ETF 配息", "dividends/us": "美股配息",
+  "chips/tw_market_insti": "台股三大法人（大盤）", "chips/tw_margin": "台股融資融券（大盤）", "chips/tw_insti": "個股三大法人",
+  "chips/tw_stock_margin": "個股融資融券", "chips/tw_holders": "集保股權分散", "fundamentals/tw_revenue": "台股月營收",
+  "candidates/universe": "候選 ETF 名單", "candidates/closes": "候選 ETF 收盤",
+  "news/headlines": "持股新聞標題", "news/fed": "聯準會新聞", "news/cna": "中央社新聞", "news/topics": "新聞話題統計", "news/nsf": "國安基金新聞稿",
+  "longterm/tw_business_cycle": "景氣燈號", "longterm/buffett_indicator": "巴菲特指標",
+};
+const BY_GROUP = { us: (c) => `美股 ${c} 日線`, tw: (c) => `台股 ${c} 日線`, tw_watch: (c) => `台股 ${c} 日線`, valuation: (c) => `${c} 估值`, holdings: (c) => `${c} 持股名單` };
+export function datasetName(key) {
+  if (DATASET[key]) return DATASET[key];
+  const [group, code] = key.split("/");
+  return BY_GROUP[group] && code ? BY_GROUP[group](code) : key;
+}
 
 // 資料狀態（R14）：正常、休市正常、沿用、缺失、失敗、刻意停用分開（分類在 status.js，各卡片也就地標示）；
 // 「重新讀取」只是重讀檔案，資料時間以各檔為準
@@ -227,19 +251,26 @@ export async function healthCard() {
     const count = (kind) => Object.values(kinds).filter((x) => x === kind).length;
     const order = ["ok", "closed", "stale", "missing", "fail", "disabled"];
     items.push(li(worst(Object.values(kinds).filter((x) => x !== "disabled")), "行情資料",
-      `${meta.generated_at_taipei} 抓取・${order.filter((k) => count(k)).map((k) => `${STATUS[k].label} ${count(k)}`).join("／")}`));
+      `${slashDates(meta.generated_at_taipei)} 抓取・${order.filter((k) => count(k)).map((k) => `${STATUS[k].label} ${count(k)}`).join("／")}`));
     const bad = Object.entries(kinds).filter(([, x]) => ["stale", "missing", "fail"].includes(x));
     if (bad.length) items.push(li(worst(bad.map(([, x]) => x)), "沿用、缺失或失敗",
-      bad.map(([k, x]) => `${k}（${STATUS[x].label}${ds[k]?.last ? `，停在 ${shortDate(ds[k].last)}` : ""}）`).join("、")));
+      bad.map(([k, x]) => {
+        const last = ds[k]?.last;
+        // 休市日曆的「沿用」是只編到某一天，不是壞掉：把意思寫出來
+        if (k === "calendar/tw_holidays" && x === "stale" && last) {
+          return `台股休市日曆：沿用舊檔，日期只編到 ${shortDate(last)}，之後的休市日還沒更新${last >= taipeiToday() ? "（不影響今天）" : ""}`;
+        }
+        return `${datasetName(k)}（${STATUS[x].label}${last ? `，停在 ${shortDate(last)}` : ""}）`;
+      }).join("；")));
     if (count("closed")) items.push(li("closed", "休市正常", `${count("closed")} 項停在最近交易日（${[!S.twOpenToday && `台股 ${shortDate(S.expect.tw)}`, S.closedUs && `美股 ${shortDate(S.expect.us)}`].filter(Boolean).join("、")}），這是正常的`));
     const off = Object.entries(ds).filter(([k]) => kinds[k] === "disabled");
     // 照計畫停用的跟沿用、失敗分開，原因與替代用 market-data meta 記的
     if (off.length) items.push(el("li", {}, el("details", { class: "more" }, el("summary", { class: "st-off" }, `刻意停用 ${off.length} 項（不影響其他資料）`),
-      el("ul", { class: "small" }, off.map(([k, d]) => el("li", {}, `${k}：${d.reason || "停用"}`))))));
+      el("ul", { class: "small" }, off.map(([k, d]) => el("li", {}, `${datasetName(k)}：${slashDates(d.reason || "停用")}`))))));
   } else items.push(li("fail", "行情資料", metaR.reason.message));
   if (newsR.status === "fulfilled" && newsR.value.generatedAt) {
     const n = newsR.value, w = newsWhen(n), kind = newsKind(S, n);
-    items.push(li(kind, "新聞晨報", `${w.name} ${w.at} 產生（${n.label}）`
+    items.push(li(kind, "新聞晨報", `${w.name} ${w.at} 產生${n.label === "新聞" ? "" : `（${n.label}）`}`
       + (kind === "closed" ? "・晨報只在平日產生，今天休市是正常的" : kind === "stale" ? "・不是最新的" : "")));
   } else items.push(li(newsR.status === "fulfilled" ? "missing" : "fail", "新聞晨報", newsR.reason?.message || "沒有資料"));
   items.push(setR.status === "fulfilled" ? li("ok", "共用帳本", "讀取成功（Google 試算表發布版，約 5 分鐘延遲）") : li("fail", "共用帳本", setR.reason.message));

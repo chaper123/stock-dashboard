@@ -52,7 +52,7 @@ function initTheme() {
     for (const m of metas) m.content = (theme === "auto" ? m.media.includes("dark") : theme === "dark") ? "#0b0d12" : "#f5f6fa";
     seg.set(theme);
     for (const btn of cycle) {
-      btn.querySelector(".lbl").textContent = THEME_LABEL[theme];
+      btn.querySelector(".lbl").textContent = `配色：${THEME_LABEL[theme]}`;
       btn.title = `配色：${THEME_LABEL[theme]}`;
       btn.setAttribute("aria-label", `配色：${THEME_LABEL[theme]}（點一下切換）`);
     }
@@ -78,9 +78,9 @@ function initMotion() {
     why.textContent = lock ? `${lock}，這裡不能打開。` : "";
     mark(sw);
     for (const btn of cycle) {
-      btn.querySelector(".lbl").textContent = `動態：${state}`;
-      btn.title = lock ? `${lock}，這裡不能打開` : `動態：${state}（背景光暈、跳數字、圖表與轉場）`;
-      btn.setAttribute("aria-label", `動態：${state}${lock ? `（${lock}）` : "（點一下切換）"}`);
+      btn.querySelector(".lbl").textContent = `動態效果：${state}`;
+      btn.title = lock ? `${lock}，這裡不能打開` : $("set-motion-desc").textContent; // 跟設定裡的說明同一句
+      btn.setAttribute("aria-label", `動態效果：${state}${lock ? `（${lock}）` : "（點一下切換）"}`);
       mark(btn);
     }
   };
@@ -554,8 +554,8 @@ export function initShell(opts) {
   window.addEventListener("offline", updateBanner);
   document.addEventListener("data-settled", updateBanner);
 
-  // 回到最上面：往下捲超過一個畫面才出現（手機不顯示，見 v2.css）
-  const toTop = el("button", { class: "to-top", type: "button", "aria-label": "回到最上面", title: "回到最上面", hidden: true }, "↑ 頂端");
+  // 回到頂端：往下捲超過一個畫面才出現（手機不顯示，見 v2.css）
+  const toTop = el("button", { class: "to-top", type: "button", hidden: true }, el("span", { "aria-hidden": "true" }, "↑ "), "回到頂端");
   toTop.addEventListener("click", () => {
     scrollTo({ top: 0 });
     $("main").focus({ preventScroll: true });

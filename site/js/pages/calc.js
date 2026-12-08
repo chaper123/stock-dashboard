@@ -10,7 +10,7 @@ import {
 } from "../backtest.js";
 import { loadPortfolio } from "../portfolio.js";
 import { loadPerformance } from "../perf.js";
-import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone } from "../fmt.js";
+import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone, slashDates } from "../fmt.js";
 import { slot, card, pageHeader, kv, notice } from "../ui.js";
 import { FUNDS as F, NAMES } from "../config.js";
 
@@ -258,7 +258,7 @@ async function futureCard() {
     backtestNotes(bt,
       `「偏差、中間、偏好」是抽樣推估：從這段月報酬隨機接出和你選的年數一樣長的路徑（每次連續取 12 個月、超過結尾就接回開頭），共 ${SAMPLE_PATHS.toLocaleString("en-US")} 條，`
         + "取期末值的第 10、50、90 百分位；亂數種子固定，同樣的輸入每次結果相同。",
-      [`每月投入預設是這個月的定投金額${depositNote(dep)}。不用你未滿一年的實際報酬推估。`]));
+      [`每月投入預設是這個月的定投金額${depositNote(dep)}。不用你未滿 1 年的實際報酬推估。`]));
   heading = c.querySelector("h2");
   return c;
 }
@@ -356,10 +356,10 @@ async function buffettCard() {
   return card("和巴菲特的差距",
     under1
       ? [kv(`你的累積報酬（已投入部位、${months} 個月，扣掉入金影響）`, el("strong", { class: tone(perf.twr * 100, 1) }, pct(perf.twr * 100))),
-        kv("同期台股加權報酬指數（含股利）", bench == null ? "資料準備中" : pct(bench * 100)),
-        el("p", {}, "投資未滿一年，只比累積報酬；滿一年後改比年化報酬。")]
+        kv("同期台股加權報酬指數（含股利）", bench == null ? (tr ? "沒有資料" : "讀不到") : pct(bench * 100)),
+        el("p", {}, "投資未滿 1 年，只比累積報酬；滿 1 年後改比年化報酬。")]
       : [kv("你的年化報酬（已投入部位，扣掉入金影響）", el("strong", {}, pct(annual(perf.twr) * 100))),
-        kv("同期台股加權報酬指數（含股利，年化）", bench == null ? "資料準備中" : pct(annual(bench) * 100))],
+        kv("同期台股加權報酬指數（含股利，年化）", bench == null ? (tr ? "沒有資料" : "讀不到") : pct(annual(bench) * 100))],
     kv(`波克夏 ${B.period} 年化`, pct(B.brk * 100, 1, false)),
     kv(`S&P 500 ${B.period} 年化`, pct(B.spx * 100, 1, false)),
     perf.xirr != null && kv("照每筆錢投入時間與金額算的年化報酬（XIRR）", pct(perf.xirr * 100)),
@@ -370,7 +370,7 @@ async function buffettCard() {
     kv(`每筆都照 S&P 500 ${pct(B.spx * 100, 1, false)}`, twd(spxV)),
     el("p", {}, "巴菲特的數字是 60 年的平均，短期拿來比只是好玩，不代表你該期待這個報酬。"),
     el("p", { class: "tiny" }, `你的報酬只算已投入的持股（不含可用資金）：時間加權報酬，台股 ETF 含現金股利、美股價格之外只算帳本「其他入帳」記的配息與手續費折抵（沒記的那幾天會少算一點）；組合有美股，跟台股大盤的差距也包含台美配置與匯率。`
-      + `算法與假設見資產頁「投資報酬率對比較標的」。出處：${B.source}（${B.period} 每股市值年化與 S&P 500 含股利年化）。投入金額 ${twd(perf.invested)}，算到 ${perf.last}。`));
+      + `算法與假設見資產頁「投資報酬率對比較標的」。出處：${B.source}（${B.period} 每股市值年化與 S&P 500 含股利年化）。投入金額 ${twd(perf.invested)}，算到 ${slashDates(perf.last)}。`));
 }
 
 // ── 財富自由試算（改進報告 R11）──
@@ -454,7 +454,7 @@ async function fireCard() {
   const cell = (k, v) => el("div", {}, el("span", { class: "k" }, k), el("span", { class: "v" }, v));
   const row = (label, sub, rate) => {
     const title = el("div", {}, el("strong", {}, label), sub && el("span", { class: "tiny" }, `　${sub}`));
-    if (!isNum(rate) || rate <= 0) return el("div", { class: "pos" }, title, el("div", { class: "small muted" }, "資料準備中"));
+    if (!isNum(rate) || rate <= 0) return el("div", { class: "pos" }, title, el("div", { class: "small muted" }, div ? "沒有資料" : "讀不到"));
     const n = state.years * 12;
     const need = needAt(state.monthly, rate, state.real ? 0 : state.infl, state.real ? 0 : n);
     const stop = pv == null ? "缺資料，先不算" : !bt ? "歷史資料讀不到，先不算" : null;
@@ -531,9 +531,9 @@ async function fireCard() {
     el("h3", {}, "高股息 ETF 近 12 個月配息（比例可調）"),
     okEtfs.length ? okEtfs.map((x) => range(`${x.code} ${NAMES[x.code] || ""}：配息率 ${pct(x.yield * 100, 2, false)}（${x.n} 次 ${x.ttm} 元／${shortDate(x.date)} 收盤 ${x.close}）`,
       { min: 0, max: 100, step: 10, value: 100, fmt: (v) => `比重 ${v}` }, (v) => { state.w[x.code] = v / 100; draw(); }))
-      : notice("info", "高股息 ETF 配息資料準備中。"),
+      : notice("info", div ? "高股息 ETF 沒有配息資料。" : "高股息 ETF 配息資料讀不到。"),
     el("ul", { class: "notes" },
-      el("li", {}, "這兩種算法回答的是不同問題：配息率是過去一年的現金配息 ÷ 現在的股價，不保證會維持，也不等於能長期維持購買力的提領率；兩者不能直接比誰需要的本金少。"),
+      el("li", {}, "這兩種算法回答的是不同問題：配息率是過去 1 年的現金配息 ÷ 現在的股價，不保證會維持，也不等於能長期維持購買力的提領率；兩者不能直接比誰需要的本金少。"),
       el("li", {}, "配息的數字都是稅前。ETF 的收益分配可能來自股利、利息、資本利得或收益平準金等不同組成，要繳多少所得稅和二代健保補充保費，要看每次配息的實際組成和你自己的條件（例如單次金額、投保身分），這裡不精算。"),
       el("li", {}, "配息不是多出來的錢：除息當天股價會扣掉配息金額。"),
       el("li", {}, "4% 法則（Bengen 1994）：退休第一年提領起始資產的 4%，之後每年照通膨調整這個金額（不是每年重新領當時餘額的 4%）。這是用美國股債歷史資料、30 年退休期做的研究，不保證未來，也不是提領建議；3.5%、3% 是退休更久或更保守時的情境假設。"),
@@ -543,7 +543,7 @@ async function fireCard() {
       `「偏好、中間、偏差」是抽樣推估：從這段月報酬隨機接出 ${SAMPLE_PATHS.toLocaleString("en-US")} 條路徑（每次連續取 12 個月、超過結尾就接回開頭）。`
         + "每月要投與達標機率看每條路徑在你選的年數結束時的結果；多久存到是每條路徑照現在的每月投入一個月一個月往下跑到達標為止，最長 100 年，到不了記成「100 年以上」；"
         + "取第 10、50、90 百分位。亂數種子固定，同樣的輸入每次結果相同。"),
-    el("p", { class: "tiny" }, "官方說明（2026-11-07 查核網址）：",
+    el("p", { class: "tiny" }, "官方說明（2026/11/07 查核網址）：",
       extLink(LINKS.twseDividend, "證交所 ETF 配息清單"), "（每檔的收益分配標準與歷次配息）、",
       extLink(LINKS.nhi, "健保署補充保險費計算公式"), "（股利、利息所得的門檻、上限與例外）、",
       extLink(LINKS.bengen, "Bengen 原始研究（重刊）"), "。"));

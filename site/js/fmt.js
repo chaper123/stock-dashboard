@@ -25,6 +25,8 @@ export function price(v) {
   const d = Math.min(3, (String(v).split(".")[1] || "").length);
   return nf(v >= 100 ? Math.max(d, 2) : d).format(v);
 }
+// 文字裡的 2026-01-02 一律寫成 2026/01/02（只換日期，不動其他連字號）
+export const slashDates = (s) => String(s ?? "").replace(/(\d{4})-(\d{2})-(\d{2})/g, "$1/$2/$3");
 export function shares(v) {
   if (!isNum(v)) return "—";
   return Number.isInteger(v) ? NF0.format(v) : String(v);

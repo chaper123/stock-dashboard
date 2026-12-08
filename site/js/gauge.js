@@ -88,7 +88,7 @@ export function gaugeBlock(title, meta, reading, missingText, ...extra) {
 // 口袋晨報的恐懼貪婪（js/news.js 的 pocketReading）
 export function pocketBlock(pocket, newsError) {
   const title = "口袋晨報恐懼貪婪";
-  if (newsError) return gaugeBlock(title, null, null, `讀不到新聞分頁：${newsError}`);
+  if (newsError) return gaugeBlock(title, null, null, `讀不到：${newsError}`);
   if (!pocket) return gaugeBlock(title, null, null, "還沒有資料：新聞晨報開始把口袋晨報的分數寫進試算表後就會顯示。");
   if (pocket.missing) return gaugeBlock(title, null, null, `今天沒有分數：${pocket.missing}`);
   const meta = [pocket.sentAt && `口袋晨報 ${pocket.sentAt}`, pocket.dataDate && `資料日 ${pocket.dataDate}`].filter(Boolean).join("・");

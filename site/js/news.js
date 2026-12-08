@@ -212,7 +212,7 @@ export function pocketReading(rows) {
 const FG_ZH = { "extreme fear": "極度恐懼", fear: "恐懼", neutral: "中性", greed: "貪婪", "extreme greed": "極度貪婪" };
 function crowdShort(fact) {
   const m = /(\d+)\s*分「(.+?)」/.exec(fact || "");
-  return m ? `${m[1]} ${m[2]}` : (fact || "未取得").replace(/（.*?）/g, "");
+  return m ? `${m[1]} ${m[2]}` : (fact || "未取得").replace(/（.*?）/g, "").replace(/^同學風向\s*/, ""); // 前綴整行只寫一次
 }
 // view：loadNewsView() 的結果（讀不到新聞分頁時給 null，只顯示 market-data 的兩項）
 export async function sentimentParts(view) {
@@ -224,7 +224,7 @@ export async function sentimentParts(view) {
   if (view?.pocket && !view.pocket.missing) parts.push(`口袋恐懼貪婪 ${view.pocket.score.toFixed(0)}（${view.pocket.label || "—"}）`);
   if (view) {
     const by = new Map(view.crowdRows.map((r) => [r.symbol, r]));
-    parts.push(`同學風向 ${CROWD.map((c) => `${c} ${by.has(c) ? crowdShort(by.get(c).fact) : "未取得"}`).join("、")}`);
+    parts.push(`同學風向：${CROWD.map((c) => `${c} ${by.has(c) ? crowdShort(by.get(c).fact) : "未取得"}`).join("、")}`);
   }
   return parts;
 }

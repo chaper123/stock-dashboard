@@ -79,14 +79,14 @@ export async function loadPortfolio() {
   const [fxR, trR] = await Promise.allSettled([hasUs ? loadFx() : Promise.resolve(null), hasUs ? loadTrades() : Promise.resolve([])]);
   const fxRow = fxR.status === "fulfilled" && fxR.value ? fxR.value.at(-1) : null;
   const fx = fxRow ? { rate: fxRow.value, date: fxRow.date } : null;
-  if (hasUs && !fx) warnings.push(`讀不到匯率（${fxR.reason?.message || "未知原因"}），美股沒有換算成台幣`);
+  if (hasUs && !fx) warnings.push(`讀不到匯率：${fxR.reason?.message || "未知原因"}。美股沒有換算成台幣`);
 
   const positions = await Promise.all(holdings.map(async (h) => {
     const p = { ...h };
     try {
       Object.assign(p, h.market === "tw" ? await twQuote(h.code) : await usQuote(h.code));
     } catch (e) {
-      p.error = `讀不到價格（${e.message}）`;
+      p.error = `讀不到價格：${e.message}`;
       warnings.push(`${h.code} ${p.error}`);
       return p;
     }
@@ -101,7 +101,7 @@ export async function loadPortfolio() {
     p.dayChgTwd = rate && p.dayChg != null ? p.dayChg * rate : null;
     // R09 含匯差：台股的台幣損益本來就含（沒有匯率）；美股＝現在的台幣市值 − 剩餘部位的歷史台幣成本
     if (h.market === "tw") Object.assign(p, { fxBasis: { kind: "actual" }, costTwdHist: p.costTwd, pnlTwdFx: p.pnlTwd });
-    else if (trR.status === "rejected") p.fxBasis = { error: `讀不到交易紀錄（${trR.reason?.message || "未知原因"}）` };
+    else if (trR.status === "rejected") p.fxBasis = { error: `讀不到交易紀錄，${trR.reason?.message || "未知原因"}` };
     else {
       const b = twdCostBasis(trR.value.filter((t) => t.market === "us" && t.code === h.code), (d) => fxOn(fxR.value || [], d));
       p.fxBasis = !b.error && Math.abs(b.shares - h.shares) > 1e-6

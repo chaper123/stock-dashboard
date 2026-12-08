@@ -1,4 +1,4 @@
-// 下拉重新整理（docs/DESIGN.md 5.2「重新讀取」，2026-12-02）：手機與平板（< 1200px）觸控、頁面捲在最上面時往下拉。
+// 下拉重新讀取（docs/DESIGN.md 5.2「重新讀取」，2026-12-02）：手機與平板（< 1200px）觸控、頁面捲在最上面時往下拉。
 // 位移是拉動距離的一半、最多 96px；位移超過 64px 放手就重新讀取，不到就彈回。
 // 這裡只管手勢與指示器；讀取本身是 shell.js 的 reload()，下拉、資料狀態面板的按鈕、refresh-request 三個入口走同一條。
 // 不觸發的情況：頁面不在最上面、多指、橫向或往上為主的手勢、起點在可橫捲區／表格／膠囊列／圖表／滑桿／輸入框裡、
@@ -53,7 +53,7 @@ export function initPull({ reload, busy }) {
 
   const pulling = (o) => {
     const ready = o >= THRESHOLD;
-    show(ready ? "ready" : "pull", ready ? "放開重新整理" : "下拉重新整理", reduced() ? (ready ? "↑" : "↓") : "↻");
+    show(ready ? "ready" : "pull", ready ? "放開重新讀取" : "下拉重新讀取", reduced() ? (ready ? "↑" : "↓") : "↻");
     if (!reduced()) ico.style.transform = `rotate(${Math.round(o * 3)}deg)`;
     place(o, true);
     main.style.transition = "";

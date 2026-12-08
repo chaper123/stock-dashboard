@@ -7,6 +7,7 @@
 <script type="module">
 import { test, eq, report } from "./harness.js";
 import { expectedDates, byDate, datasetKind, newsKind, statusLine, marketItem, priceKind, worst } from "/site/js/status.js";
+import { datasetName } from "/site/js/pages/market_cards.js";
 
 const cal = { tw_market: { closed: ["2026-10-26", "2026-12-25"] } };
 const at = (s) => new Date(`${s}+08:00`);
@@ -87,6 +88,11 @@ test("狀態列：全部正常不顯示；休市可以選擇不顯示", () => {
   eq(statusLine([{ kind: "closed", what: "a" }], { closed: false }), null);
   const node = statusLine([{ kind: "stale", what: "台股價格", when: "11/06 收盤", note: "先用舊的" }]);
   eq(node.textContent, "沿用：台股價格（11/06 收盤）。先用舊的");
+});
+test("資料狀態面板用中文名稱；對照不到的照原代號", () => {
+  eq([datasetName("macro/VIX"), datasetName("calendar/tw_holidays"), datasetName("longterm/buffett_indicator")], ["VIX 指數", "台股休市日曆", "巴菲特指標"]);
+  eq([datasetName("us/VOO"), datasetName("tw_watch/0050"), datasetName("holdings/00981A")], ["美股 VOO 日線", "台股 0050 日線", "00981A 持股名單"]);
+  eq(datasetName("new/thing"), "new/thing");
 });
 report();
 </script>

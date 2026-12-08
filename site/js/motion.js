@@ -1,5 +1,5 @@
 // 共用的動態小模組（docs/DESIGN.md 第 5 節）。只動 transform、opacity（折線畫線用 stroke-dashoffset，堆疊條揭開用 clip-path）。
-// 「減少動態」三個來源：系統的 prefers-reduced-motion、頁內的「動態：開／關」、網址加 ?reduce（測試用）。
+// 「減少動態」三個來源：系統的 prefers-reduced-motion、頁內的「動態效果」開關、網址加 ?reduce（測試用）。
 // 任一個成立就在 <html> 掛 .motion-off，直接顯示最終值，資訊一樣不少。系統要求減少動態時，頁內開關不能蓋過它。
 const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
 const forced = new URLSearchParams(location.search).has("reduce");
