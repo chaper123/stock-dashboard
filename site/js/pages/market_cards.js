@@ -187,7 +187,13 @@ export async function dividendEventsCard() {
     el("p", { class: "tiny" }, notes));
 }
 
-const LIGHT = { 紅: ["#d03b3b", "熱絡"], 黃紅: ["#ec835a", "轉向"], 綠: ["#0ca30c", "穩定"], 黃藍: ["#5598e7", "轉向"], 藍: ["#2a78d6", "低迷"] };
+// 兩個恐懼貪婪量表（CNN、口袋晨報）：總覽的市場背景與新聞頁的情緒卡共用。fg 沒讀到、v（晨報）沒讀到各自寫出來
+export const sentimentBlock = (fg, v) => el("div", { class: "fg-pair" },
+  fg ? gaugeBlock("CNN 恐懼貪婪（美股）", `更新 ${taipeiTime(fg.time_utc)}`, cnnReading(fg), "沒有分數") : notice("err", "讀不到 CNN 恐懼貪婪"),
+  pocketBlock(v?.pocket, v ? null : "新聞分頁沒有資料"));
+
+// 景氣燈號的色點用跟量表同一套中性色階（藍＝低迷最淺 → 紅＝熱絡最深）；燈號名稱用文字寫
+const LIGHT = { 藍: [1, "低迷"], 黃藍: [2, "轉向"], 綠: [3, "穩定"], 黃紅: [4, "轉向"], 紅: [5, "熱絡"] };
 
 export async function backgroundCard() {
   const [meta, fg, v] = await Promise.all([loadMeta().catch(() => null), loadFearGreed().catch(() => null), loadNewsView().catch(() => null)]);
@@ -198,7 +204,7 @@ export async function backgroundCard() {
   const lack = (d) => (!meta || d?.status === "fail" ? "讀不到" : "資料準備中"); // 讀不到的時候不說「準備中」
   return card("市場背景（參考）",
     bc && isNum(bc.last_score) ? kv("景氣燈號",
-      el("span", {}, light && el("i", { class: "fg-dot", style: { background: light[0] } }),
+      el("span", {}, light && el("i", { class: `fg-dot fg-b${light[0]}`, "aria-hidden": "true" }),
         `${Number(bc.last.slice(5))} 月 ${bc.last_score} 分 ${bc.last_light}燈${light ? `（${light[1]}）` : ""}`),
       el("div", { class: "tiny" }, bc.next_release_est ? `下次公布約 ${shortDate(bc.next_release_est)}` : ""))
       : kv("景氣燈號", lack(bc)),
@@ -206,9 +212,7 @@ export async function backgroundCard() {
       `${bf.last_ratio_pct.toFixed(0)}%（趨勢 ${bf.last_trend_pct.toFixed(0)}%，${wordNum(bf.last_dev_sigma, 1, "高於趨勢", "低於趨勢", "跟趨勢持平")} 個標準差）`,
       el("div", { class: "tiny" }, `${bf.last}，股市總市值／GDP`))
       : kv("巴菲特指標", lack(bf)),
-    el("div", { class: "fg-pair", style: { marginTop: "10px" } },
-      fg ? gaugeBlock("CNN 恐懼貪婪（美股）", `更新 ${taipeiTime(fg.time_utc)}`, cnnReading(fg), "沒有分數") : notice("err", "讀不到 CNN 恐懼貪婪"),
-      pocketBlock(v?.pocket, v ? null : "新聞分頁沒有資料")),
+    sentimentBlock(fg, v),
     el("p", { class: "small" }, parts.join("・")),
     el("p", { class: "tiny" }, "這些只是背景參考，不改變每月投入與配置紀律。"));
 }

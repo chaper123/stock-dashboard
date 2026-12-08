@@ -18,9 +18,10 @@ import { errorBox, notice } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers, retireLife } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
-import { CAT, catVar, sw, byCat, compbarEl } from "./v2_parts.js";
+import { catVar, sw, byCat, compbarEl, head, more, stat } from "./v2_parts.js";
+import { highlightsCard } from "./highlights.js";
 import { updateBanner, registerReload, reload, latestStatus } from "../shell.js";
-import { noAction, actionable, tally } from "../todo.js";
+import { tally } from "../todo.js";
 
 // 每次掛上才有的狀態：render() 建、leave() 清。使用者選的期間、分頁留在模組層，換頁回來停在原本的選擇
 let home = null; // 這次的版面（.bento）
@@ -106,10 +107,6 @@ function part(build, { lines = 3, label = "讀取中…", cls = "" } = {}) {
   box.ready = run(); // run 自己接住錯誤，ready 不會 reject
   return box;
 }
-
-const head = (title, ...right) => el("div", { class: "k-head" }, el("h2", {}, title), ...right);
-const more = (href, label) => el("a", { class: "more-link", href }, label, el("span", { "aria-hidden": "true" }, " →"));
-const stat = (kind, label, attrs = {}) => el(attrs.href ? "a" : "span", { class: `stat s-${kind}`, ...attrs }, label);
 
 // ── 期間（主角卡與「組合對大盤」共用一個選擇）：起點用資產頁同一個函式 periodStart ──
 const periods = periodGroup([["1m", "1 個月"], ["3m", "3 個月"], ["1y", "1 年"], ["all", "全部"]], "3m");
@@ -571,59 +568,11 @@ async function holdCard() {
     el("p", { class: "tiny" }, "未實現損益不含匯差；比例是市值占持倉合計、不含可用資金。帳本發布版約 5 分鐘延遲。"));
 }
 
-// ── 今天的重點（最多三項＋「對你」，R01） ──
+// ── 今天的重點（最多三項＋「對你」，R01）：卡片在 highlights.js，新聞頁用同一份 ──
 async function eventsCard() {
   const [v, S] = await Promise.all([loadNewsView(), loadStatus()]);
   const later = await laterNsf(v).catch(() => null);
-  const w = newsWhen(v);
-  const kind = newsKind(S, v);
-  const held = v.ctx?.held ?? new Set(CAT);
-  const all = v.highlights.all;
-  const items = v.highlights.items;
-  const { labelled } = tally(all);
-  const unmarked = (h) => labelled && !h.parts?.todo && !actionable(h);
-  // 首頁沒列出來的第 4 則以後：要做事的、沒標的各寫一句
-  const rest = all.slice(items.length).filter(actionable).length;
-  const restBlank = all.slice(items.length).filter(unmarked).length;
-  // 全部都標了「要做什麼」而且都是不用動作：卡片第一行直接說，各則那一行收起來
-  const quiet = all.length > 0 && all.every((h) => h.parts?.todo && !actionable(h)) && !(v.flagged?.length);
-  const old = !!w && !w.fresh; // 還沒有今天的晨報：卡片標題寫是哪一天的，下面各行不再重複
-  const flagText = (f) => (f === "block" ? "⛔ block" : `▲ ${f}`);
-  // 收起時最多三行：標題（兩行截斷）、對你、要做什麼；要動作的那則把「▲ 要做什麼」放最前面，並預設展開
-  const item = (h) => {
-    const act = actionable(h), todo = h.parts?.todo;
-    const line = (name, textValue, cls = "") => el("span", { class: `ev-for ${cls}` }, el("b", {}, name), el("span", {}, textValue));
-    const after = later && later.re.test(`${h.text} ${h.why || ""}`) ? later.text : null;
-    const why = h.parts ? h.parts.why : h.why;
-    return el("li", { class: "ev-item" }, el("details", { class: "ev-d", open: act },
-      el("summary", {},
-        act && el("span", { class: "ev-act" }, stat("stale", todo && !noAction(todo) ? todo : `建議旗標 ${h.flag}`)),
-        // 三行的第一行：代號標籤＋標題一起做兩行截斷
-        el("span", { class: "ev-title" },
-          el("span", { class: "ev-codes" }, h.codes.map((c) => el("span", { class: "ev-code" }, held.has(c) && sw(c), c, held.has(c) && el("small", {}, "持有"))),
-            h.flag !== "none" && stat("stale", h.flag)),
-          el("span", { class: "ev-text" }, h.text)),
-        h.parts?.forYou && line("對你", h.parts.forYou, "one"),
-        unmarked(h) && line("要做什麼", "晨報沒有標", "one"),
-        after && line("後續", after)),
-      todo && !act && line("要做什麼", todo, "full"),
-      why ? line("為什麼", why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。")));
-  };
-  return el("section", { class: "card hov", id: "news" },
-    head(old ? `${w.name}的重點` : "今天的重點", more("#/news", old ? "看全部新聞" : `看全部新聞（${v.events.length} 件）`)), // 舊晨報的標題較長，件數會把手機標題擠成兩行
-    old && el("p", { class: "ev-old" }, `${w.at} 寫的，「今天」指 ${shortDate(v.dataDate)}，不是現在。${kind === "closed" ? "晨報只在平日產生。" : ""}`),
-    quiet && el("p", { class: "ev-lead ev-quiet" }, `${old ? "" : "今天 "}${all.length} 則都不用動作`),
-    rest > 0 && el("p", { class: "ev-lead" }, `另有 ${rest} 則要做事，在新聞頁`),
-    restBlank > 0 && el("p", { class: "ev-lead" }, `另有 ${restBlank} 則沒標要不要動作，在新聞頁`),
-    v.todayLine && el("p", { class: "ev-lead" }, v.todayLine),
-    statusLine([{ kind, what: "新聞晨報", when: w ? `${w.name}，${w.at} 產生` : null,
-      note: kind === "stale" ? "還沒有最新一份" : kind === "missing" ? "還沒有資料" : null }], { closed: false }),
-    v.flagged?.length > 0 && el("div", { class: "flag-alert", role: "alert" }, el("strong", {}, `⚠ 有 ${v.flagged.length} 件建議旗標不是 none`),
-      v.flagged.map((e) => el("div", {}, `${e.codes.join("、")} ${flagText(e.flag)}`))),
-    items.length ? el("ol", { class: "ev-list" }, items.map(item))
-      : el("div", { class: "empty" }, w && !w.fresh ? `${w.name}沒有需要特別注意的事件。` : "今天沒有需要特別注意的事件。"),
-    v.highlights.by === "site" && el("p", { class: "tiny" }, "晨報還沒有「重點」列，先由網站依規則挑：非 none 旗標 → 持有標的、Tier 1～2 且已查證 → 必寫事項（保留一格）。"),
-    w && !old && el("p", { class: "tiny" }, `新聞晨報 ${w.at} 產生・資料日 ${w.day}`)); // 舊晨報的時間寫在上面那行
+  return highlightsCard(v, { S, later, limit: 3, link: true, id: "news" });
 }
 
 // ── 行事曆與近期除權息：用總覽頁的兩張卡，合成一張分兩個分頁 ──

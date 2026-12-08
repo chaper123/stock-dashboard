@@ -11,6 +11,7 @@
 import { test, eq, ok, report, results } from "./harness.js";
 import { pillRow, fold, dlist, explainToggle, tableRegion, sortTable, stockCard, compbarEl, compTable, section, skeleton, retryBox, catVar, byCat, endPage } from "/site/js/pages/v2_parts.js";
 import { DataError } from "/site/js/data.js";
+import { errorBox, notice } from "/site/js/ui.js";
 import { number, discardNumbers } from "/site/js/motion.js";
 
 async function atest(name, fn) {
@@ -255,6 +256,46 @@ await atest("區塊：失敗只影響這一塊；重試鈕的名稱寫出是哪�
   b.click();
   await sleep(30);
   eq(sec.textContent, "第二次成功");
+});
+
+test("錯誤框（COPY-2）：連不上只寫來源，原因放 title、共用說明一行；其他原因照寫；✕ 在 CSS", () => {
+  const net = mount(errorBox(new DataError("帳本「持倉」", "連不上（可能離線或網路被擋）"), () => {}));
+  eq([net.querySelector("strong").textContent, net.querySelector("span"), net.title], ["讀不到帳本「持倉」", null, "連不上（可能離線或網路被擋）"]);
+  ok(net.querySelector(".err-hint").textContent.includes("重新讀取"), "沒有下一步");
+  ok(getComputedStyle(net.querySelector("strong"), "::before").content.startsWith('"✕'), "沒有 ✕");
+  const other = mount(errorBox(new DataError("儀表板「新聞」", "HTTP 404"), () => {}));
+  eq([other.querySelector("span").textContent, other.querySelector(".err-hint")], ["：HTTP 404", null]);
+  ok(getComputedStyle(other, "::before").content.startsWith('"✕'), "沒有 ✕");
+  const warn = mount(notice("warn", "小心"));
+  ok(getComputedStyle(warn, "::before").content.startsWith('"⚠'), "提醒沒有 ⚠");
+});
+
+test("共用說明只在整頁第一個連不上的錯誤框顯示（跨區塊、同區塊都一樣）", () => {
+  const box = () => errorBox(new DataError("甲", "連線逾時"), () => {});
+  const wrap = (...c) => { const d = document.createElement("div"); d.append(...c); return d; };
+  const view = wrap(wrap(document.createTextNode("沒壞的一塊")), wrap(wrap(box()), box()), wrap(box()), box());
+  view.id = "view";
+  mount(view);
+  const shown = () => [...view.querySelectorAll(".err-hint")].map((h) => getComputedStyle(h).display !== "none");
+  eq(shown(), [true, false, false, false]);
+  view.querySelector(".err-net").remove(); // 第一個修好了，換下一個顯示
+  eq(shown(), [true, false, false]);
+});
+
+await atest("區塊 hideWhenEmpty：沒內容整塊收掉並通知；有內容或讀不到都要看得到；沒開這個選項照舊", async () => {
+  const said = [];
+  const { sec: empty } = await fresh(async () => null, { hideWhenEmpty: true, onShow: (on) => said.push(on) });
+  await sleep(30);
+  eq([empty.hidden, said], [true, [false]]);
+  const { sec: full } = await fresh(async () => document.createTextNode("有"), { hideWhenEmpty: true });
+  await sleep(30);
+  eq(full.hidden, false);
+  const { sec: bad } = await fresh(async () => { throw new DataError("甲", "沒有資料"); }, { hideWhenEmpty: true, onShow: (on) => said.push(on) });
+  await sleep(30);
+  eq([bad.hidden, said.at(-1)], [false, true]);
+  const { sec: plain } = await fresh(async () => null);
+  await sleep(30);
+  eq(plain.hidden, false);
 });
 
 const money = ([x]) => `NT$${x}`;

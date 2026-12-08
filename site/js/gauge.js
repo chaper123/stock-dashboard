@@ -1,11 +1,12 @@
 // 恐懼貪婪半圓儀表（參考口袋晨報的樣式）：五段色帶、指針、分數、與前一次比較。
+// 色帶是同一色相的五個明度（tokens.css 的 --gauge-1…5，CSS 的 .fg-b1…5）：紅綠在台股代表漲跌，不拿來表示情緒。
 // 分段照 CNN：0–25 極度恐懼、25–45 恐懼、45–55 中性、55–75 貪婪、75–100 極度貪婪；口袋晨報的指數也用同一組色帶，評等文字照來源。
 import { el, isNum, signed, int } from "./fmt.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const BANDS = [
-  [0, 25, "極度恐懼", "#a63a36"], [25, 45, "恐懼", "#d4554f"], [45, 55, "中性", "#807e76"],
-  [55, 75, "貪婪", "#4e9a55"], [75, 100, "極度貪婪", "#2f7d3b"],
+  [0, 25, "極度恐懼", 1], [25, 45, "恐懼", 2], [45, 55, "中性", 3],
+  [55, 75, "貪婪", 4], [75, 100, "極度貪婪", 5],
 ];
 export const FG_ZH = { "extreme fear": "極度恐懼", fear: "恐懼", neutral: "中性", greed: "貪婪", "extreme greed": "極度貪婪" };
 
@@ -37,14 +38,14 @@ export function fearGreedGauge(g) {
   const label = g.label || bandOf(v)[2];
   const svg = node("svg", { viewBox: "0 0 300 192", class: "fg-gauge", role: "img",
     "aria-label": `${g.name || "恐懼貪婪"} ${v.toFixed(0)}（${label}）` });
-  for (const [a, b, name, color] of BANDS) {
-    const p = node("path", { d: band(a, b), fill: color, class: "fg-band" });
+  for (const [a, b, name, step] of BANDS) {
+    const p = node("path", { d: band(a, b), class: `fg-band fg-b${step}` });
     p.append(node("title", {}, `${name} ${a}～${b}`));
     svg.append(p);
     // 段名沿著弧線方向寫在色帶裡
     const mid = (a + b) / 2, [tx, ty] = pt(mid, (R + RI) / 2);
     const rot = 90 - (ang(mid) * 180) / Math.PI;
-    svg.append(node("text", { x: f(tx), y: f(ty), class: "fg-band-label", transform: `rotate(${f(rot)} ${f(tx)} ${f(ty)})` }, name));
+    svg.append(node("text", { x: f(tx), y: f(ty), class: `fg-band-label fg-t${step}`, transform: `rotate(${f(rot)} ${f(tx)} ${f(ty)})` }, name));
   }
   // 內圈刻度與數字
   for (let t = 0; t <= 100; t += 5) {
@@ -72,7 +73,7 @@ export function fearGreedGauge(g) {
   }
   return el("div", { class: "fg" },
     svg,
-    el("div", { class: "fg-label" }, el("i", { class: "fg-dot", style: { background: bandOf(v)[3] } }), label),
+    el("div", { class: "fg-label" }, el("i", { class: `fg-dot fg-b${bandOf(v)[3]}`, "aria-hidden": "true" }), label),
     change && el("div", { class: "fg-change" }, change));
 }
 

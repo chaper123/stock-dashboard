@@ -11,6 +11,11 @@ export const catVar = (code) => (CAT.includes(code) ? `var(--c-${code})` : "var(
 export const sw = (code) => el("i", { class: "sw", style: { background: catVar(code) }, "aria-hidden": "true" });
 export const byCat = (a, b) => (CAT.includes(a.code) ? CAT.indexOf(a.code) : 99) - (CAT.includes(b.code) ? CAT.indexOf(b.code) : 99) || (b.mvTwd || 0) - (a.mvTwd || 0);
 
+// ── 卡片標題列、「看全部○○ →」連結、狀態膠囊（圖示＋文字，CSS 的 .stat.s-<kind>） ──
+export const head = (title, ...right) => el("div", { class: "k-head" }, el("h2", {}, title), ...right);
+export const more = (href, label) => el("a", { class: "more-link", href }, label, el("span", { "aria-hidden": "true" }, " →"));
+export const stat = (kind, label, attrs = {}) => el(attrs.href ? "a" : "span", { class: `stat s-${kind}`, ...attrs }, label);
+
 // ── 摘要膠囊列：每顆「圖示＋文字」，不單靠顏色。items：[{ kind, text, href }]，kind 對到 .stat.s-<kind> ──
 export function pillRow(items, label) {
   return el("ul", { class: "lead-list pill-row", "aria-label": label },
@@ -151,7 +156,8 @@ const retire = (node) => {
   for (const n of [node, ...(node.querySelectorAll?.("*") ?? [])]) n._dispose?.();
 };
 
-export function section(parent, build, { lines = 4, label = "讀取中…", cls = "", signal } = {}) {
+// hideWhenEmpty：build() 沒有東西可放時整塊收掉（不然格線上會多一個空位）；onShow(有沒有內容) 讓頁面跟著收跳轉鈕
+export function section(parent, build, { lines = 4, label = "讀取中…", cls = "", signal, hideWhenEmpty = false, onShow } = {}) {
   const box = el("div", { class: `slot sec ${cls}`.trim() });
   parent.append(box);
   let seq = 0;
@@ -160,6 +166,7 @@ export function section(parent, build, { lines = 4, label = "讀取中…", cls 
     const token = ++seq;
     box.removeAttribute("aria-busy");
     retire(box);
+    box.hidden = hideWhenEmpty; // 要不要出現還不知道時先不占位
     box.replaceChildren(skeleton(lines, label));
     try {
       const made = [await build()].flat().filter(Boolean);
@@ -171,8 +178,12 @@ export function section(parent, build, { lines = 4, label = "讀取中…", cls 
         return;
       }
       box.replaceChildren(...made);
+      box.hidden = hideWhenEmpty && !made.length;
+      onShow?.(!box.hidden);
     } catch (e) {
       if (token !== seq || signal?.aborted) return;
+      box.hidden = false; // 讀不到要看得到，不能跟「沒有東西」一樣收掉
+      onShow?.(true);
       if (!(e instanceof DataError)) console.error(e);
       box.replaceChildren(retryBox(e, run, what));
     } finally {

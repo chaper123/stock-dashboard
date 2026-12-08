@@ -4,11 +4,15 @@ import { DataError } from "./data.js";
 
 export const loading = (text = "讀取中…") => el("div", { class: "loading", role: "status" }, text);
 
+// 連不上、逾時：每一塊的原因都一樣，框裡只寫是哪個來源；原因寫成一行共用說明（整頁只有第一個框顯示，v2.css）
+const NETWORK = /^(連不上|連線逾時)/;
 export function errorBox(err, retry) {
   const known = err instanceof DataError;
-  return el("div", { class: "notice err", role: "alert" },
+  const net = known && NETWORK.test(err.message);
+  return el("div", { class: `notice err${net ? " err-net" : ""}`, role: "alert", title: net ? err.message : null },
+    net && el("p", { class: "err-hint" }, "可能離線或網路被擋。檢查網路後按「重試」，或到「資料狀態」按「重新讀取」。"),
     el("strong", {}, known ? `讀不到${err.source}` : "這一塊顯示失敗"),
-    el("span", {}, `：${err.message || err}`),
+    !net && el("span", {}, `：${err.message || err}`),
     retry && el("button", { class: "btn small", type: "button", onclick: retry }, "重試"));
 }
 

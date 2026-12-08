@@ -163,6 +163,26 @@
 .stat::before { font-size: 11px; }
 .stat.s-ok::before, .stat.s-closed::before { content: "●"; content: "●" / ""; color: var(--ink-2); } /* 不用綠色：綠色在台股代表跌 */
 .v2 .st-ok::before { color: var(--ink-2); }
+/* 恐懼貪婪量表與景氣燈號：中性色階。淺的一端在白底上很淡，色點加框 */
+.v2 .fg-b1 { fill: var(--gauge-1); background: var(--gauge-1); }
+.v2 .fg-b2 { fill: var(--gauge-2); background: var(--gauge-2); }
+.v2 .fg-b3 { fill: var(--gauge-3); background: var(--gauge-3); }
+.v2 .fg-b4 { fill: var(--gauge-4); background: var(--gauge-4); }
+.v2 .fg-b5 { fill: var(--gauge-5); background: var(--gauge-5); }
+.v2 .fg-dot { box-shadow: inset 0 0 0 1px var(--control-line); }
+.v2 :is(.fg-t1, .fg-t2, .fg-t3) { fill: var(--gauge-ink-lo); }
+.v2 :is(.fg-t4, .fg-t5) { fill: var(--gauge-ink-hi); }
+/* 錯誤「✕＋文字」、提醒「⚠＋文字」，不只靠底色（▲ 是上漲，不拿來當提醒） */
+.v2 .notice.err:not(.err-net)::before, .v2 .notice.err-net > strong::before { content: "✕ "; content: "✕ " / ""; font-weight: 700; }
+.v2 .notice.warn::before { content: "⚠ "; content: "⚠ " / ""; }
+/* 連不上時的共用說明：整頁只在第一個錯誤框顯示 */
+.err-hint { margin: 0 0 6px; }
+.v2 #view :is(.err-net, :has(.err-net)) ~ .err-net .err-hint, .v2 #view :is(.err-net, :has(.err-net)) ~ * .err-net .err-hint { display: none; }
+.ev-meta > summary { cursor: pointer; font-size: var(--fs-sub); color: var(--brand-ink); }
+.ev-meta > p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.v2 .ev-open { display: inline-flex; align-items: center; min-height: 32px; margin-top: 4px; font-size: var(--fs-sub); }
+@media (max-width: 767px), (pointer: coarse) { .v2 .ev-open, .ev-meta > summary { min-height: var(--touch-min); } .ev-meta > summary { display: flex; align-items: center; } }
+
 /* 風險燈號（收合區）：app.css 的圓點改成圖示，旁邊配文字 */
 .v2 .risk-list .lt { width: 1.2em; height: auto; margin-top: 0; border-radius: 0; background: none; opacity: 1; text-align: center; color: var(--ink-2); }
 .v2 .risk-list .lt::before { content: "✓"; }
@@ -842,7 +862,7 @@
 /* 跟新版元件撞名的舊 class：新聞頁的 .n（總經格標題、分頁則數）、.ev-list */
 .v2 .mt .n, .v2 .ftab .n { white-space: normal; }
 .v2 .mt .n::after, .v2 .ftab .n::after { content: none; }
-.v2 #view:not(.home, .fresh) .ev-list { gap: 0; }
+.v2 #view:not(.home, .fresh) div.ev-list { gap: 0; }
 /* 回到最上面：只在平板、桌面（手機底部已經有導覽和記帳鈕） */
 .v2 .to-top { min-height: var(--touch-min); bottom: 24px; background: var(--card); border-color: var(--control-line); color: var(--ink); }
 @media (max-width: 767px) { .v2 .to-top { display: none; } }

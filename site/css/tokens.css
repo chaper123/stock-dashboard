@@ -47,6 +47,9 @@
   --skel-a: #eceef4; --skel-b: #f7f8fb;
   --hover-glow: 0 8px 28px rgba(84, 66, 208, .12);
   --band: 84, 66, 208; /* K 線均線帶：品牌色的 R, G, B（charts.js 自己組 rgba） */
+  /* 恐懼貪婪量表與景氣燈號：灰藍一個色相、五個明度（不用紅綠）；--gauge-ink-* 是段名的字色 */
+  --gauge-1: var(--p-gray-100); --gauge-2: var(--p-gray-150); --gauge-3: var(--p-gray-300); --gauge-4: var(--p-gray-520); --gauge-5: var(--p-gray-700);
+  --gauge-ink-lo: var(--p-gray-950); --gauge-ink-hi: var(--p-white);
 }
 
 /* ── 語意色：系統深色 ─────────────────────────────────── */
@@ -74,6 +77,8 @@
     --skel-a: #1a1f2b; --skel-b: #232a3a;
     --hover-glow: 0 10px 30px rgba(139, 124, 255, .14);
     --band: 139, 124, 255;
+    --gauge-1: var(--p-gray-750); --gauge-2: var(--p-gray-700); --gauge-3: var(--p-gray-600); --gauge-4: var(--p-gray-400); --gauge-5: var(--p-gray-150);
+    --gauge-ink-lo: var(--p-ink-dark); --gauge-ink-hi: var(--p-gray-975);
   }
 }
 
@@ -101,6 +106,8 @@
     --skel-a: #1a1f2b; --skel-b: #232a3a;
     --hover-glow: 0 10px 30px rgba(139, 124, 255, .14);
     --band: 139, 124, 255;
+    --gauge-1: var(--p-gray-750); --gauge-2: var(--p-gray-700); --gauge-3: var(--p-gray-600); --gauge-4: var(--p-gray-400); --gauge-5: var(--p-gray-150);
+    --gauge-ink-lo: var(--p-ink-dark); --gauge-ink-hi: var(--p-gray-975);
 }
 
 /* ── 跟主題無關：線的顏色、舊名對應、字級、圓角、間距、版面、動態 ── */
