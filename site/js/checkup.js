@@ -148,8 +148,12 @@ export async function loadRisks(checkup) {
 
   // 2. 00981A 主動式 ETF（持股體檢）
   const a = checkup?.find((c) => c.code === "00981A");
-  if (a && !a.error) {
-    const b = a.benches[0];
+  const b = a?.benches?.[0];
+  if (a && !a.error && b?.error) {
+    // 0050 讀不到：只有「落後」那項沒得評估，這一盞燈顯示讀不到，其他燈號照常
+    out.push({ key: "00981A", light: "gray", label: "00981A 主動式 ETF",
+      text: `讀不到比較基準 0050：${b.error}。落後 0050 這一項沒評估；200 日線下 ${underText(a)}；離高點 ${pp(-Math.abs(a.dd))}%。` });
+  } else if (a && !a.error) {
     out.push({ key: "00981A", light: a.light, label: "00981A 主動式 ETF",
       text: `${a.light === "partial" ? `只評估了 ${a.evaluated}／2 項：` : ""}${fullDate(b.start)} 起 ${pp(b.mine)}%，0050 ${pp(b.bench)}%（差 ${pp(b.mine - b.bench)} 個百分點）；200 日線下 ${underText(a)}。`
         + `落後超過 ${LAG_PP} 個百分點、或六成以上交易日在 200 日線下各算一項，一項黃燈、兩項紅燈。另外離高點 ${pp(-Math.abs(a.dd))}%，回落幅度不在這盞燈的條件裡。` });
