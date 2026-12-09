@@ -1338,17 +1338,28 @@ await atest("各頁：沒有「±0」「−0」（總覽、持股、資產、分
   }
 });
 
-await atest("總覽：期間切換鈕 13px（跟資產頁一致）；360、375 寬一排，320 寬換行；不橫向捲動、不超出卡片、不擠字", async () => {
-  for (const [width, lines] of [[320, 2], [360, 1], [375, 1]]) {
+// 排幾行跟字型有關（同一個寬度，換一台機器的字型就可能多一行），所以不驗排數，只驗不管排幾行都要成立的事
+await atest("總覽：期間切換鈕 13px（跟資產頁一致）；320、360、375 寬鈕字不溢出不截字、可點 ≥44px、不超出卡片、不橫向捲動", async () => {
+  for (const width of [320, 360, 375]) {
     await load("#/overview", width);
     await ovReady();
     const segs = $$("#view .trend-card .seg");
-    eq([...new Set(segs.flatMap((s) => $$("button", s)).map((b) => css(b).fontSize))], ["13px"], `${width} 字級`);
-    eq(new Set(segs.map((s) => Math.round(s.getBoundingClientRect().top))).size, lines, `${width} 排數`);
+    ok(segs.length > 0, `${width} 找不到期間鈕`);
+    const buttons = segs.flatMap((s) => $$("button", s));
+    eq([...new Set(buttons.map((b) => css(b).fontSize))], ["13px"], `${width} 字級`);
+    eq(buttons.filter((b) => { const r = b.getBoundingClientRect(); return r.width < 43.5 || r.height < 43.5; }).map((b) => b.textContent), [], `${width} 可點範圍不到 44px`);
+    // 置中的字超出鈕時左右兩邊一起凸出去，scrollWidth 量不到左邊，所以另外量文字本身的框
+    eq(buttons.filter((b) => {
+      const range = b.ownerDocument.createRange();
+      range.selectNodeContents(b);
+      const t = range.getBoundingClientRect(), r = b.getBoundingClientRect();
+      return t.left < r.left - 0.5 || t.right > r.right + 0.5 || t.top < r.top - 0.5 || t.bottom > r.bottom + 0.5
+        || b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1;
+    }).map((b) => b.textContent), [], `${width} 鈕裡的字放不下`);
     for (const s of segs) {
       const card = s.closest(".card").getBoundingClientRect(), r = s.getBoundingClientRect();
       ok(r.left >= card.left - 0.5 && r.right <= card.right + 0.5, `${width} 超出卡片 ${Math.round(r.right - card.right)}`);
-      eq($$("button", s).filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent), [], `${width} 鈕裡的字放不下`);
+      ok(s.scrollWidth <= s.clientWidth + 1, `${width} 切換鈕外框裝不下 ${s.scrollWidth}/${s.clientWidth}`);
     }
     noHScroll();
   }
