@@ -11,7 +11,7 @@
 import { test, eq, ok, report, results } from "./harness.js";
 import { pillRow, fold, dlist, explainToggle, tableRegion, sortTable, stockCard, compbarEl, compTable, section, skeleton, retryBox, catVar, byCat, endPage, scrollRow } from "/site/js/pages/v2_parts.js";
 import { DataError } from "/site/js/data.js";
-import { errorBox, notice } from "/site/js/ui.js";
+import { errorBox, notice, alignAlerts } from "/site/js/ui.js";
 import { number, discardNumbers } from "/site/js/motion.js";
 
 async function atest(name, fn) {
@@ -307,6 +307,35 @@ test("整頁好幾塊讀不到：只有第一個框是 alert；第一個拿掉�
   eq([first, ...rest].map((b) => b.getAttribute("role")), ["alert", null, null]);
   first.remove();
   eq(add().getAttribute("role"), "alert");
+  view.remove();
+});
+
+test("alert 落在顯示共用說明的那個框：先做出來的不一定排在前面，區塊落定後照畫面順序對一次", () => {
+  const view = document.createElement("div");
+  view.id = "view";
+  mount(view);
+  const net = () => errorBox(new DataError("甲", "連不上（可能離線或網路被擋）"), () => {});
+  const shown = (b) => !!b.querySelector(".err-hint") && getComputedStyle(b.querySelector(".err-hint")).display !== "none";
+  const roles = (...bs) => bs.map((b) => b.getAttribute("role"));
+  const late = net(); // 先讀完先掛上去，先拿到 alert
+  view.append(late);
+  const early = net(); // 後讀完，畫面上卻排在前面（版面順序跟讀完的順序不同）
+  view.prepend(early);
+  eq(roles(early, late), [null, "alert"]);
+  eq([shown(early), shown(late)], [true, false]);
+  document.dispatchEvent(new Event("data-settled")); // 各區塊落定
+  eq(roles(early, late), ["alert", null]);
+  // 前面是別的原因的錯誤框、後面才是連不上：說明顯示在連不上的那個，alert 跟著它
+  const other = errorBox(new DataError("乙", "HTTP 500"), () => {});
+  const plain = notice("err", "不是 errorBox 做的"); // 不歸這裡管，不加也不拿 role
+  view.prepend(plain, other);
+  alignAlerts();
+  eq([roles(other), roles(early), roles(late), plain.hasAttribute("role")], [[null], ["alert"], [null], false]);
+  // 沒有連不上的，才是畫面上第一個錯誤框
+  early.remove();
+  late.remove();
+  alignAlerts();
+  eq(roles(other), ["alert"]);
   view.remove();
 });
 

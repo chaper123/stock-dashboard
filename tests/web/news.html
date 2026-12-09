@@ -88,7 +88,7 @@ const privateBody = (path) => {
 };
 
 const requests = []; // 換掉的 fetch 一律自己回答，不會呼叫原本的 fetch
-let failNews = false, privateStatus = 200;
+let failNews = false, privateStatus = 200, offline = false;
 // 主控台的每一則都記下來（含物件與錯誤的堆疊），最後查有沒有 token。要在載入網站模組之前換掉
 const logged = [];
 const asText = (a) => {
@@ -101,6 +101,7 @@ for (const k of ["log", "info", "warn", "error", "debug", "trace", "dir", "table
 }
 window.fetch = async (input, opt) => {
   const u = new URL(input?.url ?? String(input), location.href);
+  if (offline && u.hostname !== location.hostname) throw new TypeError("Failed to fetch"); // 斷網：本機的檔案還在，外面的都連不上
   requests.push({ url: u.href, auth: new Headers(opt?.headers ?? input?.headers).get("authorization") });
   if (u.hostname === "api.github.com" && privateStatus !== 200) return new Response("", { status: privateStatus });
   let body = null;
@@ -293,6 +294,28 @@ await atest("新聞分頁讀不到：那一塊是錯誤框（有 ✕ 與重試�
   eq(box.querySelector("button").getAttribute("aria-label"), "重試：重點");
   ok($("#feed .ftabs"), "持股新聞跟著壞了");
   failNews = false;
+});
+
+await atest("斷網：晨報與 CNN 的錯誤框都走共用錯誤框（有來源、原因、重試）；唯一的 alert 在顯示共用說明的那個框", async () => {
+  offline = true;
+  try {
+    await draw();
+    const shown = (b) => b.querySelector(".err-hint") && getComputedStyle(b.querySelector(".err-hint")).display !== "none";
+    const boxes = $$(".notice.err");
+    ok(boxes.length >= 2, `錯誤框只有 ${boxes.length} 個`);
+    const more = $$("#more .notice.err");
+    eq(more.map((b) => b.querySelector("strong")?.textContent.startsWith("讀不到")), [true, true], "晨報與 CNN 的框不是共用錯誤框");
+    ok(more.every((b) => b.querySelector("button")), "少了重試鈕");
+    ok(more.some((b) => b.querySelector("strong").textContent === "讀不到CNN 恐懼貪婪"), "CNN 沒寫來源");
+    ok(more.every((b) => !/[（(]/.test(b.textContent)), `錯誤框還帶括號：${more.map((b) => b.textContent)}`);
+    const alerts = $$("[role=alert]");
+    eq(alerts.length, 1, "alert 不只一個");
+    const shower = boxes.filter(shown);
+    eq(shower.length, 1, "共用說明不只顯示在一個框");
+    eq(alerts[0], shower[0], "alert 不在顯示共用說明的框上");
+  } finally {
+    offline = false;
+  }
 });
 
 await atest("離開頁面（收尾）之後回來的結果丟掉", async () => {

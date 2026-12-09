@@ -1,7 +1,7 @@
 // 總覽（home_v2.js）沿用的資訊卡：台股盤中、隔夜美股與總經、行事曆、近期除權息、市場背景、資料狀態。
 // 資料狀態卡外框的資料狀態面板（shell.js）也用。每張卡自己讀資料，失敗由呼叫端處理。
 import {
-  loadSettings, loadDca, loadMeta, loadFearGreed, loadNavHistory, loadIndex, loadDaily, loadCalendar, loadFx, loadHoldings, loadDividends, loadUsDividends,
+  loadSettings, loadDca, loadMeta, loadFearGreed, loadNavHistory, loadIndex, loadDaily, loadCalendar, loadFx, loadHoldings, loadDividends, loadUsDividends, DataError,
 } from "../data.js";
 import { nearbyDividendEvents } from "../dividends.js";
 import { loadFugle, getKey, fugleUsable, quoteTime, FUGLE_NOTE } from "../fugle.js";
@@ -9,7 +9,7 @@ import { dcaFor, nextDepositDate, nextCheckDate } from "../discipline.js";
 import { loadNewsView, sentimentParts, newsWhen } from "../news.js";
 import { cnnReading, gaugeBlock, pocketBlock } from "../gauge.js";
 import { el, twd, pct, price, taipeiTime, shortDate, taipeiToday, daysBetween, tone, signed, isNum, wordNum, slashDates } from "../fmt.js";
-import { card, kv, notice } from "../ui.js";
+import { card, kv, notice, errorBox } from "../ui.js";
 import { NAMES, TRACK, NO_DIVIDEND } from "../config.js";
 import { loadStatus, statusLine, datasetKind, newsKind, worst, STATUS } from "../status.js";
 
@@ -187,16 +187,20 @@ export async function dividendEventsCard() {
     el("p", { class: "tiny" }, notes));
 }
 
-// 兩個恐懼貪婪量表（CNN、口袋晨報）：總覽的市場背景與新聞頁的情緒卡共用。fg 沒讀到、v（晨報）沒讀到各自寫出來
-export const sentimentBlock = (fg, v) => el("div", { class: "fg-pair" },
-  fg ? gaugeBlock("CNN 恐懼貪婪（美股）", `更新 ${taipeiTime(fg.time_utc)}`, cnnReading(fg), "沒有分數") : notice("err", "讀不到 CNN 恐懼貪婪"),
+// 兩個恐懼貪婪量表（CNN、口袋晨報）：總覽的市場背景與新聞頁的情緒卡共用。fg 沒讀到、v（晨報）沒讀到各自寫出來。
+// fgErr：CNN 那份讀不到的錯誤（DataError），照共用的錯誤框寫來源與原因，重試＝整頁重新讀取
+const reread = () => document.dispatchEvent(new Event("refresh-request"));
+export const sentimentBlock = (fg, v, fgErr) => el("div", { class: "fg-pair" },
+  fg ? gaugeBlock("CNN 恐懼貪婪（美股）", `更新 ${taipeiTime(fg.time_utc)}`, cnnReading(fg), "沒有分數")
+    : errorBox(fgErr ?? new DataError("CNN 恐懼貪婪", "沒有資料"), reread),
   pocketBlock(v?.pocket, v ? null : "新聞分頁沒有資料"));
 
 // 景氣燈號的色點用跟量表同一套中性色階（藍＝低迷最淺 → 紅＝熱絡最深）；燈號名稱用文字寫
 const LIGHT = { 藍: [1, "低迷"], 黃藍: [2, "轉向"], 綠: [3, "穩定"], 黃紅: [4, "轉向"], 紅: [5, "熱絡"] };
 
 export async function backgroundCard() {
-  const [meta, fg, v] = await Promise.all([loadMeta().catch(() => null), loadFearGreed().catch(() => null), loadNewsView().catch(() => null)]);
+  let fgErr = null;
+  const [meta, fg, v] = await Promise.all([loadMeta().catch(() => null), loadFearGreed().catch((e) => (fgErr = e, null)), loadNewsView().catch(() => null)]);
   const ds = meta?.datasets || {};
   const bc = ds["longterm/tw_business_cycle"], bf = ds["longterm/buffett_indicator"];
   const parts = (await sentimentParts(v)).filter((p) => !p.startsWith("恐懼貪婪") && !p.startsWith("口袋"));
@@ -212,7 +216,7 @@ export async function backgroundCard() {
       `${bf.last_ratio_pct.toFixed(0)}%（趨勢 ${bf.last_trend_pct.toFixed(0)}%，${wordNum(bf.last_dev_sigma, 1, "高於趨勢", "低於趨勢", "跟趨勢持平")} 個標準差）`,
       el("div", { class: "tiny" }, `${bf.last}，股市總市值／GDP`))
       : kv("巴菲特指標", lack(bf)),
-    sentimentBlock(fg, v),
+    sentimentBlock(fg, v, fgErr),
     el("p", { class: "small" }, parts.join("・")),
     el("p", { class: "tiny" }, "這些只是背景參考，不改變每月投入與配置紀律。"));
 }

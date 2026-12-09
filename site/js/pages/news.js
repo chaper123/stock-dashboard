@@ -4,7 +4,7 @@
 import { loadNewsView, sentimentParts, firstSentence, TIER_LABEL, SECTIONS, sectionOf, laterNsf } from "../news.js";
 import { loadFearGreed, loadTopics, loadHeadlines, loadNsf, loadIndex, loadCalendar } from "../data.js";
 import { el, taipeiTime, shortDate, taipeiToday, extLink, daysBetween, int, pct, twd, tone, sfix, slashDates } from "../fmt.js";
-import { card, pageHeader, notice } from "../ui.js";
+import { card, pageHeader, notice, errorBox } from "../ui.js";
 import { beginPage, segmented } from "../motion.js";
 import { section, endPage, fold, scrollRow } from "./v2_parts.js";
 import { DROPPED } from "../config.js";
@@ -422,8 +422,9 @@ async function feedView(arg, signal) {
 
 // ── 新聞晨報整理的事件、話題、情緒
 async function moreView() {
+  let fgErr = null;
   const [vR, fg, topics] = await Promise.all([loadNewsView().then((v) => ({ v }), (e) => ({ e })),
-    loadFearGreed().catch(() => null), loadTopics().catch(() => null)]);
+    loadFearGreed().catch((e) => (fgErr = e, null)), loadTopics().catch(() => null)]);
   const v = vR.v;
   const sentiment = await sentimentParts(v || null);
   const sections = v ? SECTIONS.map((name) => {
@@ -443,10 +444,10 @@ async function moreView() {
       el("summary", {}, `新聞晨報整理的事件（${v.events.length} 件，有查證與來源等級）`),
       sections, topicTable(topics),
       v.summaryRow && el("p", { class: "tiny" }, `晨報輸入狀態：${v.summaryRow.fact}`))
-      : notice("err", `讀不到新聞晨報：${vR.e?.message || ""}`),
+      : errorBox(vR.e, () => document.dispatchEvent(new Event("refresh-request"))),
     card("情緒",
       el("div", { class: "sent-grid" },
-        sentimentBlock(fg, v),
+        sentimentBlock(fg, v, fgErr),
         el("div", { class: "sent-line" }, sentiment.join("・"),
           el("div", { class: "tiny" }, "情緒只當參考。")))),
   ];
