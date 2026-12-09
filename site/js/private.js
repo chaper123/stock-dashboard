@@ -51,7 +51,7 @@ async function fetchPrivate(path, { url = API + path, accept = "application/vnd.
     }
     if (res.status === 401) throw new PrivateError("token 無效或已過期，請換一個");
     // 沒權限的私人 repo，GitHub 回 404（不說 repo 存在）
-    if (res.status === 404) throw new PrivateError("讀不到持股檔：token 可能沒選到 market-data-private，或沒有 Contents 讀取權限");
+    if (res.status === 404) throw new PrivateError("token 可能沒選到 market-data-private，或沒有 Contents 讀取權限");
     if (res.status === 403 || res.status === 429) throw new PrivateError("GitHub 拒絕或查詢太頻繁，稍後再試");
     if (!res.ok) throw new PrivateError(`GitHub 回應 ${res.status}`);
     return await res.text();

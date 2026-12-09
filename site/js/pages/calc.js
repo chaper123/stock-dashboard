@@ -171,7 +171,7 @@ function recalc(apply, signal, cost = 0) {
 
 // 滑桿＋數值。calc：{ apply, signal, cost }；onInput 只記狀態，重算交給 recalc
 function range(label, { min, max, step, value, fmt }, onInput, calc) {
-  const out = el("output", {}, fmt(value));
+  const out = el("output", { "aria-live": "off" }, fmt(value)); // 滑桿自己會念 aria-valuetext，這裡再念就兩次
   const input = el("input", { type: "range", min, max, step, value, "aria-label": label, "aria-valuetext": fmt(value) });
   const show = (v) => {
     out.textContent = fmt(v);

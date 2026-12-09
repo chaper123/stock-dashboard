@@ -9,7 +9,7 @@
 <div id="stage"></div>
 <script type="module">
 import { test, eq, ok, report, results } from "./harness.js";
-import { pillRow, fold, dlist, explainToggle, tableRegion, sortTable, stockCard, compbarEl, compTable, section, skeleton, retryBox, catVar, byCat, endPage } from "/site/js/pages/v2_parts.js";
+import { pillRow, fold, dlist, explainToggle, tableRegion, sortTable, stockCard, compbarEl, compTable, section, skeleton, retryBox, catVar, byCat, endPage, scrollRow } from "/site/js/pages/v2_parts.js";
 import { DataError } from "/site/js/data.js";
 import { errorBox, notice } from "/site/js/ui.js";
 import { number, discardNumbers } from "/site/js/motion.js";
@@ -258,16 +258,56 @@ await atest("區塊：失敗只影響這一塊；重試鈕的名稱寫出是哪�
   eq(sec.textContent, "第二次成功");
 });
 
-test("錯誤框（COPY-2）：連不上只寫來源，原因放 title、共用說明一行；其他原因照寫；✕ 在 CSS", () => {
+test("錯誤框（COPY-2）：連不上寫來源和原因（看得到的字，不放 title）、共用說明一行；其他原因照寫；✕ 在 CSS", () => {
   const net = mount(errorBox(new DataError("帳本「持倉」", "連不上（可能離線或網路被擋）"), () => {}));
-  eq([net.querySelector("strong").textContent, net.querySelector("span"), net.title], ["讀不到帳本「持倉」", null, "連不上（可能離線或網路被擋）"]);
+  eq([net.querySelector("strong").textContent, net.querySelector("span").textContent, net.hasAttribute("title")], ["讀不到帳本「持倉」", "：連不上", false]);
   ok(net.querySelector(".err-hint").textContent.includes("重新讀取"), "沒有下一步");
   ok(getComputedStyle(net.querySelector("strong"), "::before").content.startsWith('"✕'), "沒有 ✕");
+  eq(errorBox(new DataError("帳本「持倉」", "連線逾時"), () => {}).querySelector("span").textContent, "：連線逾時");
   const other = mount(errorBox(new DataError("儀表板「新聞」", "HTTP 404"), () => {}));
   eq([other.querySelector("span").textContent, other.querySelector(".err-hint")], ["：HTTP 404", null]);
   ok(getComputedStyle(other, "::before").content.startsWith('"✕'), "沒有 ✕");
   const warn = mount(notice("warn", "小心"));
   ok(getComputedStyle(warn, "::before").content.startsWith('"⚠'), "提醒沒有 ⚠");
+});
+
+test("橫捲膠囊列：鍵盤焦點落在右緣淡出區會捲出來；滑鼠點到的不捲（不然點擊落空）", () => {
+  const nav = document.createElement("nav");
+  nav.style.display = "flex";
+  nav.style.width = "max-content";
+  for (let i = 1; i <= 6; i++) {
+    const b = document.createElement("button");
+    b.style.cssText = "flex: none; width: 100px; margin: 0; border: 0; padding: 0;";
+    b.textContent = `第${i}顆`;
+    nav.append(b);
+  }
+  const row = mount(scrollRow(nav));
+  const inner = row.querySelector(".hs-in");
+  row.style.width = "300px";
+  const third = nav.children[2];
+  const gap = () => inner.getBoundingClientRect().right - third.getBoundingClientRect().right;
+  ok(gap() >= 0 && gap() < 40, `第三顆一開始要在淡出區（離右緣 ${gap()}px）`);
+  // 沒有聚焦的視窗不會發焦點事件，:focus-visible 也不成立：直接發事件、換掉 matches
+  const focusin = (keyboard) => {
+    third.matches = (s) => s === ":focus-visible" && keyboard;
+    third.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  };
+  focusin(false);
+  eq(inner.scrollLeft, 0, "滑鼠焦點不該捲");
+  focusin(true);
+  ok(gap() >= 39, `捲完離右緣 ${gap()}px`);
+});
+
+test("整頁好幾塊讀不到：只有第一個框是 alert；第一個拿掉後，下一個新做的框接手", () => {
+  const view = document.createElement("div");
+  view.id = "view";
+  mount(view);
+  const add = () => view.appendChild(errorBox(new DataError("甲", "HTTP 500"), () => {}));
+  const first = add(), rest = [add(), add()];
+  eq([first, ...rest].map((b) => b.getAttribute("role")), ["alert", null, null]);
+  first.remove();
+  eq(add().getAttribute("role"), "alert");
+  view.remove();
 });
 
 test("共用說明只在整頁第一個連不上的錯誤框顯示（跨區塊、同區塊都一樣）", () => {

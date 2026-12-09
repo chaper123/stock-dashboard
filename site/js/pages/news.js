@@ -150,7 +150,7 @@ const FUND_CODES = ["00981A", "009816"];
 function tokenLine() {
   const token = getToken();
   return el("p", { class: "small token-line" }, `GitHub token（讀私人持股）：${token ? `已設定（…${token.slice(-4)}）` : "未設定"}　`,
-    el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "github", "aria-haspopup": "dialog" }, "到設定填寫"));
+    el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "github", "aria-haspopup": "dialog" }, token ? "到設定更換" : "到設定填寫"));
 }
 
 // R06：有兩天的流通單位數時看「每單位持股」（扣掉基金規模變化）；沒有時只能寫股數增加／減少，不叫加碼
@@ -460,7 +460,8 @@ function topicTable(t) {
   return el("div", {},
     el("h3", {}, "標題裡常出現的主題（第一層統計）"),
     el("div", { class: "table-wrap" }, el("table", { class: "nowrap" },
-      el("thead", {}, el("tr", {}, ["主題", "24 小時", "7 天", "上升倍數"].map((h, i) => el("th", { class: i ? "r" : "" }, h)))),
+      el("caption", { class: "sr-only" }, "標題裡常出現的主題：各期間的則數與上升倍數"),
+      el("thead", {}, el("tr", {}, ["主題", "24 小時", "7 天", "上升倍數"].map((h, i) => el("th", { scope: "col", class: i ? "r" : "" }, h)))),
       el("tbody", {}, list.map((x) => el("tr", {}, el("td", {}, x.label || x.topic), el("td", { class: "r" }, x.count_1d),
         el("td", { class: "r" }, x.count_7d), el("td", { class: "r" }, x.rise.toFixed(1))))))),
     el("p", { class: "tiny" }, `${slashDates(t.generated_at_taipei)} 統計；歷史 ${t.days_available} 天（不足 30 天時上升倍數參考就好）。固定規則計數，不做預測。`));

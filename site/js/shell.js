@@ -3,8 +3,7 @@
 // 重新讀取沒有頂列按鈕：手機與平板下拉（pull.js）、資料狀態面板的按鈕、refresh-request，三個入口都走 reload()。
 import { clearCache, offlineSources, loadSettings } from "./data.js";
 import { clearFugle, fugleSettings } from "./fugle.js";
-import { githubSettings } from "./private.js";
-import { clearPrivate } from "./private.js";
+import { githubSettings, clearPrivate } from "./private.js";
 import { clearPerformance } from "./perf.js";
 import { loadPortfolio } from "./portfolio.js";
 import { loadNewsView, newsWhen } from "./news.js";

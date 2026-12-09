@@ -18,7 +18,7 @@ function fugleLink() {
   const key = getKey();
   return el("div", { class: "row fugle-link" },
     el("span", { class: "tiny" }, `富果金鑰：${key ? `已設定（…${key.slice(-4)}）` : "未設定"}`),
-    el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "fugle", "aria-haspopup": "dialog" }, "到設定填寫"));
+    el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "fugle", "aria-haspopup": "dialog" }, key ? "到設定更換" : "到設定填寫"));
 }
 
 // 台股盤中：有富果金鑰而且有今天的報價就用富果（使用者自己的瀏覽器查）；沒有就退回 market-data 前一交易日收盤

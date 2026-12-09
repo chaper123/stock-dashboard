@@ -67,6 +67,9 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
       for (const old of box.children) retire(old);
       box.replaceChildren(...made);
       attached = true;
+      // 在畫面外先做好的錯誤框（行事曆分頁）：放上來時整頁只留一個 alert
+      const taken = [...home.querySelectorAll(".notice.err[role=alert]")].some((n) => !box.contains(n));
+      box.querySelectorAll(".notice.err[role=alert]").forEach((n, i) => (taken || i) && n.removeAttribute("role"));
       if (!loaded) for (const card of box.children) reveal(card);
       loaded = true;
       after?.(box);

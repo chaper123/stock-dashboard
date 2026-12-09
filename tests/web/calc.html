@@ -373,6 +373,19 @@ await atest("離開頁面（收尾）之後回來的結果丟掉", async () => {
   end = null;
 });
 
+await atest("滑桿旁的數值不另外念（aria-live=off）；全部展開後的字級都在 token 級距", async () => {
+  await draw();
+  const outs = $$(".rng output");
+  eq([outs.length, outs.every((o) => o.getAttribute("aria-live") === "off")], [15, true]);
+  for (const d of $$("details")) d.open = true;
+  await sleep(100);
+  const scale = new Set([44, 34, 26, 18, 16, 15, 14, 13, 12]);
+  const off = $$("*").filter((n) => !(n instanceof SVGElement) && n.getClientRects().length
+    && [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && !scale.has(parseFloat(getComputedStyle(n).fontSize)))
+    .map((n) => `${n.parentElement.className}>${n.tagName}.${n.className} ${getComputedStyle(n).fontSize}`);
+  eq([...new Set(off)], []);
+});
+
 await atest("不連網：瀏覽器沒有載入任何本機以外的資源", async () => {
   eq(performance.getEntriesByType("resource").map((r) => r.name).filter((n) => new URL(n).origin !== location.origin), []);
 });

@@ -30,6 +30,8 @@ export function scrollRow(node, { signal, cls = "" } = {}) {
   const box = el("div", { class: `hscroll ${cls}`.trim() }, inner);
   const check = () => box.classList.toggle("more-right", inner.scrollWidth - inner.clientWidth - inner.scrollLeft > 1);
   inner.addEventListener("scroll", check, { passive: true });
+  // 鍵盤 Tab 到的膠囊捲進來（含淡出的右緣）。滑鼠、觸控不做：按下去的瞬間捲動會讓點擊落空
+  inner.addEventListener("focusin", (e) => e.target.matches(":focus-visible") && box.reveal(e.target));
   const life = lifetime(signal);
   box._dispose = () => retireLife(life);
   if ("ResizeObserver" in window && !life.signal.aborted) {

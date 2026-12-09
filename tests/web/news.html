@@ -26,14 +26,15 @@ const csv = (rows) => rows.map((r) => r.map((v) => (/[",\n]/.test(String(v)) ? `
 const NEWS_HEAD = ["產生時間", "資料日", "類別", "市場", "標的", "事件ID", "事件時間", "來源", "等級", "查證", "原文網址", "事實", "影響", "建議旗標", "理由", "其他相關標的"];
 const row = (o) => NEWS_HEAD.map((h) => ({ 產生時間: `${TODAY} 08:40`, 資料日: TODAY, 市場: "台股", 建議旗標: "none", ...o }[h] ?? ""));
 const highlight = (i) => row({ 類別: "重點", 標的: "009816", 事件ID: `h${i}`, 事實: `重點第 ${i} 則`, 理由: `對你：影響 ${i}｜為什麼：原因 ${i}｜要做什麼：不用動作` });
-const NEWS = () => csv([NEWS_HEAD,
+let newsRows = () => [NEWS_HEAD,
   row({ 類別: "摘要", 事實: "晨間：輸入都有取得" }),
   ...[1, 2, 3, 4, 5].map(highlight),
   row({ 類別: "公司", 標的: "00981A", 事件ID: "e1", 事實: "甲公司公布營收。", 影響: "偏多", 來源: "公開資訊觀測站", 等級: 1, 查證: "已查證" }),
   row({ 類別: "產業", 標的: "009816", 事件ID: "e2", 事實: "乙產業傳出砍單。", 影響: "偏空", 來源: "某媒體", 等級: 2, 查證: "僅標題" }),
   row({ 類別: "展望", 事件ID: "o1", 事實: "某法人認為下季持平。", 來源: "主要媒體" }),
   row({ 類別: "總經總結", 事件ID: "m1", 事實: "利率持平，匯率小幅波動。" }),
-]);
+];
+const NEWS = () => csv(newsRows());
 
 const headline = (o) => ({ title: "", source: "中央社", tier: 2, url: "https://example.invalid/a", link: "https://example.invalid/a", published_taipei: tpe(60), queries: [], topics: [], also: [], ...o });
 const HEADLINES = () => JSON.stringify({
@@ -87,10 +88,21 @@ const privateBody = (path) => {
 };
 
 const requests = []; // 換掉的 fetch 一律自己回答，不會呼叫原本的 fetch
-let failNews = false;
+let failNews = false, privateStatus = 200;
+// 主控台的每一則都記下來（含物件與錯誤的堆疊），最後查有沒有 token。要在載入網站模組之前換掉
+const logged = [];
+const asText = (a) => {
+  if (a instanceof Error) return `${a.message} ${a.stack} ${asText({ ...a })}`;
+  try { return typeof a === "object" ? JSON.stringify(a) : String(a); } catch { return String(a); }
+};
+for (const k of ["log", "info", "warn", "error", "debug", "trace", "dir", "table", "group", "groupCollapsed"]) {
+  const real = console[k].bind(console);
+  console[k] = (...args) => { logged.push(args.map(asText).join(" ")); real(...args); };
+}
 window.fetch = async (input, opt) => {
-  const u = new URL(String(input), location.href);
-  requests.push({ url: u.href, auth: opt?.headers?.Authorization || null });
+  const u = new URL(input?.url ?? String(input), location.href);
+  requests.push({ url: u.href, auth: new Headers(opt?.headers ?? input?.headers).get("authorization") });
+  if (u.hostname === "api.github.com" && privateStatus !== 200) return new Response("", { status: privateStatus });
   let body = null;
   if (u.hostname === "docs.google.com") {
     const gid = Number(u.searchParams.get("gid"));
@@ -258,7 +270,7 @@ await atest("沒有 token：只有一行狀態與「到設定填寫」，這一�
 await atest("有 token：列出持股變化；畫面只有末四碼，token 只放在 Authorization 標頭；新買黃底、增減不上紅綠", async () => {
   localStorage.setItem(KEY, FAKE);
   await draw();
-  eq($("#inside .token-line").textContent, "GitHub token（讀私人持股）：已設定（…Wx9z）　到設定填寫");
+  eq($("#inside .token-line").textContent, "GitHub token（讀私人持股）：已設定（…Wx9z）　到設定更換");
   ok(!view.innerHTML.includes(FAKE), "畫面上出現完整的 token");
   const api = requests.filter((r) => r.url.includes("api.github.com"));
   ok(api.length >= 4 && api.every((r) => r.auth === `Bearer ${FAKE}`), "沒帶 Authorization");
@@ -326,6 +338,91 @@ await atest("富果金鑰欄的密碼框也在 form 裡", async () => {
   const { fugleSettings } = await import("/site/js/fugle.js");
   const box = fugleSettings();
   eq(box.querySelector("input[type=password]").form?.tagName, "FORM");
+});
+
+await atest("token 讀不到（401、404、403）：寫出原因、「讀不到」只出現一次", async () => {
+  localStorage.setItem(KEY, FAKE);
+  for (const [status, why] of [[401, "token 無效或已過期，請換一個"], [404, "token 可能沒選到 market-data-private，或沒有 Contents 讀取權限"], [403, "GitHub 拒絕或查詢太頻繁，稍後再試"]]) {
+    privateStatus = status;
+    await draw();
+    eq($("#inside .notice.warn").textContent, `讀不到私人持股：${why}`);
+    ok(!view.innerHTML.includes(FAKE), "畫面上出現完整的 token");
+  }
+  privateStatus = 200;
+  localStorage.removeItem(KEY);
+});
+
+// 這一題放在所有用到 token 的測試之後：整份測試跑過的請求與主控台一起查
+await atest("token 不外洩：主控台沒有任何一則含 token；帶 Authorization 的請求只送 api.github.com，網址不含 token", async () => {
+  console.log("主控台攔截確認"); // 攔截沒有接上時，下面的檢查會是空的
+  ok(logged.some((t) => t.includes("主控台攔截確認")), "沒有攔到主控台");
+  const parts = [FAKE, FAKE.slice(0, -4), encodeURIComponent(FAKE), btoa(FAKE)];
+  eq(logged.filter((t) => parts.some((p) => t.includes(p))), [], "主控台出現 token");
+  const authed = requests.filter((r) => r.auth !== null);
+  ok(authed.length >= 4, "沒有任何帶 Authorization 的請求");
+  eq([...new Set(authed.map((r) => new URL(r.url).origin))], ["https://api.github.com"]);
+  eq(requests.filter((r) => parts.some((p) => r.url.includes(p))).map((r) => r.url), [], "網址含 token");
+});
+
+await atest("展望的除息還沒公布金額：寫「還沒公布」，畫面上沒有 null", async () => {
+  const kept009 = DATA["dividends/tw_etf.json"];
+  for (const [etf, want] of [
+    [{ next: { ex_date: day(10), cash: null } }, "每單位還沒公布。"],
+    [{ next: { ex_date: day(10), cash: 0.5 } }, "每單位 0.5 元。"],
+    [{ last: { ex_date: day(-60), cash: null } }, "金額還沒公布。金額在前一個月底收益評價後公告。"],
+  ]) {
+    DATA["dividends/tw_etf.json"] = () => JSON.stringify({ etfs: { "00981A": etf } });
+    await draw();
+    const row = $$("#outlook .ev").find((r) => r.querySelector(".t").textContent.startsWith("00981A 除息"));
+    ok(row?.querySelector(".m").textContent.includes(want), row?.textContent || "沒有除息列");
+    ok(!/null|undefined/.test($("#outlook").textContent), $("#outlook").textContent);
+  }
+  DATA["dividends/tw_etf.json"] = kept009;
+});
+
+// 網路來的長字串（網址、沒有空格的英文）放進每一個會顯示它的欄位，窄畫面不能撐出整頁橫捲
+await atest("320 寬、長網址：沒有任何東西超出頁面（全部展開）", async () => {
+  const LONG = `https://example.invalid/${"abcdefghij".repeat(12)}`;
+  const keep = [DATA["news/headlines.json"], DATA["news/nsf.json"]];
+  const keepNews = newsRows;
+  const fields = ["事實", "理由", "來源", "事件時間", "其他相關標的"];
+  newsRows = () => keepNews().map((r, n) => (n ? r.map((v, i) => (fields.includes(NEWS_HEAD[i]) ? `${v}${LONG}` : v)) : r)); // 第一列是欄名
+  DATA["news/headlines.json"] = () => JSON.stringify({ generated_at_utc: new Date().toISOString(), items: [
+    headline({ title: `009816 ${LONG}`, queries: ["009816"], source: LONG.slice(8, 60), also: [{ source: "甲" }] })] });
+  DATA["news/nsf.json"] = () => JSON.stringify({ items: [{ date: TODAY, title: `國安基金管理委員會決議啟動安定任務 ${LONG}`, link: LONG }] });
+  localStorage.setItem(KEY, FAKE);
+  view.style.width = "288px"; // 320 扣掉左右各 16
+  await draw();
+  for (const d of $$("details")) d.open = true;
+  for (const g of $$(".layout, .sent-grid")) g.style.gridTemplateColumns = "1fr"; // 兩欄的 media query 看的是視窗寬度，這裡照窄畫面排
+  await sleep(100);
+  const edge = view.getBoundingClientRect().right + 1;
+  const out = $$("*").filter((n) => n.getClientRects().length && n.getBoundingClientRect().right > edge
+    && !n.closest(".table-wrap, .hs-in, .sr-only")).map((n) => `${n.tagName}.${n.className}「${n.textContent.slice(0, 20)}」`);
+  eq(out.slice(0, 5), []);
+  view.style.width = "1000px";
+  newsRows = keepNews;
+  [DATA["news/headlines.json"], DATA["news/nsf.json"]] = keep;
+  localStorage.removeItem(KEY);
+});
+
+await atest("全部展開後的字級都在 token 級距（量表 SVG 裡的字跟著圖縮放，不算）", async () => {
+  localStorage.setItem(KEY, FAKE);
+  await draw();
+  for (const d of $$("details")) d.open = true;
+  await sleep(100);
+  const scale = new Set([44, 34, 26, 18, 16, 15, 14, 13, 12]);
+  const off = $$("*").filter((n) => !(n instanceof SVGElement) && n.getClientRects().length
+    && [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && !scale.has(parseFloat(getComputedStyle(n).fontSize)))
+    .map((n) => `${n.parentElement.className}>${n.tagName}.${n.className} ${getComputedStyle(n).fontSize}`);
+  eq([...new Set(off)], []);
+  localStorage.removeItem(KEY);
+});
+
+await atest("熱門主題表有 caption，欄標題有 scope", async () => {
+  const table = $$("#more table").find((t) => t.textContent.includes("上升倍數"));
+  ok(table.querySelector("caption")?.textContent.includes("主題"), "沒有 caption");
+  eq([...table.querySelectorAll("th")].map((th) => th.getAttribute("scope")), ["col", "col", "col", "col"]);
 });
 
 await atest("不連網：瀏覽器沒有載入任何本機以外的資源", async () => {
