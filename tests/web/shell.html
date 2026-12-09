@@ -776,6 +776,29 @@ await atest("面板接力：「更多」→「設定」之後，設定的遮罩�
   frame.style.width = "1280px";
 });
 
+await atest("記帳連線改在設定填寫：記帳頁的「到設定填寫」打開設定並聚焦網址欄，欄位夠大不超出畫面，關掉焦點回連結（手機也一樣）", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/record", width);
+    await waitFor(() => $(".conn-row button"), "記帳連線狀態列");
+    ok(!$("#view input[type=url], #view input[type=password]"), "記帳頁上不該再有網址與密鑰輸入框");
+    const link = $(".conn-row button");
+    eq([link.textContent, link.dataset.field], ["到設定填寫", "ledger"]);
+    link.focus();
+    link.click();
+    await sleep(350);
+    eq([$("#settings-dlg").hidden, doc().activeElement.id, $("#set-conn").textContent], [false, "ledger-url", "資料連線"], `${width}`);
+    for (const id of ["ledger-url", "ledger-key"]) {
+      const r = $(`#${id}`).getBoundingClientRect();
+      ok(r.height >= 44 && r.left >= 0 && r.right <= width, `${width} ${id} ${Math.round(r.width)}×${Math.round(r.height)}`);
+    }
+    eq([$("#ledger-key").type, $("#ledger-key").form?.tagName, $("#ledger-url").form === $("#ledger-key").form], ["password", "FORM", true]);
+    key(doc(), "Escape");
+    await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+    ok(doc().activeElement === link, `${width} 焦點沒回連結`);
+  }
+  frame.style.width = "1280px";
+});
+
 await atest("富果金鑰改在設定填寫：卡片上的連結打開設定並聚焦欄位，關掉焦點回連結（手機也一樣）", async () => {
   for (const width of [1280, 375]) {
     await load("#/overview", width);

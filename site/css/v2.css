@@ -688,6 +688,10 @@
 /* 卡片上的「富果金鑰：…｜到設定填寫」 */
 .v2 .fugle-link { margin-top: 8px; justify-content: space-between; }
 .v2 .fugle-link .linkish { margin: 0; }
+/* 記帳頁最上面的「記帳連線：已設定｜到設定更換」；設定欄裡的連線表單（網址一列、密鑰＋產生一列、按鈕一列） */
+.v2 .conn-row .linkish { margin: 0; font-size: inherit; }
+@media (max-width: 767px), (pointer: coarse) { .v2 .conn-row .linkish { min-height: var(--touch-min); } }
+.v2 .ledger-form .row { align-items: stretch; }
 /* 資料狀態面板（各寬度）：標題和關閉鈕固定，清單自己捲 */
 #status-read-at { margin: 0 0 4px; }
 .dlg-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 8px; }

@@ -4,6 +4,7 @@
 import { clearCache, offlineSources, loadSettings } from "./data.js";
 import { clearFugle, fugleSettings } from "./fugle.js";
 import { githubSettings, clearPrivate } from "./private.js";
+import { ledgerSettings } from "./ledger_settings.js";
 import { clearPerformance } from "./perf.js";
 import { loadPortfolio } from "./portfolio.js";
 import { loadNewsView, newsWhen } from "./news.js";
@@ -232,16 +233,17 @@ function initMore() {
 // 設定對話框：側欄「設定」打開時焦點在第一個設定項目；卡片上的「到設定填寫」（data-open="settings" data-field）直接跳到那一欄
 let setSettings = () => {};
 let connForms = []; // 資料連線的兩欄：打開設定時照現在存的重寫
-const FIELDS = { fugle: "fugle-key", github: "github-token" };
+const FIELDS = { fugle: "fugle-key", github: "github-token", ledger: "ledger-url" };
 const redrawForms = () => connForms.forEach((f) => f.redraw());
 function initSettings() {
   const dlg = $("settings-dlg");
   setSettings = modal(dlg, $("settings-scrim"), { opener: $("settings-btn"), first: $("set-motion"), linger: EXIT_MS, raise: true,
     fallback: ['[data-open="settings"]', "#settings-btn", ".tb-state", "#more-btn"] });
   dlg.querySelector(".dlg-close").addEventListener("click", () => setSettings(false));
-  connForms = [fugleSettings(), githubSettings()];
+  connForms = [fugleSettings(), githubSettings(), ledgerSettings()];
   $("set-fugle").append(connForms[0]);
   $("set-github").append(connForms[1]);
+  $("set-ledger").append(connForms[2]);
   $("settings-btn").addEventListener("click", redrawForms); // 開關本身由 modal 接手
 }
 
