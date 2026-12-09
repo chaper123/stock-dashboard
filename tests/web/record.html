@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="zh-Hant" class="v2">
+<head><meta charset="utf-8"><title>記帳頁（假帳本，不送出到真的 Apps Script）</title>
+<link rel="stylesheet" href="/site/css/tokens.css"><link rel="stylesheet" href="/site/css/app.css"><link rel="stylesheet" href="/site/css/v2.css">
+</head>
+<body>
+<h1>記帳頁（site/js/pages/record.js，docs/DESIGN.md 第 10 節；第 6 段）</h1>
+<p><b>這一頁不會碰真的帳本。</b>四層防護：① 載入記帳模組之前就換掉 <code>window.fetch</code>：Apps Script 網址的請求只交給
+<code>tests/apps_script/fake_gas.js</code> 的假帳本、永遠不轉送，其他網址一律丟錯；② 只放假網址
+<code>…/FAKE-TEST-DEPLOYMENT-0000000000/exec</code> 與假密鑰；③ localStorage 已有別的記帳網址就整頁停住、什麼都不動，跑完還原四個 key；
+④ 用無頭 Chrome 跑時，另外用 CDP 的 Network.setBlockedURLs 在網路層擋掉 *script.google.com*，並數有沒有任何嘗試（要是 0）。</p>
+<p>找元件一律用文字與角色（按鈕名稱、標籤文字、aria-label），不用樣式 class；送出內容的基準在 <code>record_baseline.json</code>（加 <code>?gen</code> 重新產生，之後不准改）。</p>
+<div id="view" class="fresh" style="width:720px"></div>
+<script type="module">
+import { atest, eq, ok, report, skip } from "./harness.js";
+
+const FAKE_URL = "https://script.google.com/macros/s/FAKE-TEST-DEPLOYMENT-0000000000/exec";
+const KEYS = ["ledger.writeUrl", "ledger.writeKey", "ledger.pendingTrade", "ledger.awaitPublish"];
+const GEN = new URLSearchParams(location.search).has("gen");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ── 第 3 層：別的記帳網址存在就整頁停住 ──
+const foreign = localStorage.getItem("ledger.writeUrl");
+if (foreign && foreign !== FAKE_URL) {
+  await atest("安全防護：這個瀏覽器已經有別的記帳網址，整頁停住、什麼都不動", () => skip("localStorage 已有 ledger.writeUrl（不是假網址）；請用乾淨的瀏覽器設定檔跑"));
+  report();
+} else {
+  await main();
+}
+
+async function main() {
+  const kept = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
+  const realDate = Date;
+  const realRandom = crypto.getRandomValues;
+  let stop = null;
+  try {
+    await run();
+  } finally {
+    stop?.();
+    window.Date = realDate;
+    crypto.getRandomValues = realRandom;
+    for (const k of KEYS) kept[k] == null ? localStorage.removeItem(k) : localStorage.setItem(k, kept[k]);
+    report();
+  }
+
+  async function run() {
+    // ── 第 1 層：在載入記帳模組之前，先把要用的檔案讀進來，然後換掉 fetch ──
+    const read = async (path, json) => {
+      const res = await window.fetch(path, { cache: "no-store" });
+      if (!res.ok) throw new Error(`讀不到 ${path}：HTTP ${res.status}`);
+      return json ? res.json() : res.text();
+    };
+    const SRC = await read("../../apps_script/ledger_write.gs");
+    const SRC_R02 = await read("../apps_script/ledger_write_r02.gs");
+    const baseline = GEN ? {} : await read("record_baseline.json", true);
+    const blocked = [];
+    const requests = [];       // 送到假網址的請求（原樣記下）
+    let writeMode = "normal";  // 下一次「正式寫入」怎麼回應：normal／lose（已寫入、回應遺失）／drop（沒送到）
+    let reply = null;          // (body) => 回應物件 | undefined：測試要假造 Apps Script 的回應時用
+    let env = null;            // 目前這份假帳本
+    const CSV = {};
+    window.fetch = async (url, init = {}) => {
+      url = String(url);
+      if (url === FAKE_URL) {
+        const body = JSON.parse(init.body);
+        requests.push({ url, method: init.method, headers: init.headers, body: init.body, cache: init.cache, credentials: init.credentials, redirect: init.redirect });
+        const isWrite = body.id && !body.data?.dryRun;
+        const mode = isWrite ? writeMode : "normal";
+        if (isWrite) writeMode = "normal";
+        if (mode === "drop") throw new TypeError("Failed to fetch");
+        const made = reply?.(body);
+        const out = made ?? env.raw(init.body);
+        if (mode === "lose") throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify(out), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (CSV[url]) return new Response(env.sheets[CSV[url]].csv(), { status: 200 });
+      blocked.push(url);
+      throw new Error(`測試擋掉：${url}`);
+    };
+
+    const { makeEnv, TEST_KEY } = await import("../apps_script/fake_gas.js");
+    const { SOURCES } = await import("/site/js/config.js");
+    const { clearCache } = await import("/site/js/data.js");
+    const { savePending } = await import("/site/js/ledger_write.js");
+    Object.assign(CSV, { [SOURCES.ledger.trades]: "交易紀錄", [SOURCES.ledger.holdings]: "持倉", [SOURCES.ledger.dca]: "定投金額" });
+    const { render } = await import("/site/js/pages/record.js");
+
+    // ── 固定時間（2026-11-07 10:30 台北）與亂數（請求編號每次一樣），送出內容才能逐字比對 ──
+    const NOW = realDate.parse("2026-11-07T02:30:00Z");
+    window.Date = class extends realDate {
+      constructor(...a) {
+        a.length ? super(...a) : super(NOW);
+      }
+      static now() {
+        return NOW;
+      }
+    };
+    let seed = 1;
+    crypto.getRandomValues = (arr) => {
+      for (let i = 0; i < arr.length; i++) {
+        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+        arr[i] = (seed >> 16) & 255;
+      }
+      return arr;
+    };
+
+    // ── 假帳本：roomy＝本月定投金額調很大，買進不會跳「這個月已經投入了」 ──
+    const ledger = (src = SRC, { roomy = false } = {}) => {
+      const e = makeEnv(src);
+      if (roomy) e.edit("定投金額", 2, 2, 100000);
+      return e;
+    };
+
+    // ── 用文字與角色找元件 ──
+    const view = document.getElementById("view");
+    const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+    const text = (n) => n.textContent.replace(/\s+/g, " ").trim();
+    // 看得到的文字（跳過 hidden 與 display:none；不含頁首說明與 script 原始碼）
+    const seen = (root) => {
+      const out = [];
+      const walk = (n) => {
+        if (n.nodeType === 3) return out.push(n.nodeValue);
+        if (n.nodeType !== 1 || n.hidden || ["SCRIPT", "STYLE"].includes(n.tagName)) return;
+        if (n !== root && getComputedStyle(n).display === "none") return;
+        n.childNodes.forEach(walk);
+        if (n.tagName === "TD" || n.tagName === "TH" || n.tagName === "DIV" || n.tagName === "P") out.push(" ");
+      };
+      walk(root);
+      return out.join("").replace(/\s+/g, " ").trim();
+    };
+    const bodyText = () => [seen(view), ...$$("dialog[open]").map(seen)].join(" ");
+    const btn = (name) => $$("button").find((b) => text(b) === name && !b.closest("[hidden]"));
+    const labelOf = (l) => text($$(":scope > span", l)[0] ?? l);
+    const fieldBy = (name) => $$("label", view).find((l) => labelOf(l) === name)?.querySelector("input, select");
+    const radio = (name) => $$("label", view).find((l) => text(l) === name)?.querySelector("input[type=radio]");
+    const aria = (name) => $$("[aria-label]", view).find((n) => n.getAttribute("aria-label") === name);
+    const dialog = () => $$("dialog[open]").at(-1);
+    const set = (el, v) => {
+      el.value = v;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    async function until(fn, what, ms = 5000) {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        const v = fn();
+        if (v) return v;
+        await sleep(15);
+      }
+      throw new Error(`等不到：${what}（記一筆之後：${(bodyText().split("記一筆成交")[1] || "").slice(0, 500)}｜畫面尾端：…${bodyText().slice(-200)}｜按鈕：${$$("button").map(text).filter(Boolean).slice(0, 25).join("｜")}）`);
+    }
+    const click = async (name, what = `按鈕「${name}」`) => (await until(() => btn(name), what)).click();
+    const has = (fragment) => bodyText().includes(fragment);
+    const untilText = (fragment) => until(() => has(fragment), `畫面出現「${fragment}」`);
+    const store = () => ({ pending: localStorage.getItem("ledger.pendingTrade"), awaitPublish: localStorage.getItem("ledger.awaitPublish") });
+
+    // ── 畫記帳頁（舊版 render(root)；新版 render(root, ctx) 會回傳收尾函式） ──
+    async function mount({ ledgerEnv, cfg = true, pending = null } = {}) {
+      stop?.();
+      stop = null;
+      for (const d of $$("dialog")) { // 上一題留下沒關的視窗（舊頁面的），先清掉，免得被當成這一題的
+        d.close();
+        d.remove();
+      }
+      env = ledgerEnv ?? ledger();
+      requests.length = 0;
+      blocked.length = 0;
+      writeMode = "normal";
+      reply = null;
+      seed = 1;
+      clearCache();
+      for (const k of KEYS) localStorage.removeItem(k);
+      if (cfg) {
+        localStorage.setItem("ledger.writeUrl", FAKE_URL);
+        localStorage.setItem("ledger.writeKey", TEST_KEY);
+      }
+      if (pending) savePending(pending.id, pending.data, pending.url ?? FAKE_URL, pending.at ?? NOW, pending.action);
+      await draw();
+    }
+    async function draw() {
+      stop?.();
+      stop = null;
+      clearCache();
+      view.replaceChildren();
+      const r = render(view, { first: false });
+      if (typeof r === "function") stop = r;
+      await until(() => btn("檢查這筆"), "記帳表單畫出來");
+      await sleep(30);
+    }
+
+    // ── 填表 ──
+    const BUY = { code: "009816", shares: "100", price: "15", fee: "20" };
+    function fill(o) {
+      const map = { date: "成交日期", time: "成交時間", shares: "股數", price: "成交價", amount: "成交價金（自動算，可改）", fee: "手續費（必填）", tax: "交易稅（選填）", note: "備註" };
+      if (o.side) radio(o.side).click();
+      if (o.code != null) {
+        set(fieldBy("代號"), o.code);
+      }
+      if (o.other != null) set(fieldBy("其他代號"), o.other);
+      for (const [k, label] of Object.entries(map)) if (o[k] != null) set(fieldBy(label), String(o[k]));
+    }
+    // 按「檢查這筆」，等到預覽（確認寫入帳本）出現
+    const check = async () => {
+      await click("檢查這筆");
+      await until(() => btn("確認寫入帳本") || dialog(), "預覽或視窗");
+    };
+
+    // ── 基準：每個情境把送出內容與本機紀錄逐字記下來 ──
+    const snapshot = (marks) => ({
+      requests: requests.map((r) => [r.url, r.method, JSON.stringify(r.headers), r.body, r.cache, r.credentials, r.redirect]),
+      marks,
+    });
+    async function scenario(name, opts, fn) {
+      await atest(`基準 ${name}：送到 Apps Script 的內容與本機紀錄逐字不變`, async () => {
+        await mount(opts);
+        const marks = [];
+        const mark = () => marks.push(store());
+        await fn(mark);
+        await sleep(300); // 還在跑的非同步動作（重讀交易紀錄等）做完再記，不留到下一個情境
+        const snap = snapshot(marks);
+        if (GEN) baseline[name] = snap;
+        else eq(snap, baseline[name], name);
+      });
+    }
+    const confirmWrite = async (mark) => {
+      mark?.();
+      await click("確認寫入帳本");
+      await untilText("✓ 已寫入交易紀錄第");
+      mark?.();
+    };
+
+    // ════════ 基準情境 ════════
+    await scenario("S01 一般買進", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill(BUY);
+      eq(fieldBy("成交價金（自動算，可改）").value, "1500");
+      await check();
+      await confirmWrite(mark);
+    });
+    await scenario("S02 手改價金", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill({ ...BUY, price: "15.123", fee: "1" });
+      eq(fieldBy("成交價金（自動算，可改）").value, "1512");
+      set(fieldBy("成交價金（自動算，可改）"), "1513");
+      await check();
+      await confirmWrite(mark);
+    });
+    await scenario("S03 賣出、帶入證交稅", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill({ side: "賣出", code: "009816", shares: "50", price: "20", fee: "1" });
+      await click("帶入");
+      eq(fieldBy("交易稅（選填）").value, "1");
+      await click("檢查這筆");
+      await click("已經成交，照實記下");
+      await until(() => btn("確認寫入帳本"), "預覽");
+      await confirmWrite(mark);
+    });
+    await scenario("S04 其他代號", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill({ code: "", other: "0050", shares: "10", price: "100", fee: "1" });
+      await check();
+      await confirmWrite(mark);
+    });
+    await scenario("S05 備註", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill({ ...BUY, note: "跌破年線加碼" });
+      await check();
+      await confirmWrite(mark);
+    });
+    await scenario("S06 本月已投入：自主加碼", {}, async (mark) => {
+      fill({ ...BUY, shares: "10", fee: "0" });
+      await click("檢查這筆");
+      await click("算自主加碼");
+      await until(() => btn("確認寫入帳本"), "預覽");
+      await confirmWrite(mark);
+    });
+    await scenario("S07 本月已投入：其他規劃", {}, async (mark) => {
+      fill({ ...BUY, shares: "10", fee: "0" });
+      await click("檢查這筆");
+      await click("其他規劃");
+      await click("提前投入下個月的定投");
+      await click("確定");
+      await until(() => btn("確認寫入帳本"), "預覽");
+      await confirmWrite(mark);
+    });
+    await scenario("S08 賣出：還沒成交、等 5 秒後確定賣出", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill({ side: "賣出", code: "009816", shares: "50", price: "20", fee: "1", tax: "1" });
+      await click("檢查這筆");
+      await click("還沒，只是想賣");
+      await until(() => btn("我確定要賣出"), "5 秒後的「我確定要賣出」", 8000);
+      await click("我確定要賣出");
+      await until(() => btn("確認寫入帳本"), "預覽");
+      await confirmWrite(mark);
+    });
+    await scenario("S09 賣出：我再想想、不賣了（不送任何請求）", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill({ side: "賣出", code: "009816", shares: "50", price: "20", fee: "1", tax: "1" });
+      await click("檢查這筆");
+      await click("還沒，只是想賣");
+      await click("我再想想，不賣了");
+      await untilText("好，這筆賣出先不記");
+      mark();
+      eq(requests.length, 0, "不該送出任何請求");
+    });
+    await scenario("S10 沖銷與重記正確的一筆", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill(BUY);
+      await check();
+      await confirmWrite(mark);
+      await sleep(400); // 寫入後記帳頁還在重讀交易紀錄、重畫沖銷清單；等它畫完再開沖銷表單
+      await click("沖銷");
+      await click("股數記錯");
+      await click("檢查這筆沖銷");
+      await until(() => btn("確認沖銷"), "沖銷預覽");
+      mark();
+      await click("確認沖銷");
+      await untilText("✓ 已沖銷第");
+      mark();
+      await click("重記正確的一筆");
+      eq(fieldBy("股數").value, "100");
+      await check();
+      await confirmWrite(mark);
+    });
+    await scenario("S11 改每月定投金額", {}, async (mark) => {
+      set(aria("新的每月定投金額"), "5000");
+      await click("從 12 月起改成這個金額");
+      await until(() => btn("確定"), "改金額的確認");
+      mark();
+      await click("確定");
+      await untilText("✓ 已設定：");
+      mark();
+    });
+    await scenario("S12 回應遺失後用原編號查到已寫入", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill(BUY);
+      await check();
+      writeMode = "lose";
+      mark();
+      await click("確認寫入帳本");
+      await untilText("已寫入交易紀錄第");
+      mark();
+    });
+    await scenario("S13 沒送到：用原編號送出", { ledgerEnv: ledger(SRC, { roomy: true }) }, async (mark) => {
+      fill(BUY);
+      await check();
+      writeMode = "drop";
+      mark();
+      await click("確認寫入帳本");
+      await until(() => btn("用原編號送出"), "復原的「用原編號送出」");
+      mark();
+      await click("用原編號送出");
+      await untilText("✓ 已寫入交易紀錄第");
+      mark();
+    });
+    await scenario("S14 舊版 Apps Script：回應遺失後用原編號重送確認", { ledgerEnv: ledger(SRC_R02, { roomy: true }) }, async (mark) => {
+      fill(BUY);
+      await check();
+      writeMode = "lose";
+      mark();
+      await click("確認寫入帳本");
+      await until(() => btn("用原編號確認寫入結果"), "舊版的「用原編號確認寫入結果」");
+      mark();
+      await click("用原編號確認寫入結果");
+      await untilText("已寫入交易紀錄第");
+      mark();
+    });
+
+    if (GEN) {
+      window.__baseline = JSON.stringify(baseline);
+      document.body.append(Object.assign(document.createElement("pre"), { id: "baseline", textContent: window.__baseline }));
+      return;
+    }
+
+    // ════════ 畫面與行為（不寫基準，用文字與角色驗） ════════
+    const attrs = (el) => ({
+      tag: el.tagName.toLowerCase(), type: el.getAttribute("type"), inputmode: el.getAttribute("inputmode"), min: el.getAttribute("min"),
+      max: el.getAttribute("max"), step: el.getAttribute("step"), maxlength: el.getAttribute("maxlength"), pattern: el.getAttribute("pattern"),
+      required: el.required, value: el.value, placeholder: el.getAttribute("placeholder"),
+    });
+    await atest("欄位屬性：型別、範圍、必填、長度、樣式、預設值", async () => {
+      await mount();
+      const T = "2026-11-07";
+      eq(attrs(fieldBy("成交日期")), { tag: "input", type: "date", inputmode: null, min: null, max: T, step: null, maxlength: null, pattern: null, required: true, value: T, placeholder: null });
+      eq(attrs(fieldBy("成交時間")), { tag: "input", type: "time", inputmode: null, min: null, max: null, step: "60", maxlength: null, pattern: null, required: false, value: "10:30", placeholder: null });
+      const code = fieldBy("代號");
+      eq([code.tagName, [...code.options].map((o) => o.value)], ["SELECT", ["009816", "00981A", ""]]);
+      eq([...code.options].at(-1).textContent, "其他代號…");
+      eq(code.value, "009816");
+      eq(attrs(fieldBy("其他代號")), { tag: "input", type: "text", inputmode: null, min: null, max: null, step: null, maxlength: "7", pattern: "\\d{4,6}[A-Za-z]?", required: false, value: "", placeholder: "例如 0050" });
+      eq(attrs(fieldBy("股數")), { tag: "input", type: "number", inputmode: "numeric", min: "1", max: null, step: "1", maxlength: null, pattern: null, required: true, value: "", placeholder: null });
+      eq(attrs(fieldBy("成交價")), { tag: "input", type: "number", inputmode: "decimal", min: "0.01", max: null, step: "any", maxlength: null, pattern: null, required: true, value: "", placeholder: null });
+      eq(attrs(fieldBy("成交價金（自動算，可改）")), { tag: "input", type: "number", inputmode: "numeric", min: "0", max: null, step: "1", maxlength: null, pattern: null, required: true, value: "", placeholder: null });
+      eq(attrs(fieldBy("手續費（必填）")), { tag: "input", type: "number", inputmode: "numeric", min: "0", max: null, step: "1", maxlength: null, pattern: null, required: true, value: "", placeholder: "沒有就填 0" });
+      eq(attrs(fieldBy("交易稅（選填）")), { tag: "input", type: "number", inputmode: "numeric", min: "0", max: null, step: "1", maxlength: null, pattern: null, required: false, value: "", placeholder: "0" });
+      eq(attrs(fieldBy("備註")), { tag: "input", type: "text", inputmode: null, min: null, max: null, step: null, maxlength: "200", pattern: null, required: false, value: "", placeholder: "選填，例如：跌破年線加碼" });
+      eq([radio("買進").checked, radio("賣出").checked, radio("買進").name === radio("賣出").name], [true, false, true]);
+      const monthly = aria("新的每月定投金額");
+      eq([monthly.type, monthly.min, monthly.max, monthly.step, monthly.value], ["number", "0", "1000000", "1", "3000"]);
+    });
+    await atest("代號下拉：追蹤的台股與持倉的台股，最後是「其他代號…」", async () => {
+      await mount();
+      eq([...fieldBy("代號").options].map((o) => o.value), ["009816", "00981A", ""]);
+    });
+    await atest("成交價金：自動算（無條件捨去），手改後不再被覆蓋，清空後又自動算", async () => {
+      await mount();
+      const amount = fieldBy("成交價金（自動算，可改）");
+      fill({ shares: "3", price: "33.3" });
+      eq(amount.value, "99");
+      set(amount, "100");
+      set(fieldBy("股數"), "4");
+      eq(amount.value, "100", "手改後被蓋掉");
+      set(amount, "");
+      set(fieldBy("股數"), "5");
+      eq(amount.value, "166");
+      ok(has("交割金額"), "沒有交割金額");
+    });
+    await atest("交割金額與本月合計的提示：買進與賣出算法不同", async () => {
+      await mount();
+      fill({ shares: "100", price: "15", fee: "20", tax: "3" });
+      ok(has("交割金額 NT$1,523（價金 ＋ 手續費 ＋ 交易稅）"), bodyText().slice(0, 400));
+      ok(/11 月台股已買/.test(bodyText()) && /自主加碼/.test(bodyText()), "沒有本月合計");
+      radio("賣出").click();
+      radio("賣出").dispatchEvent(new Event("change", { bubbles: true }));
+      ok(has("交割金額 NT$1,477（價金 − 手續費 − 交易稅）"), "賣出算法");
+      ok(has("持倉 009816：1,241 股"), "沒有持倉提示");
+      set(fieldBy("股數"), "5000");
+      ok(has("（不夠賣）"), "沒提示不夠賣");
+    });
+    await atest("證交稅提示：只有賣出且有價金才出現；「帶入」填進交易稅", async () => {
+      await mount();
+      fill({ shares: "100", price: "15" });
+      ok(!has("證交稅"), "買進不該有證交稅提示");
+      radio("賣出").click();
+      radio("賣出").dispatchEvent(new Event("change", { bubbles: true }));
+      ok(has("台股 ETF 賣出要繳 0.1% 證交稅：約 1 元"), "沒有稅提示");
+      set(fieldBy("成交價"), "2000");
+      ok(has("約 200 元"), "稅沒跟著價金變");
+      await click("帶入");
+      eq(fieldBy("交易稅（選填）").value, "200");
+    });
+    await atest("其他代號：選「其他代號…」才出現輸入框並變必填；選回來就收起（真的看不到）", async () => {
+      await mount();
+      const other = fieldBy("其他代號");
+      const box = other.closest("label");
+      eq([box.hidden, getComputedStyle(box).display === "none", other.required], [true, true, false]);
+      set(fieldBy("代號"), "");
+      eq([box.hidden, getComputedStyle(box).display === "none", other.required], [false, false, true]);
+      set(fieldBy("代號"), "009816");
+      eq([box.hidden, getComputedStyle(box).display === "none"], [true, true]);
+    });
+    await atest("沒填必填欄位按「檢查這筆」：表單不通過、不發任何請求", async () => {
+      await mount();
+      const form = fieldBy("股數").closest("form");
+      btn("檢查這筆").click();
+      await sleep(150);
+      eq([form.checkValidity(), requests.length, !!dialog()], [false, 0, false]);
+      fill({ ...BUY, fee: "" });
+      btn("檢查這筆").click();
+      await sleep(150);
+      eq(requests.length, 0, "沒填手續費就送出了");
+    });
+    await atest("沒設定連線：記一筆、沖銷、改定投、對帳的按鈕都停用，並提醒要先設定", async () => {
+      await mount({ cfg: false });
+      eq(btn("檢查這筆").disabled, true);
+      eq(btn("對帳").disabled, true);
+      eq(btn("從 12 月起改成這個金額").disabled, true);
+      ok($$("button", view).filter((b) => text(b) === "沖銷").every((b) => b.disabled), "沖銷鈕沒停用");
+      ok(/先在.*連線.*(貼上|設定)/.test(bodyText()) || /要先設定.*連線/.test(bodyText()), "沒有先設定連線的提醒");
+    });
+    await atest("有設定連線：這些按鈕都能按（沒有未確認的紀錄時）", async () => {
+      await mount();
+      eq([btn("檢查這筆").disabled, btn("對帳").disabled, btn("從 12 月起改成這個金額").disabled], [false, false, false]);
+    });
+    await atest("有上次送出、沒確認結果的紀錄：不能記新的一筆、不能沖銷", async () => {
+      const data = { date: "2026-11-07", time: "10:30", code: "009816", name: "凱基台灣TOP50", side: "買進", shares: 100, price: 15, amount: 1500, fee: 20, tax: 0, note: "" };
+      await mount({ ledgerEnv: ledger(SRC_R02), pending: { id: "AAAAAAAAAAAAAAAAAAAAAAAA", data } });
+      await until(() => has("上次送出的這筆還沒確認結果"), "復原提示");
+      eq(btn("檢查這筆").disabled, true);
+      ok($$("button", view).filter((b) => text(b) === "沖銷").every((b) => b.disabled), "沖銷鈕沒停用");
+    });
+
+    // 預覽與取消
+    await atest("預覽：列出要寫進帳本的每一欄；取消清掉預覽；改了內容就作廢預覽", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      fill({ ...BUY, note: "測" });
+      await check();
+      ok(has("確認要寫進帳本的內容"), "沒有預覽標題");
+      const rows = Object.fromEntries($$("table tr", view).map((tr) => [text(tr.children[0]), text(tr.children[1])]));
+      eq(rows, { 日期: "2026-11-07 10:30", 代號: "009816 凱基台灣TOP50", 買賣: "買進", 股數: "100", 成交價: "15", 成交價金: "1,500", 手續費: "20", 交易稅: "0", 交割金額: "NT$1,520", 備註: "測" });
+      ok(has("持倉 009816：1,241 → 1,341 股"), "預覽缺持倉變化");
+      await click("取消");
+      ok(!has("確認要寫進帳本的內容"), "取消後預覽還在");
+      eq(requests.map((r) => JSON.parse(r.body).data.dryRun), [true], "取消不該多送請求");
+      await check();
+      set(fieldBy("股數"), "101");
+      await untilText("內容改了，請重新按「檢查這筆」。");
+      ok(!btn("確認寫入帳本"), "改了內容預覽還在");
+    });
+
+    // 驗證訊息
+    await atest("驗證訊息：定投金額、沖銷原因、其他規劃", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      for (const bad of ["-1", "1.5", "1000001"]) {
+        set(aria("新的每月定投金額"), bad);
+        await click("從 12 月起改成這個金額");
+        await untilText("金額要是 0～1,000,000 的整數");
+        eq(requests.length, 0, `金額 ${bad} 不該送出`);
+      }
+      await click("沖銷");
+      await click("檢查這筆沖銷");
+      await untilText("寫一下沖銷原因");
+      eq(requests.length, 0, "沒原因不該送出");
+      await click("取消");
+      fill({ ...BUY });
+      await mount({ ledgerEnv: ledger(SRC) });
+      fill({ ...BUY, shares: "10", fee: "0" });
+      await click("檢查這筆");
+      await click("其他規劃");
+      await click("確定");
+      await untilText("寫一下這筆的規劃，或按「返回」。");
+      await click("返回");
+      await until(() => btn("算自主加碼"), "回到選項");
+    });
+
+    await atest("視窗：加碼視窗關閉、Esc 都算不記；賣出視窗 Esc 算不記；都不送寫入", async () => {
+      await mount({ ledgerEnv: ledger(SRC) });
+      fill({ ...BUY, shares: "10", fee: "0" });
+      await click("檢查這筆");
+      await click("關閉視窗");
+      await untilText("已關閉，這筆沒有記。");
+      ok(!dialog(), "視窗沒關");
+      await click("檢查這筆");
+      await click("其他規劃");
+      dialog().dispatchEvent(new Event("cancel", { cancelable: true }));
+      await until(() => !dialog(), "視窗關掉");
+      ok(has("已關閉，這筆沒有記。"), "Esc 沒當成不記");
+      fill({ side: "賣出", shares: "5", price: "20", fee: "1" });
+      await click("檢查這筆");
+      dialog().dispatchEvent(new Event("cancel", { cancelable: true }));
+      await untilText("好，這筆賣出先不記。繼續照計畫投入。");
+      ok(requests.every((r) => JSON.parse(r.body).data.dryRun === true), "出現過正式寫入");
+    });
+    await atest("視窗：賣出視窗兩段文字；「還是要賣」倒數期間不能按", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      fill({ side: "賣出", shares: "5", price: "20", fee: "1" });
+      await click("檢查這筆");
+      ok(text(dialog()).includes("這筆賣出已經在券商成交了嗎？"), "第一段");
+      await click("還沒，只是想賣");
+      ok(text(dialog()).includes("先停一下：真的要賣嗎？") && text(dialog()).includes("連續"), "第二段");
+      const go = $$("button", dialog()).find((b) => /^還是要賣（\d）$/.test(text(b)));
+      ok(go && go.disabled, "倒數期間可以按");
+      await click("我再想想，不賣了");
+    });
+
+    // 四種錯誤畫面
+    await atest("寫入失敗畫面：沒處理到（notSent）→ 顯示原因、確認鈕可再按、本機沒留紀錄", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      fill(BUY);
+      await check();
+      reply = (b) => (b.id && !b.data.dryRun ? { ok: false, error: "帳本忙碌中，請稍後再試", retry: true } : undefined);
+      await click("確認寫入帳本");
+      await untilText("帳本忙碌中，請稍後再試");
+      eq([btn("確認寫入帳本").disabled, btn("取消").disabled, store().pending], [false, false, null]);
+    });
+    await atest("寫入失敗畫面：被拒絕（rejected）→ 顯示原因、確認鈕可再按", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      fill(BUY);
+      await check();
+      reply = (b) => (b.id && !b.data.dryRun ? { ok: false, error: "請求內容不對" } : undefined);
+      await click("確認寫入帳本");
+      await untilText("請求內容不對");
+      eq([btn("確認寫入帳本").disabled, store().pending], [false, null]);
+    });
+    await atest("寫入失敗畫面：需要對帳（check）→ 「需要對帳」提示、預覽收起", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      fill(BUY);
+      await check();
+      reply = (b) => (b.id && !b.data.dryRun ? { ok: false, error: "持倉在中斷後被改過", needsCheck: true } : undefined);
+      await click("確認寫入帳本");
+      await untilText("需要對帳");
+      ok(has("持倉在中斷後被改過") && has("請不要重記這筆"), "缺說明");
+      ok(!btn("確認寫入帳本"), "預覽沒收起");
+      eq(store().pending, null);
+    });
+    await atest("寫入失敗畫面：結果不明（unknown）→ 本機記著這筆，改成「還沒確認結果」", async () => {
+      await mount({ ledgerEnv: ledger(SRC_R02, { roomy: true }) });
+      fill(BUY);
+      await check();
+      writeMode = "drop";
+      await click("確認寫入帳本");
+      await until(() => has("上次送出的這筆還沒確認結果"), "復原提示");
+      ok(store().pending && JSON.parse(store().pending).id.length === 24, "本機沒記著");
+      ok(!JSON.stringify(JSON.parse(store().pending)).includes("test-write-key"), "本機紀錄含密鑰");
+      eq(btn("檢查這筆").disabled, true);
+    });
+    await atest("試算被拒絕（dry run 失敗）：顯示原因、不留預覽、不留本機紀錄", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      fill({ ...BUY, shares: "99999999" });
+      reply = () => ({ ok: false, error: "持倉股數不夠" });
+      await click("檢查這筆");
+      await untilText("持倉股數不夠");
+      eq([!!btn("確認寫入帳本"), store().pending], [false, null]);
+    });
+
+    // 復原六種畫面
+    const PEND = { id: "BBBBBBBBBBBBBBBBBBBBBBBB", data: { date: "2026-11-07", time: "10:30", code: "009816", name: "凱基台灣TOP50", side: "買進", shares: 100, price: 15, amount: 1500, fee: 20, tax: 0, note: "" } };
+    const recoverScreens = [
+      ["已寫入（done）：直接顯示結果、清掉本機紀錄", async () => {
+        const e = ledger(SRC, { roomy: true });
+        const first = e.post({ action: "addTrade", id: PEND.id, data: PEND.data });
+        ok(first.ok, `先寫一筆失敗：${JSON.stringify(first)}`);
+        await mount({ ledgerEnv: e, pending: PEND });
+        await untilText("這筆之前已經寫入過");
+        ok(has("這筆之前已經寫入過"), "沒說是之前寫入的");
+        eq(store().pending, null);
+        eq(btn("檢查這筆").disabled, false);
+      }],
+      ["沒收到（none）：可以用原編號送出，或放棄", async () => {
+        await mount({ ledgerEnv: ledger(SRC, { roomy: true }), pending: PEND });
+        await untilText("Apps Script 確定沒有收到這筆，帳本沒有寫入");
+        ok(btn("用原編號送出") && btn("放棄"), "缺按鈕");
+        eq(btn("檢查這筆").disabled, true);
+        await click("放棄");
+        await untilText("已放棄：只刪掉這台裝置上的紀錄，帳本沒有變動。");
+        eq([store().pending, btn("檢查這筆").disabled], [null, false]);
+      }],
+      ["舊版 Apps Script（unsupported）：用原編號確認寫入結果", async () => {
+        await mount({ ledgerEnv: ledger(SRC_R02, { roomy: true }), pending: PEND });
+        await until(() => btn("用原編號確認寫入結果"), "舊版的確認鈕");
+        ok(has("可能已經寫入，也可能沒有"), "缺說明");
+        eq(btn("用原編號確認寫入結果").disabled, false);
+      }],
+      ["舊版、送出超過 5 小時：確認鈕停用", async () => {
+        await mount({ ledgerEnv: ledger(SRC_R02, { roomy: true }), pending: { ...PEND, at: NOW - 6 * 3600 * 1000 } });
+        await until(() => btn("用原編號確認寫入結果"), "舊版的確認鈕");
+        ok(has("送出已超過 5 小時"), "缺說明");
+        eq(btn("用原編號確認寫入結果").disabled, true);
+      }],
+      ["目標網址和現在的連線不同：不能確認，只能放棄", async () => {
+        await mount({ ledgerEnv: ledger(SRC, { roomy: true }), pending: { ...PEND, url: "https://script.google.com/macros/s/OTHER-FAKE-DEPLOYMENT-1111111111/exec" } });
+        await untilText("這筆是送到另一個 Apps Script 網址");
+        ok(btn("放棄") && !btn("用原編號送出") && !btn("用原編號確認寫入結果"), "按鈕不對");
+        eq(requests.length, 0, "網址不同不該送出任何請求");
+      }],
+      ["沒設定連線：提醒先設定，只能放棄", async () => {
+        await mount({ ledgerEnv: ledger(SRC, { roomy: true }), cfg: false, pending: PEND });
+        await until(() => has("上次送出的這筆還沒確認結果"), "復原提示");
+        ok(/連線/.test(bodyText()) && btn("放棄") && !btn("用原編號送出"), "畫面不對");
+        eq(requests.length, 0);
+      }],
+    ];
+    for (const [name, fn] of recoverScreens) await atest(`復原：${name}`, fn);
+    // 沖銷、定投、對帳
+    await atest("沖銷：最近 10 筆台股；不能沖的列寫原因；沖完顯示持倉與資金變化", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      const rows = () => $$(".fix-list > *", view).length;
+      const list = text($$("details", view).find((d) => /沖銷/.test(text($$("summary", d)[0] ?? d))) ?? view);
+      ok(list.includes("基準日前的列，成本不明"), "沒寫不能沖的原因");
+      ok(list.includes("第 5 列") || list.includes("第 6 列"), "沒列出最近的交易");
+      eq(rows() > 0, true);
+      await click("沖銷");
+      ok(has("沖銷第"), "沒打開沖銷表單");
+      await click("取消");
+    });
+    await atest("沖銷：確認後顯示「已沖銷」、持倉與可用資金變化，並出現「重記正確的一筆」", async () => {
+      await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
+      await click("沖銷");
+      await click("重複記了一次");
+      eq(aria("沖銷原因").value, "重複記了一次");
+      await click("檢查這筆沖銷");
+      await until(() => btn("確認沖銷"), "沖銷預覽");
+      ok(has("交易紀錄會多一列數字相反的沖銷列") && has("原因：重複記了一次"), "沖銷預覽缺說明");
+      await click("確認沖銷");
+      await untilText("✓ 已沖銷第");
+      ok(has("可用資金加回") && btn("重記正確的一筆"), "缺資金變化或重記鈕");
+    });
+    await atest("定投金額：改成新金額要先確認；取消不送寫入；確定後顯示生效月份", async () => {
+      await mount();
+      eq(text($$(".kv", view)[0]), "本月（11 月）NT$3,000");
+      set(aria("新的每月定投金額"), "5000");
+      await click("從 12 月起改成這個金額");
+      await untilText("確定把 2026 年 12 月起的每月定投從");
+      await click("取消");
+      eq(requests.length, 1, "取消後不該再送");
+      await click("從 12 月起改成這個金額");
+      await click("確定");
+      await untilText("已設定：2026 年 12 月起每月定投 NT$5,000");
+    });
+    await atest("對帳：7 條規則的結果；符合與要看的記號有讀屏文字", async () => {
+      await mount();
+      await click("對帳");
+      await untilText("7 條規則都符合");
+      const marks = $$("[aria-label]", view).filter((n) => ["符合", "提醒", "不符"].includes(n.getAttribute("aria-label")));
+      eq(marks.length, 7);
+      ok(marks.every((m) => m.getAttribute("aria-label") === "符合"), "假帳本應該全符合");
+      ok(has("讀的是「測試帳本（假）」當下的資料"), "缺對帳說明");
+      const calls = requests.map((r) => JSON.parse(r.body).action);
+      eq(calls, ["reconcile"]);
+    });
+    await atest("對帳：有不符時顯示張數與項目", async () => {
+      await mount();
+      reply = (b) => (b.action === "reconcile" ? { ok: true, at: "2026-11-07 10:30:00", ledger: "測試帳本（假）", us: [],
+        checks: [{ id: "R1", title: "持倉股數", level: "err", items: ["009816 差 3 股"] }, { id: "R2", title: "資金池", level: "warn", items: [] }, { id: "R3", title: "x", level: "ok", items: [] }] } : undefined);
+      await click("對帳");
+      await untilText("2 條規則要看一下");
+      ok(has("R1 持倉股數") && has("009816 差 3 股"), "缺項目");
+      eq($$("[aria-label]", view).filter((n) => ["符合", "提醒", "不符"].includes(n.getAttribute("aria-label"))).map((n) => n.getAttribute("aria-label")), ["不符", "提醒", "符合"]);
+    });
+    await atest("舊版 Apps Script：沖銷與對帳顯示「還是舊版」的說明", async () => {
+      await mount({ ledgerEnv: ledger(SRC_R02, { roomy: true }) });
+      await click("對帳");
+      await untilText("Apps Script 還是舊版");
+    });
+
+    // 記帳連線（目前在這一頁；第 6 段第二個 commit 會搬到「設定 → 資料連線」，那時這一題改驗設定欄）
+    await atest("記帳連線：狀態列寫已設定與末四碼；未設定寫未設定", async () => {
+      await mount();
+      ok(has("已設定（密鑰 …cdef）"), "沒顯示已設定與末四碼");
+      await mount({ cfg: false });
+      ok(has("未設定"), "沒顯示未設定");
+    });
+
+    await atest("安全：整個測試只碰過假網址；沒有任何請求轉送出去；本機沒有真的記帳設定", async () => {
+      eq(blocked, [], "有請求被擋（代表記帳頁碰了不該碰的網址）");
+      ok(requests.every((r) => r.url === FAKE_URL), "有請求不是送到假網址");
+      ok(!KEYS.some((k) => (localStorage.getItem(k) || "").includes("script.google.com/macros/s/AKfy")), "本機有真的網址");
+    });
+  }
+}
+</script>
+</body>
+</html>
