@@ -8,7 +8,9 @@
 import { loadTradeRows, loadHoldings, loadDca } from "../data.js";
 import { dcaFor, minFor, monthlyInvested, addMonth, discipline } from "../discipline.js";
 import { el, twd, int, price, shares, taipeiToday, daysBetween } from "../fmt.js";
-import { slot, card, pageHeader, kv, notice, loading, openDialog } from "../ui.js";
+import { card, pageHeader, kv, notice, loading, openDialog } from "../ui.js";
+import { beginPage } from "../motion.js";
+import { section, endPage } from "./v2_parts.js";
 import { NAMES, TRACK, DISCIPLINE as D } from "../config.js";
 import {
   writeConfig, newRequestId, callLedger, queryLedger, isOldScript,
@@ -18,12 +20,23 @@ import {
 const SELL_TAX = 0.001; // 台股 ETF 證交稅 0.1%，只在賣出時收（股票是 0.3%）
 const OLD_SCRIPT = "Apps Script 還是舊版（第 B 批之前），沒有沖銷與對帳：請照記帳連線設定說明更新 Apps Script。";
 
-export async function render(root) {
-  root.append(pageHeader("記帳", "記一筆台股成交：寫進共用帳本的「交易紀錄」，並更新「持倉」的股數與總成本。記錯可以沖銷，也可以對帳。"));
-  root.append(connectionRow());
-  slot(root, tradeCard);
-  slot(root, monthlyCard);
-  slot(root, checkCard);
+// 第 6 段換皮（docs/DESIGN.md 第 10 節）：外框、單欄 720px 與樣式換成新版（跟報告頁同一個 .reading）；寫入流程不動。
+// 回傳收尾函式：離開這一頁時，還開著的買進／賣出警告視窗（掛在 body、不屬於這一頁）發 cancel ＝按「不記」，不會留在新頁上
+export function render(root, ctx = {}) {
+  beginPage({ first: ctx.first, reload: ctx.reload });
+  const view = new AbortController(), boxes = [];
+  const page = el("div", { class: "reading rec-pg" });
+  root.append(page);
+  page.append(pageHeader("記帳", "記一筆台股成交：寫進共用帳本的「交易紀錄」，並更新「持倉」的股數與總成本。記錯可以沖銷，也可以對帳。"));
+  page.append(connectionRow());
+  const add = (build, label, lines) => boxes.push(section(page, build, { signal: view.signal, label, lines }));
+  add(tradeCard, "讀取記帳表單…", 8);
+  add(monthlyCard, "讀取每月定投金額…", 3);
+  add(checkCard, "讀取對帳…", 3);
+  return () => {
+    endPage(view, boxes);
+    for (const d of document.querySelectorAll("dialog.modal")) d.dispatchEvent(new Event("cancel", { cancelable: true }));
+  };
 }
 
 const nowHHMM = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());

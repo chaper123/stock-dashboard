@@ -1303,3 +1303,70 @@
   .v2 .n .n-live { display: none; }
   .v2 .n .sr-only { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: inherit; }
 }
+
+/* ── 記帳頁（第 6 段；#view.fresh > .reading.rec-pg）：單欄 720px，欄位、按鈕、視窗裡的鈕全部 ≥44px、輸入字 16px。
+   樣式從 app.css 搬來（class 名稱不變），顏色與圓角改用 token；.field 機會頁的金額欄也用 ── */
+.v2 .rec-pg { gap: var(--gap-card); }
+.v2 .rec-pg .card { min-width: 0; }
+.v2 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.v2 .form-grid .wide { grid-column: 1 / -1; }
+.v2 .form-grid [hidden] { display: none; } /* 「其他代號」平常收著；不搬的話會常駐 */
+.v2 .field { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sub); color: var(--ink-2); min-width: 0; }
+.v2 .field input, .v2 .field select, .v2 .set-box input, .v2 .dca-row input, .v2 .modal-field input {
+  width: 100%; min-height: var(--touch-min); padding: 6px 10px; border: 1px solid var(--control-line); border-radius: var(--r-ctl);
+  background: var(--card); color: var(--ink); font: inherit; font-size: 16px; box-sizing: border-box;
+}
+.v2 .set-box input, .v2 .dca-row input { flex: 1; min-width: 10em; width: auto; }
+.v2 .set-box { font-size: var(--fs-ui); }
+.v2 .set-box > summary { cursor: pointer; color: var(--ink-2); }
+.v2 .set-box .row { margin-top: 8px; }
+.v2 .set-box .row .btn.small:first-child { margin-left: 0; }
+/* 買賣別：原生 radio 留著（鍵盤與讀屏照舊），整格是標籤，選中的用品牌色框＋粗體 */
+.v2 .seg-opts { display: flex; gap: 8px; }
+.v2 .seg-opts label {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--touch-min);
+  border: 1px solid var(--control-line); border-radius: var(--r-ctl); cursor: pointer; color: var(--ink);
+}
+.v2 .seg-opts label:has(input:checked) { border-color: var(--brand-solid); background: color-mix(in srgb, var(--brand) 12%, var(--card)); font-weight: 700; }
+.v2 .seg-opts label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.v2 .rec-pg .btn.primary, .v2 dialog.modal .btn.primary { min-height: var(--touch-min); padding: 6px 16px; font-weight: 700; }
+.v2 .sum-box { padding: 10px 12px; border-radius: var(--r-3); background: var(--raised); font-size: var(--fs-ui); }
+.v2 .sum-box > div + div { margin-top: 2px; }
+/* 沖銷清單、對帳結果 */
+.v2 .fix-box { margin-top: 12px; }
+.v2 .fix-list { margin-top: 8px; }
+.v2 .fix-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line-2); font-size: var(--fs-ui); }
+.v2 .fix-row > .tiny { color: var(--muted); }
+.v2 .fix-open { padding: 8px 10px; margin: 6px 0; border-radius: var(--r-3); background: var(--raised); font-size: var(--fs-ui); }
+.v2 .fix-open .row input { flex: 1; min-width: 10em; }
+.v2 .chk-list { list-style: none; margin: 8px 0; padding: 0; }
+.v2 .chk { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line-2); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+.v2 .chk ul { margin: 4px 0 0; padding-left: 1.2em; }
+/* ✓⚠✗ 用圖示與讀屏文字分辨，不上紅綠（綠色在台股代表跌，紅綠只留給帶號數字） */
+.v2 .chk-mark { flex: 0 0 1.2em; font-weight: 700; color: var(--ink); }
+.v2 .us-box { margin-top: 10px; padding: 8px 10px; border-radius: var(--r-3); background: var(--raised); }
+.v2 .us-box ul { margin: 4px 0 0; padding-left: 1.2em; }
+.v2 .preview { margin: 12px 0 8px; border: 1px solid var(--brand-solid); border-radius: var(--r-3); padding: 10px 12px; }
+.v2 .preview h3 { margin-top: 0; }
+.v2 .kvt { width: 100%; border-collapse: collapse; font-size: var(--fs-ui); margin-bottom: 6px; }
+.v2 .kvt th { text-align: left; font-weight: 400; color: var(--ink-2); padding: 3px 12px 3px 0; white-space: nowrap; width: 1%; }
+.v2 .kvt td { padding: 3px 0; overflow-wrap: anywhere; }
+/* 警告視窗（買進超過定投、賣出前提醒）：掛在 body，開著時按返回會被收尾函式取消 */
+.v2 dialog.modal {
+  border: 0; padding: 0; border-radius: var(--r-2); background: var(--card); color: var(--ink);
+  width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+}
+.v2 dialog.modal::backdrop { background: var(--scrim); }
+.v2 .modal-body { padding: 18px 18px 16px; }
+.v2 .modal-body h2 { font-size: var(--fs-lead); margin: 0 0 10px; }
+.v2 .modal-body p { margin: 0 0 8px; line-height: 1.6; }
+.v2 .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.v2 .modal-actions .btn { flex: 1 1 auto; min-height: var(--touch-min); }
+/* 選項鈕（沖銷原因、加碼規劃）：整排可換行，每顆 44px */
+.v2 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.v2 .chip {
+  display: inline-flex; align-items: center; min-height: var(--touch-min); padding: 4px 14px; border: 1px solid var(--control-line); border-radius: var(--r-pill);
+  background: var(--raised); color: var(--ink); cursor: pointer; font: inherit; font-size: var(--fs-ui);
+}
+@media (hover: hover) { .v2 .chip:hover { border-color: var(--brand-solid); } }

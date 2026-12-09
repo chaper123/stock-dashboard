@@ -532,6 +532,18 @@ async function main() {
       await untilText("好，這筆賣出先不記。繼續照計畫投入。");
       ok(requests.every((r) => JSON.parse(r.body).data.dryRun === true), "出現過正式寫入");
     });
+    await atest("離開記帳頁：開著的視窗跟著收掉、不留在畫面上，也不送出任何寫入", async () => {
+      await mount({ ledgerEnv: ledger(SRC) });
+      fill({ ...BUY, shares: "10", fee: "0" });
+      await click("檢查這筆");
+      await until(() => dialog(), "視窗開出來");
+      const before = requests.length;
+      stop?.(); // 換頁時 app 會呼叫的收尾函式
+      stop = null;
+      await until(() => !dialog(), "視窗收掉");
+      eq(requests.length, before, "離開時多送了請求");
+      ok(requests.every((r) => JSON.parse(r.body).data.dryRun === true), "出現過正式寫入");
+    });
     await atest("視窗：賣出視窗兩段文字；「還是要賣」倒數期間不能按", async () => {
       await mount({ ledgerEnv: ledger(SRC, { roomy: true }) });
       fill({ side: "賣出", shares: "5", price: "20", fee: "1" });

@@ -692,7 +692,7 @@ async function collected(ref) {
 // 網址加 ?quick 只跑版面與內容的測試（重入的來回測試要好幾分鐘）
 // 網址加 ?only=頁名 只跑那一頁的重入測試（除錯用）
 const only = new URLSearchParams(location.search).get("only");
-const PAGES3 = location.search.includes("quick") ? [] : ["reports", "analysis", "opportunity", "holdings", "news", "calc"].filter((x) => !only || x === only);
+const PAGES3 = location.search.includes("quick") ? [] : ["reports", "analysis", "opportunity", "holdings", "news", "calc", "record"].filter((x) => !only || x === only);
 for (const page of PAGES3) {
   await atest(`${page} ↔ 總覽來回 20 次：監聽、計時器、observer、abort 監聽不增加`, async () => {
     localStorage.removeItem("motion");

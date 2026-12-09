@@ -265,13 +265,6 @@ table.nowrap td { white-space: nowrap; }
 .pos-grid .k { color: var(--ink-2); font-size: var(--fs-axis, 12px); display: block; }
 .pos-grid .v { font-variant-numeric: tabular-nums; }
 
-/* 篩選鈕 */
-.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
-.chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: 999px;
-  padding: 4px 12px; cursor: pointer; min-height: 34px; font-size: .88rem; text-decoration: none;
-  display: inline-flex; align-items: center; }
-.chip[aria-pressed="true"] { background: var(--ink); color: var(--plane); border-color: var(--ink); }
-
 /* 報告 */
 .report-item { border: 1px solid var(--ring); border-radius: 10px; background: var(--surface); margin-bottom: 10px; }
 .report-item > summary { list-style: none; cursor: pointer; padding: 12px 14px; }
@@ -388,80 +381,12 @@ details.card.more > summary { padding: 0; }
 .scen-v { font-size: var(--fs-lead, 18px); font-weight: 700; }
 .notes { padding-left: 18px; }
 
-/* GitHub token 設定（新聞頁） */
-.set-box > summary { cursor: pointer; color: var(--ink-2); }
-
-/* 記帳 */
-.set-box { font-size: .88rem; }
-.set-box .row { margin-top: 8px; }
-.set-box .row .btn.small:first-child { margin-left: 0; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
-.form-grid .wide { grid-column: 1 / -1; }
-.form-grid [hidden] { display: none; }
-.field { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--ink-2); min-width: 0; }
-.field input, .field select, .set-box input, .dca-row input {
-  width: 100%; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--surface); color: var(--ink); font: inherit; font-size: 1rem; box-sizing: border-box;
-}
-.set-box input, .dca-row input { flex: 1; min-width: 10em; width: auto; }
+/* 共用：買賣別欄位群組、主要按鈕、停用鈕（記帳頁與其他頁） */
 .seg { border: 0; padding: 0; margin: 0; min-width: 0; }
 .seg legend { font-size: .85rem; color: var(--ink-2); padding: 0; margin-bottom: 4px; }
-.seg-opts { display: flex; gap: 8px; }
-.seg-opts label {
-  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px;
-  border: 1px solid var(--line); border-radius: 8px; cursor: pointer; color: var(--ink);
-}
-.seg-opts label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-weight: 700; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; min-height: 40px; padding: 6px 16px; }
 @media (hover: hover) { .btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, #000); } }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.sum-box { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font-size: .88rem; }
-.sum-box > div + div { margin-top: 2px; }
-/* 記帳頁：沖銷清單、對帳結果（第 B 批） */
-.fix-box { margin-top: 12px; }
-.fix-list { margin-top: 8px; }
-.fix-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  padding: 6px 0; border-top: 1px solid var(--line); font-size: .88rem; }
-.fix-row > .tiny { color: var(--muted); }
-.fix-open { padding: 8px 10px; margin: 6px 0; border-radius: 8px; background: var(--surface-2); font-size: .88rem; }
-.fix-open .row input { flex: 1; min-width: 10em; }
-.chk-list { list-style: none; margin: 8px 0; padding: 0; }
-.chk { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: .88rem; overflow-wrap: anywhere; }
-.chk ul { margin: 4px 0 0; padding-left: 1.2em; }
-.chk-mark { flex: 0 0 1.2em; font-weight: 700; }
-.chk-ok .chk-mark { color: var(--good); }
-.chk-warn .chk-mark { color: var(--warn); }
-.chk-err .chk-mark { color: var(--crit); }
-.us-box { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
-.us-box ul { margin: 4px 0 0; padding-left: 1.2em; }
-.preview { margin: 12px 0 8px; border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; }
-.preview h3 { margin-top: 0; }
-.kvt { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: 6px; }
-.kvt th { text-align: left; font-weight: 400; color: var(--ink-2); padding: 3px 12px 3px 0; white-space: nowrap; width: 1%; }
-.kvt td { padding: 3px 0; overflow-wrap: anywhere; }
-
-/* 對話框（記帳的警告視窗） */
-dialog.modal {
-  border: 0; padding: 0; border-radius: 14px; background: var(--surface); color: var(--ink);
-  width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
-}
-dialog.modal::backdrop { background: rgba(0, 0, 0, .55); }
-.modal-body { padding: 18px 18px 16px; }
-.modal-body h2 { font-size: 1.1rem; margin: 0 0 10px; }
-.modal-body p { margin: 0 0 8px; line-height: 1.6; }
-.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.modal-actions .btn { flex: 1 1 auto; min-height: 42px; }
-.modal-field input {
-  width: 100%; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--surface); color: var(--ink); font: inherit; font-size: 1rem; box-sizing: border-box;
-}
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-.chip {
-  border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: var(--surface-2);
-  color: var(--ink); cursor: pointer; font: inherit; font-size: .85rem;
-}
-@media (hover: hover) { .chip:hover { border-color: var(--accent); } }
 
 /* 新聞頁 v4：跳轉列、展望、總經、持股新聞 */
 .jump { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
