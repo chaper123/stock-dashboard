@@ -716,16 +716,16 @@ async function checkCard() {
     try {
       const r = await callLedger("reconcile");
       const bad = r.checks.filter((c) => c.level !== "ok").length;
-      out.replaceChildren(
+      out.replaceChildren(...[
         notice(bad ? "warn" : "info", el("strong", {}, bad ? `${bad} 條規則要看一下` : "✓ 7 條規則都符合"),
           el("div", { class: "small" }, `對帳時間 ${r.at}，讀的是「${r.ledger}」當下的資料（不是延遲約 5 分鐘的發布版本）。`)),
         el("ul", { class: "chk-list" }, r.checks.map((c) => el("li", { class: `chk chk-${c.level}` },
-          el("span", { class: "chk-mark", "aria-label": LEVEL[c.level][1] }, LEVEL[c.level][0]),
+          el("span", { class: "chk-mark", role: "img", "aria-label": LEVEL[c.level][1] }, LEVEL[c.level][0]),
           el("span", {}, el("strong", {}, `${c.id} ${c.title}`),
             c.items.length > 0 && el("ul", {}, c.items.slice(0, 20).map((x) => el("li", {}, x))),
             c.items.length > 20 && el("div", { class: "tiny" }, `還有 ${c.items.length - 20} 項沒列出`))))),
         r.us?.some((u) => u.diff) && notice("warn", "美股持倉和交易紀錄的股數不同（可能是配息再投入或在試算表改過）：",
-          r.us.filter((u) => u.diff).map((u) => `${u.code} 差 ${u.diff} 股（確認日 ${u.confirmed || "—"}）`).join("；")));
+          r.us.filter((u) => u.diff).map((u) => `${u.code} 差 ${u.diff} 股（確認日 ${u.confirmed || "—"}）`).join("；"))].filter(Boolean)); // 沒有美股差異時不放東西（直接傳 false 會在畫面尾端多出文字「false」）
     } catch (e) {
       out.replaceChildren(notice("err", isOldScript(e) ? OLD_SCRIPT : e.message));
     } finally {

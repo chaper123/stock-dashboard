@@ -697,9 +697,34 @@ async function main() {
       const marks = $$("[aria-label]", view).filter((n) => ["符合", "提醒", "不符"].includes(n.getAttribute("aria-label")));
       eq(marks.length, 7);
       ok(marks.every((m) => m.getAttribute("aria-label") === "符合"), "假帳本應該全符合");
+      ok(marks.every((m) => m.getAttribute("role") === "img"), "記號要有 role=img，aria-label 才念得出來");
+      const tail = [...$$("[role=status]", view).find((n) => n.querySelector(".chk-list")).childNodes].map((n) => (n.nodeType === 3 ? `文字「${n.textContent}」` : n.tagName));
+      ok(tail.every((t) => !t.startsWith("文字")), `對帳結果裡出現多餘的文字節點：${tail}`);
+      ok(!/false|undefined/.test(view.textContent), "畫面上出現 false／undefined");
       ok(has("讀的是「測試帳本（假）」當下的資料"), "缺對帳說明");
       const calls = requests.map((r) => JSON.parse(r.body).action);
       eq(calls, ["reconcile"]);
+    });
+    await atest("對帳：伺服器沒回 us 欄位、或 us 沒有差異時，畫面也不含 false／undefined", async () => {
+      await mount();
+      for (const us of [undefined, [], [{ code: "VOO", diff: 0 }]]) {
+        reply = (b) => (b.action === "reconcile" ? { ok: true, at: "2026-11-07 10:30:00", ledger: "測試帳本（假）", ...(us === undefined ? {} : { us }),
+          checks: [{ id: "R1", title: "持倉股數", level: "ok", items: [] }] } : undefined);
+        await click("對帳");
+        await untilText("7 條規則都符合");
+        ok(!/false|undefined/.test(view.textContent), `us=${JSON.stringify(us)}：畫面上出現 false／undefined`);
+        eq($$(".notice.warn", view).length, 0);
+      }
+      reply = null;
+    });
+    await atest("對帳：有美股股數差異時多一個提醒框", async () => {
+      await mount();
+      reply = (b) => (b.action === "reconcile" ? { ok: true, at: "2026-11-07 10:30:00", ledger: "測試帳本（假）", us: [{ code: "VOO", diff: 2, confirmed: "2026-10-16" }],
+        checks: [{ id: "R1", title: "持倉股數", level: "ok", items: [] }] } : undefined);
+      await click("對帳");
+      await untilText("VOO 差 2 股（確認日 2026-10-16）");
+      ok(!/false|undefined/.test(view.textContent), "畫面上出現 false／undefined");
+      reply = null;
     });
     await atest("對帳：有不符時顯示張數與項目", async () => {
       await mount();
@@ -777,6 +802,47 @@ async function main() {
           ok(f.box.textContent.includes("只送到 script.google.com") && f.box.querySelector("a[href*=LEDGER_WRITE]")?.textContent === "記帳連線設定說明 ↗", "說明文字或連結不對");
         } finally {
           f.done();
+        }
+      });
+
+      // 按 Enter 能不能送出，瀏覽器的規則（HTML 隱式送出）：form 有「兩個以上」會擋隱式送出的文字框、又沒有 submit 鈕時，Enter 不送出。
+      // 網頁裡合成的鍵盤事件不會觸發隱式送出（requestSubmit 也繞過了這條規則），所以這裡斷言規則的條件；真按鍵盤見驗收用的 CDP 腳本。
+      await atest("設定欄：三個連線欄的 form 都符合隱式送出規則（兩個以上文字框時，有且只有一個 submit 鈕，而且是儲存鈕）", async () => {
+        const { fugleSettings } = await import("/site/js/fugle.js");
+        const { githubSettings } = await import("/site/js/private.js");
+        const blocking = (i) => ["text", "search", "url", "tel", "email", "password", "number"].includes(i.type);
+        const check = (name, box, saveNames) => {
+          const form = box.querySelector("form");
+          const fields = [...form.elements].filter((e) => e.tagName === "INPUT" && blocking(e));
+          const submits = [...form.elements].filter((e) => e.matches('button:not([type]), button[type="submit"], input[type="submit"]'));
+          if (fields.length >= 2) {
+            eq(submits.length, 1, `${name}：submit 鈕數量`);
+            ok(saveNames.includes(text(submits[0])), `${name}：唯一的 submit 鈕是「${text(submits[0])}」`);
+          } else ok(fields.length === 1, `${name}：文字框數量 ${fields.length}`);
+          return { form, fields: fields.length, submits: submits.length };
+        };
+        const f = setup(false);
+        try {
+          const r = check("記帳", f.box, ["儲存並測試", "更換並測試"]);
+          eq([r.fields, r.submits], [2, 1]);
+          // 送出事件（Enter 與按「儲存並測試」共用）走儲存流程
+          set(f.url, FAKE_URL);
+          set(f.key, TEST_KEY);
+          r.form.requestSubmit();
+          await untilMsg(f, "✓ 連線成功：「");
+          eq(localStorage.getItem("ledger.writeUrl"), FAKE_URL);
+        } finally {
+          f.done();
+        }
+        for (const [name, make] of [["富果", fugleSettings], ["GitHub", githubSettings]]) {
+          const box = make();
+          document.body.append(box);
+          try {
+            const r = check(name, box, ["儲存", "更換"]);
+            eq(r.fields, 1); // 單一文字框：沒有 submit 鈕也能用 Enter 送出
+          } finally {
+            box.remove();
+          }
         }
       });
 

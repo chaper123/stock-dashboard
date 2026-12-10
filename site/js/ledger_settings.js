@@ -18,7 +18,7 @@ export function ledgerSettings() {
     placeholder: `寫入密鑰（至少 ${MIN_SECRET} 個字元）`, "aria-label": "寫入密鑰", "aria-describedby": "set-ledger-state set-ledger-desc" });
   const msg = el("div", { class: "set-desc", role: "status" });
   const gen = el("button", { class: "btn", type: "button" }, "產生密鑰");
-  const save = el("button", { class: "btn", type: "button" });
+  const save = el("button", { class: "btn", type: "submit" }); // form 裡唯一的送出鈕：兩個文字框的表單沒有送出鈕時，按 Enter 不會送出
   const test = el("button", { class: "btn", type: "button" }, "測試連線");
   const clear = el("button", { class: "btn", type: "button" }, "清除");
   let generated = ""; // 已產生、還沒儲存的密鑰（只在記憶體）
@@ -49,7 +49,7 @@ export function ledgerSettings() {
     keyIn.select();
     msg.replaceChildren(notice("info", "已產生一組密鑰：複製它，貼到 Apps Script「專案設定 → 指令碼屬性」的 WRITE_KEY，再貼上網址按「儲存並測試」。"));
   });
-  save.addEventListener("click", async () => {
+  const doSave = async () => {
     const cfg = writeConfig();
     const url = urlIn.value.trim() || cfg?.url || "";
     const key = keyIn.value.trim() || cfg?.key || "";
@@ -67,7 +67,7 @@ export function ledgerSettings() {
       msg.replaceChildren(notice("err", `已儲存，但測試失敗：${e.message}`));
     }
     changed();
-  });
+  };
   test.addEventListener("click", async () => {
     msg.replaceChildren(loading("測試連線中…"));
     try {
@@ -92,8 +92,8 @@ export function ledgerSettings() {
     el("div", { class: "row" }, keyIn, gen),
     el("div", { class: "row" }, save, test, clear)); // 密碼框要包在 form 裡
   form.addEventListener("submit", (e) => {
-    e.preventDefault(); // 按 Enter 等於按儲存並測試；不能真的送出表單
-    save.click();
+    e.preventDefault(); // 按 Enter、按「儲存並測試」都走這裡；不能真的送出表單
+    doSave();
   });
   const box = el("div", { class: "fugle-form" }, state,
     el("p", { class: "set-desc", id: "set-ledger-desc" },

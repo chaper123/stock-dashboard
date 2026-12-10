@@ -307,12 +307,15 @@ await atest("斷網：晨報與 CNN 的錯誤框都走共用錯誤框（有來�
     eq(more.map((b) => b.querySelector("strong")?.textContent.startsWith("讀不到")), [true, true], "晨報與 CNN 的框不是共用錯誤框");
     ok(more.every((b) => b.querySelector("button")), "少了重試鈕");
     ok(more.some((b) => b.querySelector("strong").textContent === "讀不到CNN 恐懼貪婪"), "CNN 沒寫來源");
+    const names = $$(".notice.err strong").map((n) => n.textContent);
+    ok(names.includes("讀不到新聞晨報"), `晨報那塊的框沒有自己的名字：${names}`);
+    eq(new Set(names).size, names.length, `有兩個框的標題一字不差：${names}`);
     ok(more.every((b) => !/[（(]/.test(b.textContent)), `錯誤框還帶括號：${more.map((b) => b.textContent)}`);
     const alerts = $$("[role=alert]");
     eq(alerts.length, 1, "alert 不只一個");
     const shower = boxes.filter(shown);
     eq(shower.length, 1, "共用說明不只顯示在一個框");
-    eq(alerts[0], shower[0], "alert 不在顯示共用說明的框上");
+    ok(alerts[0] === shower[0], "alert 不在顯示共用說明的框上");
   } finally {
     offline = false;
   }

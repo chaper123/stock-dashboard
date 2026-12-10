@@ -2,7 +2,7 @@
 // → 新聞晨報整理的事件、話題、情緒。每一塊各自讀資料、各自失敗。
 // 新聞內容一律以純文字放進頁面，連結只接受 http/https（el 的 href 會檢查）。
 import { loadNewsView, sentimentParts, firstSentence, TIER_LABEL, SECTIONS, sectionOf, laterNsf } from "../news.js";
-import { loadFearGreed, loadTopics, loadHeadlines, loadNsf, loadIndex, loadCalendar } from "../data.js";
+import { loadFearGreed, loadTopics, loadHeadlines, loadNsf, loadIndex, loadCalendar, DataError } from "../data.js";
 import { el, taipeiTime, shortDate, taipeiToday, extLink, daysBetween, int, pct, twd, tone, sfix, slashDates } from "../fmt.js";
 import { card, pageHeader, notice, errorBox } from "../ui.js";
 import { beginPage, segmented } from "../motion.js";
@@ -444,7 +444,8 @@ async function moreView() {
       el("summary", {}, `新聞晨報整理的事件（${v.events.length} 件，有查證與來源等級）`),
       sections, topicTable(topics),
       v.summaryRow && el("p", { class: "tiny" }, `晨報輸入狀態：${v.summaryRow.fact}`))
-      : errorBox(vR.e, () => document.dispatchEvent(new Event("refresh-request"))),
+      // 來源名稱改寫成這塊的名字：不然跟頁面第一個框（讀不到儀表板「新聞」）一字不差，分不出是哪一塊
+      : errorBox(vR.e instanceof DataError ? new DataError("新聞晨報", vR.e.message) : vR.e, () => document.dispatchEvent(new Event("refresh-request"))),
     card("情緒",
       el("div", { class: "sent-grid" },
         sentimentBlock(fg, v, fgErr),

@@ -14,7 +14,7 @@ import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst } from
 import { marketCard } from "../market.js";
 import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
 import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed } from "../fmt.js";
-import { errorBox, notice } from "../ui.js";
+import { errorBox, notice, alignAlerts } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers, retireLife } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
@@ -84,6 +84,7 @@ function block(area, build, { lines = 3, label = "讀取中…", after, bare = f
       if (token === seq && !signal.aborted) {
         box.removeAttribute("aria-busy");
         updateBanner();
+        alignAlerts(box.parentNode); // 失敗的區塊不發 data-settled：每塊落定時自己對一次，整頁的 alert 才會落在顯示共用說明的那個框
       }
     }
   };
