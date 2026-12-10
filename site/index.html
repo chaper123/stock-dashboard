@@ -2,6 +2,11 @@
 <html lang="zh-Hant-TW" class="v2">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/dompurify@3.4.17/ https://cdn.jsdelivr.net/npm/marked@18.1.1/ https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; img-src 'self'; font-src 'self'; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://raw.githubusercontent.com https://api.github.com https://api.fugle.tw https://script.google.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">
+<!-- 內容安全政策（CSP）：只准自己的腳本、固定版本的三個函式庫（路徑釘到版本）、固定的資料來源；不准行內 script／style 屬性、eval。
+     style-src 的雜湊：lightweight-charts 5.2.1 建圖時會自己塞一個 style 元素（只管左下角 TradingView 標誌的定位與填色，內容固定），
+     雜湊是那段文字（innerText）的 sha256；升級函式庫要重算，tests/web/stage4.html「K 線：函式庫的行內樣式」會比對，不符就失敗。
+     meta 版不支援 frame-ancestors、report-uri、sandbox，也沒有 report-only；改政策要同步改 tests/web/shell.html（逐字比對）與 docs/DESIGN.md。-->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>股票儀表板</title>
 <meta name="description" content="台美股持倉與新聞晨報的個人儀表板。依自訂規則的訊號，不是投資建議。">

@@ -6,7 +6,7 @@
 <p>下面的框是正式網站（<code>/site/index.html?nosw</code>，讀正式資料），要連得上網路。跑的時候不要點框裡的東西；不會送出任何表單。</p>
 <iframe id="site" title="受測網站" style="width:1280px;height:700px;border:1px solid #888"></iframe>
 <script type="module">
-import { results, eq, ok, report } from "./harness.js";
+import { results, eq, ok, report, frameImport, watchCsp } from "./harness.js";
 
 const frame = document.getElementById("site");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,12 +36,14 @@ const go = async (hash) => {
   await sleep(450); // 換頁淡出淡入
   await settle();
 };
+const csp = []; // 受測視窗的 CSP 違規（每次載入都重掛監聽）
 const load = async (hash, width = 1280) => {
   frame.style.width = `${width}px`;
   frame.src = "about:blank";
   await sleep(50);
   frame.src = `/site/index.html?nosw${hash}`;
   await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "載入網站");
+  watchCsp(win(), csp);
   await settle();
 };
 const key = (target, k) => target.dispatchEvent(new (win().KeyboardEvent)("keydown", { key: k, bubbles: true, cancelable: true }));
@@ -126,6 +128,23 @@ await atest("index.html：沒有示意字樣、函式庫保留 SRI、main 裡放
   eq([...body.matchAll(/name="theme-color" content="(#\w+)"/g)].map((m) => m[1]), ["#0b0d12", "#f5f6fa"]);
   const manifest = JSON.parse(await text("/site/manifest.webmanifest"));
   eq([manifest.theme_color, manifest.background_color], ["#0b0d12", "#0b0d12"]);
+});
+
+await atest("index.html：CSP meta 逐字等於核准的政策，位在任何 script／link 之前，沒有放寬的寫法", async () => {
+  const WANT = "default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/dompurify@3.4.17/ https://cdn.jsdelivr.net/npm/marked@18.1.1/ https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; img-src 'self'; font-src 'self'; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://raw.githubusercontent.com https://api.github.com https://api.fugle.tw https://script.google.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'";
+  const body = await text("/site/index.html");
+  const metas = [...body.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/g)];
+  eq(metas.length, 1, "CSP meta 數量");
+  eq(metas[0][1], WANT, "政策被改動（要放寬或調整先經過同意，並同步 docs/DESIGN.md）");
+  ok(metas[0].index < body.search(/<(?:script|link)\b/), "CSP meta 要在第一個 script／link 之前");
+  ok(!/unsafe-inline|unsafe-eval|unsafe-hashes|data:|blob:|\s\*[\s;]/.test(metas[0][1]) && !/script-src[^;]*\*/.test(metas[0][1]), "有放寬的寫法");
+  // 函式庫的網址要落在政策准許的路徑底下（路徑釘到版本，改版時兩邊一起改）
+  const allowed = WANT.match(/script-src ([^;]*)/)[1].split(" ").filter((x) => x.startsWith("https://"));
+  const libs = [...body.matchAll(/<script src="(https:\/\/[^"]+)"/g)].map((m) => m[1]);
+  eq(libs.length, 2);
+  for (const u of [...libs, "https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"]) ok(allowed.some((a) => u.startsWith(a)), `${u} 不在 script-src 准許的路徑內`);
+  // 沒有行內腳本、行內事件與 style 屬性／標籤（政策不准）
+  ok(!/<script(?![^>]*\ssrc=)/i.test(body) && !/\son[a-z]+=/i.test(body) && !/<style|\sstyle=/i.test(body), "index.html 有行內 script／事件／style");
 });
 
 // ── 路由
@@ -296,7 +315,7 @@ const idle = () => waitFor(() => !$("#view").hasAttribute("aria-busy"), "重讀�
 
 await atest("重讀快結束（指示器還在轉）時進來的要求不會丟掉", async () => {
   await load("#/holdings");
-  const shell = await win().eval('import("/site/js/shell.js")');
+  const shell = await frameImport(win(), "/site/js/shell.js");
   let runs = 0;
   shell.registerReload(async () => { runs++; });
   const real = win().fetch;
@@ -639,7 +658,7 @@ const freezeData = () => {
 // 沒有在重讀、也沒有看得到的骨架或讀取中：量之前先確定畫面停下來了
 const calm = () => waitFor(() => !$("#view").hasAttribute("aria-busy") && drawn(), "畫面讀完", 45000);
 const slowData = async (ms = 250) => {
-  const data = await win().eval('import("/site/js/data.js")'), perf = await win().eval('import("/site/js/perf.js")');
+  const data = await frameImport(win(), "/site/js/data.js"), perf = await frameImport(win(), "/site/js/perf.js");
   const real = win().fetch;
   win().fetch = (...args) => sleep(ms).then(() => real.apply(win(), args));
   return { drop: () => { data.clearCache(); perf.clearPerformance(); }, restore: () => { win().fetch = real; } };
@@ -710,7 +729,7 @@ await atest("在總覽停 150ms 就離開，來回 15 次：ResizeObserver、監
 
 await atest("離開頁面後才做完的舊 build 寫進來的數字記憶會收回：新頁同一格不被當成「沒變」", async () => {
   await load("#/overview");
-  const motion = await win().eval('import("/site/js/motion.js")');
+  const motion = await frameImport(win(), "/site/js/motion.js");
   win().sessionStorage.removeItem("home-counted");
   motion.beginPage({ first: false });
   const fmt = ([x]) => String(Math.round(x));
@@ -849,7 +868,7 @@ async function pullSetup(hash = "#/overview", width = 375) {
   await load(hash, width);
   await sleep(600);
   win().scrollTo({ top: 0, behavior: "instant" });
-  const shell = await win().eval('import("/site/js/shell.js")');
+  const shell = await frameImport(win(), "/site/js/shell.js");
   const st = { runs: 0 };
   shell.registerReload(async () => { st.runs++; });
   const real = win().fetch;
@@ -953,7 +972,7 @@ await atest("下拉：桌機寬度（≥ 1200）不啟用", async () => {
 await atest("桌機重新讀取：頂列暫時取代收盤日期那段字，沒有指示器；結束後收掉", async () => {
   await load("#/overview", 1280);
   await sleep(600);
-  const shell = await win().eval('import("/site/js/shell.js")');
+  const shell = await frameImport(win(), "/site/js/shell.js");
   shell.registerReload(async () => {});
   const before = $(".tb-state + .tb-item").getBoundingClientRect().width;
   fireReload();
@@ -1020,8 +1039,7 @@ await atest("下拉結果（✓ 已更新）顯示的 2.2 秒內又開始拉：�
 await atest("讀取途中寬度跨過 1200：手機→桌機，下拉指示器與內容位移不卡住", async () => {
   const p = await pullSetup();
   try {
-    win().eval("void 0");
-    const shell = await win().eval('import("/site/js/shell.js")');
+    const shell = await frameImport(win(), "/site/js/shell.js");
     shell.registerReload(() => new Promise((r) => setTimeout(r, 1200)));
     await swipe(plain(), 0, 300);
     eq($(".ptr").dataset.state, "loading");
@@ -1043,7 +1061,7 @@ await atest("讀取途中寬度跨過 1200：手機→桌機，下拉指示器�
 await atest("讀取途中寬度跨過 1200：桌機→手機，頂列的「重新讀取中…」不會永久蓋住收盤日期", async () => {
   await load("#/overview", 1300);
   await sleep(600);
-  const shell = await win().eval('import("/site/js/shell.js")');
+  const shell = await frameImport(win(), "/site/js/shell.js");
   shell.registerReload(() => new Promise((r) => setTimeout(r, 1200)));
   fireReload();
   ok($("#tb-status").hasAttribute("data-stamp"), "桌機讀取中有暫時標示");
@@ -1200,6 +1218,9 @@ for (const [k, v] of kept) {
 }
 await atest("沒有註冊 service worker（?nosw）", async () => {
   eq(String(win().navigator.serviceWorker.controller), "null");
+});
+await atest("CSP：整輪測試下來沒有任何違規（securitypolicyviolation）", async () => {
+  eq(csp, [], "CSP 違規");
 });
 report();
 </script>

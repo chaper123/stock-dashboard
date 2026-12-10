@@ -22,6 +22,7 @@ function purifier() {
 // 報告沒有圖片；外部圖片會在打開時連到別的網站，所以連同表單元素一起擋掉
 export const FORBID = ["img", "picture", "video", "audio", "source", "style", "form", "input", "button", "textarea", "select"];
 
+// 報告裡的 style 屬性也一律拿掉：網站的 CSP 不准行內樣式，留著只會被擋並製造違規紀錄
 // 報告裡的標題放在頁面 h1（頂列）、日期 h2 底下：h1→h3、h2→h4、h3→h5，更深的都停在 h6
 function demoteHeadings(frag) {
   for (const h of frag.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
@@ -69,7 +70,7 @@ export function renderMarkdown(md) {
     return [el("div", { class: "notice warn" }, "Markdown／過濾函式庫沒有載入（可能離線），以純文字顯示。"), el("pre", { class: "md-plain" }, md)];
   }
   const html = M.parse(md, { gfm: true, breaks: true, async: false });
-  const frag = P.sanitize(html, { USE_PROFILES: { html: true }, RETURN_DOM_FRAGMENT: true, FORBID_TAGS: FORBID });
+  const frag = P.sanitize(html, { USE_PROFILES: { html: true }, RETURN_DOM_FRAGMENT: true, FORBID_TAGS: FORBID, FORBID_ATTR: ["style"] });
   demoteHeadings(frag);
   wrapTables(frag);
   return frag;

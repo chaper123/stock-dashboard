@@ -6,7 +6,7 @@
 <p>下面的框是正式網站（<code>/site/index.html?nosw</code>，讀正式資料），要連得上網路。跑的時候不要點框裡的東西；不會送出任何表單，也不輸入任何金鑰。</p>
 <iframe id="site" title="受測網站" style="width:375px;height:800px;border:1px solid #888"></iframe>
 <script type="module">
-import { atest, eq, ok, skip, report } from "./harness.js";
+import { atest, eq, ok, skip, report, frameImport, watchCsp } from "./harness.js";
 
 const frame = document.getElementById("site");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,12 +35,14 @@ const go = async (hash) => {
   await sleep(450);
   await settle();
 };
+const csp = []; // 受測視窗的 CSP 違規（每次載入都重掛監聽）
 const load = async (hash, width = 375, query = "") => {
   frame.style.width = `${width}px`;
   frame.src = "about:blank";
   await sleep(50);
   frame.src = `/site/index.html?nosw${query}${hash}`;
   await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "載入網站");
+  watchCsp(win(), csp);
   await settle();
 };
 const noHScroll = () => eq([doc().documentElement.scrollWidth <= doc().documentElement.clientWidth], [true], `橫向捲動 ${doc().documentElement.scrollWidth}／${doc().documentElement.clientWidth}`);
@@ -177,14 +179,14 @@ await atest("分析：一個 h1、新版面、免責行；摘要列一行講完�
   const t = $(".pill-row").textContent;
   ok(/風險燈號：(沒有條件觸發（評估 \d+ 項）|\d+ 項觸發（)|項資料不足/.test(t), t);
   eq($(".pill-row").getAttribute("aria-label"), "風險燈號摘要");
-  const checkup = await win().eval('import("/site/js/checkup.js")');
+  const checkup = await frameImport(win(), "/site/js/checkup.js");
   ok($("#view").textContent.includes(checkup.LIGHT_NOTE), "燈號說明（LIGHT_NOTE）要原文放在風險燈號卡裡");
   ok(doc().body.textContent.includes("依自訂規則的訊號，不是投資建議。"), "免責行");
   eq(signalWords(), null, "買賣訊號字眼");
 });
 
 await atest("分析：riskPills 兩種狀態的措辭（沒觸發 vs 有觸發），綠燈不寫成「安全」「正常」", async () => {
-  const a = await win().eval('import("/site/js/pages/analysis.js")');
+  const a = await frameImport(win(), "/site/js/pages/analysis.js");
   const none = a.riskPills([{ light: "green" }, { light: "green" }, { light: "partial" }, { light: "gray" }]);
   eq(none[0].text, "風險燈號：沒有條件觸發（評估 3 項）");
   eq([none[1].text, none[2].text], ["1 項部分評估", "1 項資料不足"]);
@@ -195,7 +197,7 @@ await atest("分析：riskPills 兩種狀態的措辭（沒觸發 vs 有觸發�
 });
 
 await atest("分析：riskPills 的綠膠囊只算評估過的項數；全部資料不足時不出綠膠囊", async () => {
-  const a = await win().eval('import("/site/js/pages/analysis.js")');
+  const a = await frameImport(win(), "/site/js/pages/analysis.js");
   const pills = (...lights) => a.riskPills(lights.map((light) => ({ light }))).filter(Boolean).map((x) => `${x.kind}｜${x.text}`);
   eq(pills("green", "green", "green", "green", "gray"), ["ok｜風險燈號：沒有條件觸發（評估 4 項）", "gray｜1 項資料不足"], "有一項資料不足");
   eq(pills("gray", "gray", "gray"), ["gray｜3 項資料不足"], "全部資料不足");
@@ -257,8 +259,8 @@ await atest("收合記號：整列的收合在右側用 ＋／－，「看數字
 });
 
 await atest("分析：持股體檢每檔卡片的數字，跟 checkupTable 的數字逐一相同（沒有多、沒有少）", async () => {
-  const checkup = await win().eval('import("/site/js/checkup.js")');
-  const a = await win().eval('import("/site/js/pages/analysis.js")');
+  const checkup = await frameImport(win(), "/site/js/checkup.js");
+  const a = await frameImport(win(), "/site/js/pages/analysis.js");
   const list = await checkup.loadCheckup();
   const spaced = (root) => [...root.querySelectorAll("td, th, dt, dd, .sc-title b, .sc-title small, .sc-lead")].map((n) => n.textContent).join(" "); // 格子之間隔開，數字才不會黏在一起
   const table = tokens(spaced(checkup.checkupTable(list)));
@@ -268,7 +270,7 @@ await atest("分析：持股體檢每檔卡片的數字，跟 checkupTable 的�
 });
 
 await atest("tsmc.js 純函式：外資連買賣、近 N 日合計、ADR 溢價、集保大戶散戶", async () => {
-  const t = await win().eval('import("/site/js/tsmc.js")');
+  const t = await frameImport(win(), "/site/js/tsmc.js");
   eq(t.foreignStreak([{ foreign: 5 }, { foreign: -3 }, { foreign: -4 }]), { sell: true, streak: 2, capped: false });
   eq(t.foreignStreak([{ foreign: -1 }, { foreign: -2 }]), { sell: true, streak: 2, capped: true });
   eq(t.foreignStreak([{ foreign: -1 }, { foreign: 0 }]), { sell: false, streak: 0, capped: false });
@@ -293,7 +295,7 @@ await atest("分析：手機（375）沒有橫向捲動、可點元件都 ≥44p
 
 await atest("分析：台積電卡沒有相關新聞、也沒有法人／融資／大戶資料時，不印出 null 或 false，也沒有空的區塊", async () => {
   await load("#/overview", 1280);
-  const w = win(), data = await w.eval('import("/site/js/data.js")');
+  const w = win(), data = await frameImport(w, "/site/js/data.js");
   const real = w.fetch;
   w.fetch = (url, ...rest) => {
     const u = String(url);
@@ -332,7 +334,7 @@ await atest("機會與分析：寫在原始碼裡的字（含今天沒畫到的�
 
 await atest("機會與分析：三個分支（還沒到任何級距／只到 −10%／到 −20% 以上）用假指數各畫一次，措辭都對", async () => {
   await load("#/overview", 1280);
-  const w = win(), data = await w.eval('import("/site/js/data.js")');
+  const w = win(), data = await frameImport(w, "/site/js/data.js");
   const real = w.fetch;
   let now = 0;
   w.fetch = (url, ...rest) => (/index\/TAIEX\.csv/.test(String(url))
@@ -511,7 +513,7 @@ await atest("持倉：組成細條有文字摘要（role=img）與「看數字�
 });
 
 await atest("持倉：每檔一張摘要卡（dl 語意）、已實現與交易紀錄一筆一張卡；標（估）／（參考匯率）的筆數跟 loadRealized 一致", async () => {
-  const pf = await win().eval('import("/site/js/portfolio.js")');
+  const pf = await frameImport(win(), "/site/js/portfolio.js");
   const rz = await pf.loadRealized();
   const cards = $$("#view .card").find((c) => c.querySelector("h2")?.textContent === "已實現損益");
   ok(cards, "已實現損益卡");
@@ -663,7 +665,7 @@ function abortCounter() {
   return () => entries.filter((e) => !e.gone && !e.signal.aborted).length;
 }
 const slowData = async (ms = 250) => {
-  const data = await win().eval('import("/site/js/data.js")');
+  const data = await frameImport(win(), "/site/js/data.js");
   const real = win().fetch;
   win().fetch = (...args) => sleep(ms).then(() => real.apply(win(), args));
   return { drop: () => data.clearCache(), restore: () => { win().fetch = real; } };
@@ -773,6 +775,9 @@ for (const page of PAGES3) {
   }
 }
 
+await atest("CSP：整輪測試下來沒有任何違規（securitypolicyviolation）", async () => {
+  eq(csp, [], "CSP 違規");
+});
 report();
 </script>
 </body>

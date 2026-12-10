@@ -6,7 +6,7 @@
 <p>下面的框是網站本身，資料換成 <code>fixtures/assets_data.js</code> 的固定假資料（不讀試算表與行情）。跑的時候不要點框裡的東西；不會送出任何表單，也不輸入任何金鑰。</p>
 <iframe id="site" title="受測網站" style="width:375px;height:800px;border:1px solid #888"></iframe>
 <script type="module">
-import { atest, eq, ok, near, report } from "./harness.js";
+import { atest, eq, ok, near, report, frameImport, watchCsp } from "./harness.js";
 import { fixtureFetch, DATES, CLOSE, TRADES, LAST, BASIS, POOL, OPENING, DEPOSITS, BUYS_SINCE, INCOME_SINCE } from "./fixtures/assets_data.js";
 
 const frame = document.getElementById("site");
@@ -69,15 +69,17 @@ const go = async (hash) => {
   await waitFor(() => same || $("#view .route") !== old, `換到 ${hash}`); // 換頁一定換一個新的 .route
   await settle();
 };
-const mod = (path) => win().eval(`import("/site/js/${path}")`);
+const mod = (path) => frameImport(win(), `/site/js/${path}`);
 const slash = (d) => d.replaceAll("-", "/");
 // 先開試算頁，把 fetch 換成假資料、清掉快取，再換到要測的頁
+const csp = []; // 受測視窗的 CSP 違規（每次載入都重掛監聽）
 const load = async (hash, width = 375, query = "&reduce") => {
   frame.style.width = `${width}px`;
   frame.src = "about:blank";
   await waitFor(() => win().location.href === "about:blank", "清空受測視窗");
   frame.src = `/site/index.html?nosw${query}#/calc`;
   await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete" && !!$("#view .route > *"), "載入網站");
+  watchCsp(win(), csp);
   win().fetch = fixtureFetch(win());
   (await mod("data.js")).clearCache();
   (await mod("perf.js")).clearPerformance();
@@ -702,6 +704,18 @@ await atest("K 線：一個 h1、新版面、兩排標的、期間 5 個預設 6
   eq([kBox().getAttribute("role"), kBox().getAttribute("tabindex")], ["img", "0"]);
   ok($(`#${kBox().getAttribute("aria-describedby")}`).textContent.includes("Esc"), "鍵盤說明");
   eq($$("#view .notice").map((n) => n.textContent), [], "警告");
+});
+
+await atest("K 線：函式庫的行內樣式——文字的 sha256 等於 CSP 准許的那個雜湊（升級函式庫時這題會失敗，提醒重算）", async () => {
+  await loadChart("#/charts");
+  const styles = [...doc().querySelectorAll("style")].filter((s) => s.textContent.includes("tv-attr-logo"));
+  eq(styles.length, 1, "函式庫建的 <style> 數量");
+  const bytes = new TextEncoder().encode(styles[0].textContent);
+  const got = "sha256-" + btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))));
+  const meta = doc().querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+  const styleSrc = meta.match(/style-src ([^;]*)/)[1];
+  ok(styleSrc.includes(`'${got}'`), `CSP 的 style-src 沒有這段樣式的雜湊 ${got}（style-src：${styleSrc}）`);
+  eq(styleSrc.split(" ").filter((x) => x.startsWith("'sha")).length, 1, "只准一個雜湊");
 });
 
 await atest("K 線：讀數列、圖例（均線與成交筆數）、摘要句都跟假資料算出來的一樣", async () => {
@@ -1365,6 +1379,9 @@ await atest("總覽：期間切換鈕 13px（跟資產頁一致）；320、360�
   }
 });
 
+await atest("CSP：整輪測試下來沒有任何違規（securitypolicyviolation）", async () => {
+  eq(csp, [], "CSP 違規");
+});
 report();
 </script>
 </body>

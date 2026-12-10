@@ -8,7 +8,8 @@ import { playOnVisible, reduced, tween, cancelTween, lifetime, retireLife } from
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...children) => {
   const n = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) n.setAttribute(k, v);
+  // style 不能用 setAttribute：CSP 的 style-src 'self' 會擋掉行內 style 屬性；cssText 走 CSSOM，不受限
+  for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) (k === "style" ? (n.style.cssText = v) : n.setAttribute(k, v));
   for (const c of children) if (c != null) n.append(c);
   return n;
 };

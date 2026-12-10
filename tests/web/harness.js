@@ -41,6 +41,29 @@ export function ok(cond, msg = "") {
   if (!cond) throw new Error(msg || "條件不成立");
 }
 
+// 在受測視窗（iframe）裡 import 網站模組：win().eval 會被網站的 CSP 擋掉（沒有 unsafe-eval），改放一支同源腳本進去
+export async function frameImport(win, url) {
+  if (!win.__frameImport) {
+    await new Promise((resolve, reject) => {
+      const s = win.document.createElement("script");
+      s.src = "/tests/web/frame_import.js";
+      s.onload = resolve;
+      s.onerror = () => reject(new Error("受測視窗載入 frame_import.js 失敗（CSP 或路徑）"));
+      win.document.head.append(s);
+    });
+  }
+  return win.__frameImport(url);
+}
+
+// 收集受測視窗的 CSP 違規（securitypolicyviolation）。要在視窗載入完成後呼叫；每次重新載入網站都要重掛。
+// 載入當下的靜態資源（樣式表、函式庫）不在這裡看：shell.html 另外檢查 meta 內容；之後換頁、畫圖、轉 Markdown 的違規都收得到。
+export function watchCsp(win, sink) {
+  win.document.addEventListener("securitypolicyviolation", (e) => {
+    sink.push(`${e.violatedDirective} ← ${String(e.blockedURI).slice(0, 60)}（${String(e.sourceFile).split("/").pop()}:${e.lineNumber}）`);
+  });
+  return sink;
+}
+
 export function report() {
   const fail = results.filter((r) => r[1] === false), skipped = results.filter((r) => r[1] === null).length;
   const ran = results.length - skipped;
