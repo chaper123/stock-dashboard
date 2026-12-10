@@ -55,12 +55,23 @@ export async function frameImport(win, url) {
   return win.__frameImport(url);
 }
 
-// 收集受測視窗的 CSP 違規（securitypolicyviolation）。要在視窗載入完成後呼叫；每次重新載入網站都要重掛。
-// 載入當下的靜態資源（樣式表、函式庫）不在這裡看：shell.html 另外檢查 meta 內容；之後換頁、畫圖、轉 Markdown 的違規都收得到。
+// 收集受測視窗的 CSP 違規；每次重新載入網站都要重掛，載入完成後掛也行。
+// 用視窗自己的 ReportingObserver（types csp-violation、buffered）：它會把「掛上之前」已經發生的違規也補給我們，
+// 所以載入中與第一次畫面的違規也收得到（只聽 securitypolicyviolation 的話，要等文件載入完才掛得上，前面的會漏）。
+// 沒有 ReportingObserver 的瀏覽器退回 securitypolicyviolation。讀 sink 之前先呼叫 sink.flush()，把還沒送達回呼的紀錄收進來。
 export function watchCsp(win, sink) {
-  win.document.addEventListener("securitypolicyviolation", (e) => {
-    sink.push(`${e.violatedDirective} ← ${String(e.blockedURI).slice(0, 60)}（${String(e.sourceFile).split("/").pop()}:${e.lineNumber}）`);
-  });
+  const line = (directive, blocked, file, lineNo) => `${directive} ← ${String(blocked).slice(0, 60)}（${String(file).split("/").pop()}:${lineNo}）`;
+  if (typeof win.ReportingObserver === "function") {
+    const take = (reports) => {
+      for (const r of reports) if (r.type === "csp-violation") sink.push(line(r.body.effectiveDirective, r.body.blockedURL, r.body.sourceFile, r.body.lineNumber));
+    };
+    const ro = new win.ReportingObserver(take, { types: ["csp-violation"], buffered: true });
+    ro.observe();
+    sink.flush = () => take(ro.takeRecords());
+  } else {
+    win.document.addEventListener("securitypolicyviolation", (e) => sink.push(line(e.violatedDirective, e.blockedURI, e.sourceFile, e.lineNumber)));
+    sink.flush = () => {};
+  }
   return sink;
 }
 

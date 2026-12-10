@@ -15,7 +15,7 @@ const doc = () => frame.contentDocument;
 const $ = (sel) => doc().querySelector(sel);
 const $$ = (sel) => [...doc().querySelectorAll(sel)];
 
-async function waitFor(pred, what, ms = 25000) {
+async function waitFor(pred, what, ms = 45000) { // 讀正式資料，偶爾慢；逾時仍然失敗
   const end = performance.now() + ms;
   while (performance.now() < end) {
     try {
@@ -142,7 +142,10 @@ await atest("index.html：CSP meta 逐字等於核准的政策，位在任何 sc
   const allowed = WANT.match(/script-src ([^;]*)/)[1].split(" ").filter((x) => x.startsWith("https://"));
   const libs = [...body.matchAll(/<script src="(https:\/\/[^"]+)"/g)].map((m) => m[1]);
   eq(libs.length, 2);
-  for (const u of [...libs, "https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"]) ok(allowed.some((a) => u.startsWith(a)), `${u} 不在 script-src 准許的路徑內`);
+  // K 線函式庫是進到 K 線頁才由 lw.js 動態載入，網址不在 index.html 裡：從 lw.js 讀 LW_URL，不在這裡寫死
+  const lwUrl = (await text("/site/js/lw.js")).match(/const LW_URL = "(https:\/\/[^"]+)"/)?.[1];
+  ok(lwUrl, "讀不到 lw.js 的 LW_URL");
+  for (const u of [...libs, lwUrl]) ok(allowed.some((a) => u.startsWith(a)), `${u} 不在 script-src 准許的路徑內`);
   // 沒有行內腳本、行內事件與 style 屬性／標籤（政策不准）
   ok(!/<script(?![^>]*\ssrc=)/i.test(body) && !/\son[a-z]+=/i.test(body) && !/<style|\sstyle=/i.test(body), "index.html 有行內 script／事件／style");
 });
@@ -1221,7 +1224,8 @@ for (const [k, v] of kept) {
 await atest("沒有註冊 service worker（?nosw）", async () => {
   eq(String(win().navigator.serviceWorker.controller), "null");
 });
-await atest("CSP：整輪測試下來沒有任何違規（securitypolicyviolation）", async () => {
+await atest("CSP：整輪測試下來沒有任何違規（含載入中）", async () => {
+  csp.flush?.();
   eq(csp, [], "CSP 違規");
 });
 report();

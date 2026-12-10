@@ -215,9 +215,10 @@ await atest("四頁的收合列都有 ＋／－ 或 ▸ 記號（375 與 1280，
   for (const width of [375, 1280]) {
     for (const hash of ["#/reports", "#/analysis", "#/opportunity", "#/holdings"]) {
       await load(hash, width);
+      // 「畫完」的判斷只看有內容、沒有讀取中；有一瞬間內容還沒長出收合列。等到收合列出現（逾時仍然失敗），再展開
+      await waitFor(() => $$("#view summary").length > 0, `${hash} 的收合列出現（${width}）`, 20000);
       for (const d of $$("#view details:not(.report-item)")) d.open = true;
       await sleep(150);
-      ok($$("#view summary").length > 0, `${hash} 找不到收合列`);
       eq(unmarked(), [], `${hash} ${width}`);
       if (width === 375) eq(smallTargets(), [], `${hash} 小於 44px`);
     }
@@ -282,6 +283,21 @@ await atest("tsmc.js 純函式：外資連買賣、近 N 日合計、ADR 溢價�
     { date: "2026-11-08", level: 15, pct: 41, people: 110 }, { date: "2026-11-08", level: 1, pct: 4, people: 900 }]);
   eq([h.latest, h.now.big, h.before.big, h.now.small], ["2026-11-08", 41, 40, 4]);
   eq(t.holderStats([{ date: "2026-11-01", level: 15, pct: 40, people: 1 }]).before, null);
+});
+
+await atest("記帳：手機（375）沒有橫向捲動、可點元件都 ≥44px（選項鈕與勾選框量外層 label 的可點範圍，本體只有 13px）", async () => {
+  await load("#/record", 375);
+  noHScroll();
+  const radios = $$("#view input[type=radio], #view input[type=checkbox]").filter((n) => n.getClientRects().length);
+  ok(radios.length >= 2, `買進／賣出選項鈕 ${radios.length} 個`);
+  const labelOf = (n) => n.closest("label") ?? doc().querySelector(`label[for="${n.id}"]`);
+  const small = $$("#view :is(a[href], button, summary, input, select)")
+    .filter((n) => n.getClientRects().length && !n.closest("[hidden], [inert]") && !n.closest("p, li, .tiny, .small, dd, td, th"))
+    .map((n) => [n, n.type === "radio" || n.type === "checkbox" ? labelOf(n) : n])
+    .filter(([n, t]) => !t || t.getBoundingClientRect().height < 43.5 || t.getBoundingClientRect().width < 43.5)
+    .map(([n, t]) => `${n.tagName.toLowerCase()}.${n.type || n.className}「${(t?.textContent || "沒有 label").trim().slice(0, 14)}」${t ? `${Math.round(t.getBoundingClientRect().width)}×${Math.round(t.getBoundingClientRect().height)}` : ""}`);
+  eq(small, [], "太小的可點元件（選項鈕量外層 label）");
+  for (const r of radios) ok(labelOf(r), "選項鈕沒有外層 label，只剩 13px 可點");
 });
 
 await atest("分析：手機（375）沒有橫向捲動、可點元件都 ≥44px、機會入口是一張可點的卡", async () => {
@@ -775,7 +791,8 @@ for (const page of PAGES3) {
   }
 }
 
-await atest("CSP：整輪測試下來沒有任何違規（securitypolicyviolation）", async () => {
+await atest("CSP：整輪測試下來沒有任何違規（含載入中）", async () => {
+  csp.flush?.();
   eq(csp, [], "CSP 違規");
 });
 report();

@@ -87,7 +87,8 @@ export function ledgerSettings() {
   });
 
   draw();
-  const form = el("form", { class: "ledger-form", autocomplete: "off" },
+  // novalidate：網址框是 type=url，不關掉的話瀏覽器內建驗證會先攔下送出，使用者看不到下面自己寫的說明（doSave 裡的 validUrl）
+  const form = el("form", { class: "ledger-form", autocomplete: "off", novalidate: true },
     el("div", { class: "row" }, urlIn),
     el("div", { class: "row" }, keyIn, gen),
     el("div", { class: "row" }, save, test, clear)); // 密碼框要包在 form 裡

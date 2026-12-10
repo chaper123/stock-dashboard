@@ -1387,7 +1387,8 @@ await atest("總覽：期間切換鈕 13px（跟資產頁一致）；320、360�
   }
 });
 
-await atest("CSP：整輪測試下來沒有任何違規（securitypolicyviolation）", async () => {
+await atest("CSP：整輪測試下來沒有任何違規（含載入中）", async () => {
+  csp.flush?.();
   eq(csp, [], "CSP 違規");
 });
 report();

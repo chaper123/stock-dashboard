@@ -863,6 +863,26 @@ async function main() {
         }
       });
 
+      // 網址框是 type=url：少了 https:// 時，瀏覽器內建驗證若沒關掉，會先攔下送出，使用者看不到我們自己的說明（form 要有 novalidate）
+      await atest("設定欄：網址少了 https://，要出現我們自己的說明、不送出任何請求（內建驗證不能先攔下）", async () => {
+        const f = setup(false);
+        try {
+          const bare = FAKE_URL.replace(/^https:\/\//, "");
+          ok(bare !== FAKE_URL && !bare.startsWith("http"), `測試網址沒去掉 https://：${bare}`);
+          set(f.url, bare);
+          set(f.key, "a".repeat(KEY_MIN));
+          ok(f.url.form.noValidate, "form 沒有 novalidate");
+          f.q("儲存並測試").click();
+          ok(f.msg().includes("網址要是 Apps Script 部署後的「網頁應用程式」網址"), `沒出現我們的說明：「${f.msg()}」`);
+          set(f.url, bare);
+          press(f); // 按 Enter 走同一條路
+          ok(f.msg().includes("網址要是 Apps Script 部署後的「網頁應用程式」網址"), `Enter 沒出現我們的說明：「${f.msg()}」`);
+          eq([requests.length, f.refreshed(), localStorage.getItem("ledger.writeUrl")], [0, 0, null]);
+        } finally {
+          f.done();
+        }
+      });
+
       await atest("設定欄：按 Enter 儲存並測試：連線成功、只顯示末四碼、兩個輸入框清空、通知外框重讀；請求照原樣送到假網址", async () => {
         const f = setup(false);
         try {
