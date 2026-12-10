@@ -4,7 +4,7 @@
 import { loadIndex, loadDaily, loadMarketInsti, loadMargin } from "./data.js";
 import { fugleQuote, fugleUsable, fugleClosed } from "./fugle.js";
 import { loadNewsView } from "./news.js";
-import { el, price, shortDate, dateVs, taipeiTime } from "./fmt.js";
+import { el, price, shortDate, dateVs, taipeiTime, sfix, signMark, zeroed, slashDates } from "./fmt.js";
 import { card } from "./ui.js";
 import { TRACK, NAMES } from "./config.js";
 
@@ -89,7 +89,7 @@ export async function marketCard() {
     return el("div", { class: "kv" },
       el("span", { class: "k" }, label,
         el("div", { class: "tiny" }, `${shortDate(s.last.date)} ${note || "收盤"} ${price(+s.last.value.toFixed(2))}；高點 ${dateVs(s.peak.date, s.last.date)} ${price(+s.peak.value.toFixed(2))}`)),
-      el("span", { class: "v" }, el("strong", { class: s.dd < 0 ? "down" : "" }, `${s.dd < 0 ? "−" : ""}${Math.abs(s.dd).toFixed(1)}%`),
+      el("span", { class: "v" }, el("strong", { class: zeroed(s.dd, 1) < 0 ? "down" : "" }, `${sfix(-Math.abs(s.dd), 1)}%`),
         el("div", {}, el("span", { class: `tag ${cls}` }, text))));
   });
 
@@ -98,13 +98,15 @@ export async function marketCard() {
   if (instR.status === "fulfilled") {
     const last5 = instR.value.slice(-5);
     const sum = last5.reduce((a, x) => a + x.foreign, 0);
-    flow.push(el("div", {}, `外資最近 5 個交易日${sum < 0 ? "賣超" : "買超"} `, el("strong", {}, yi(sum)),
-      `（到 ${shortDate(last5.at(-1).date)}，單日 ${last5.map((x) => `${x.foreign < 0 ? "−" : "+"}${yi(x.foreign)}`).join("、")}）`));
+    const flat = zeroed(sum / 1e8, 0) === 0; // 進位後是 0 億
+    flow.push(el("div", {}, `外資最近 5 個交易日${flat ? "持平" : sum < 0 ? "賣超" : "買超"} `, el("strong", {}, flat ? `+${yi(sum)}` : yi(sum)),
+      `（到 ${shortDate(last5.at(-1).date)}，單日 ${last5.map((x) => `${signMark(x.foreign / 1e8, 0)}${yi(x.foreign)}`).join("、")}）`));
   } else failed.push("三大法人");
   if (marR.status === "fulfilled" && marR.value.length >= 6) {
     const m = marR.value, a = m.at(-6), b = m.at(-1);
     const d = b.amount - a.amount;
-    flow.push(el("div", {}, `融資餘額最近 5 個交易日${d < 0 ? "減少" : "增加"} `, el("strong", {}, yi(d)),
+    const same = zeroed(d / 1e8, 0) === 0; // 進位後是 0 億
+    flow.push(el("div", {}, `融資餘額最近 5 個交易日${same ? "持平" : d < 0 ? "減少" : "增加"} `, el("strong", {}, same ? `+${yi(d)}` : yi(d)),
       `（${shortDate(b.date)} 餘額 ${yi(b.amount)}，集中市場）`));
   } else if (marR.status !== "fulfilled") failed.push("融資");
 
@@ -119,10 +121,11 @@ export async function marketCard() {
     history = el("details", { class: "more" },
       el("summary", {}, `加權指數歷史上跌 ${BEAR}% 以上的 ${eps.length} 次（2003 年起）`),
       el("div", { class: "table-wrap" }, el("table", { class: "nowrap" },
-        el("thead", {}, el("tr", {}, ["高點", "最深", "跌到最低花了", "從最低回到高點花了"].map((h, i) => el("th", { class: i ? "r" : "" }, h)))),
+        el("caption", { class: "sr-only" }, `加權指數歷史上跌 ${BEAR}% 以上的每一次`),
+        el("thead", {}, el("tr", {}, ["高點", "最深", "跌到最低花了", "從最低回到高點花了"].map((h, i) => el("th", { scope: "col", class: i ? "r" : "" }, h)))),
         el("tbody", {}, eps.map((e) => el("tr", {},
-          el("td", {}, e.peak.date),
-          el("td", { class: "r" }, `−${Math.abs(e.dd).toFixed(1)}%（${e.trough.date}）`),
+          el("td", {}, slashDates(e.peak.date)),
+          el("td", { class: "r" }, `${sfix(-Math.abs(e.dd), 1)}%（${slashDates(e.trough.date)}）`),
           el("td", { class: "r" }, span(e.peak.date, e.trough.date)),
           el("td", { class: "r" }, e.recovered ? span(e.trough.date, e.recovered.date) : "尚未回到")))))),
       el("p", { class: "tiny" }, "加權指數是價格指數（不含股利），回到高點的時間會比含息的報酬指數長。只列已經發生的事，不代表這次會一樣。"));
@@ -134,7 +137,7 @@ export async function marketCard() {
     sum && el("div", { class: "ai" }, el("b", {}, "原因（新聞晨報）"), sum.fact,
       el("p", { class: "tiny" }, `新聞晨報 ${taipeiTime(v.generatedAt)}・AI 依數字與新聞整理，只描述現況，不是預測。`)),
     history,
-    el("p", { class: "small" }, el("a", { href: "#/opportunity" }, "跌到級距之後的歷史與三種做法 → 機會頁（擇時，只當參考）")),
+    el("p", { class: "small" }, el("a", { href: "#/opportunity" }, "跌到級距之後的歷史與三種做法 ", el("span", { "aria-hidden": "true" }, "→"), " 機會頁（擇時，只當參考）")),
     failed.length > 0 && el("p", { class: "tiny" }, `讀不到：${failed.join("、")}。`),
     el("p", { class: "tiny" }, `「修正」「熊市」是常見定義（從歷史高點跌 ${CORRECTION}%、${BEAR}%），只描述現況；ETF 的高點從上市起算，韓國綜合指數只有近 2 年資料。外資是集中市場外資及陸資買賣超，融資是集中市場融資金額。`));
 }

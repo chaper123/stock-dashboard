@@ -2,6 +2,8 @@
 // 只描述現況，不預測；10/29 回測（docs/BACKTEST.md）顯示用技術指標挑買點不比定期定額好，不是配置紀律的一部分。
 // KDJ 2026-11-07 拿掉（使用者：太敏感，會影響判斷）。
 
+import { wordNum } from "./fmt.js";
+
 export function sma(bars, n) {
   const out = [];
   let sum = 0;
@@ -147,7 +149,7 @@ function rankInYear(values, high) {
   const n = win.filter((v) => (high ? v > x : v < x)).length + 1;
   return { n, of: win.length };
 }
-const rankText = (r, word) => (r.n === 1 ? `近一年最${word}` : `近一年第 ${r.n} ${word}`);
+const rankText = (r, word) => (r.n === 1 ? `近 1 年最${word}` : `近 1 年第 ${r.n} ${word}`);
 
 // 白話描述（固定規則，只描述）：回傳 [{ k: 指標, t: 句子 }]
 export function describe(bars, market, [n1, n2]) {
@@ -173,7 +175,7 @@ export function describe(bars, market, [n1, n2]) {
     if (!vals.length || !m.has(last.time)) continue;
     const b = vals.at(-1);
     const r = rankInYear(vals, b >= 0);
-    parts.push(`比 MA${n} ${b >= 0 ? "高" : "低"} ${Math.abs(b).toFixed(1)}%（${rankText(r, b >= 0 ? "高" : "低")}）`);
+    parts.push(`比 MA${n} ${wordNum(b, 1, "高", "低")}%（${rankText(r, b >= 0 ? "高" : "低")}）`);
   }
   if (parts.length) out.push({ k: "乖離率", t: `收盤${parts.join("、")}。` });
 

@@ -163,7 +163,7 @@
 ### 要改的地方
 
 - `engine/discipline.py`：`compute()` 加上面的邏輯；需要的收盤歷史從 `--data` 目錄的 `tw_<代號>_norm.csv` 讀（現在只取最後一筆）。輸出 JSON 的 `plan` 加 `continued`、`since`，`--brief` 的文字跟著寫。檔頭的規則說明一起改。
-- `site/js/discipline.js`：`discipline()` 多收兩檔的日線（例如 `bars: { 代號: [{ time, close }] }`），算法跟 Python 一樣。呼叫的地方（`overview.js` 要傳日線；`record.js` 只用連續月數，可以不傳，不傳時照 80／20 不判斷補足）。
+- `site/js/discipline.js`：`discipline()` 多收兩檔的日線（例如 `bars: { 代號: [{ time, close }] }`），算法跟 Python 一樣。呼叫的地方（首頁 `pages/home_v2.js` 的配置卡要傳日線；`record.js` 只用連續月數，可以不傳，不傳時照 80／20 不判斷補足）。
 - 晨報用的是釘選的 engine（318aa86），正式排程要等下次改提示詞時一起換新的 commit 與核對值才會用到（2027/04 第一次檢查前要換好）；這次不動排程。
 
 ### 驗收

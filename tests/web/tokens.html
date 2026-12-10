@@ -40,11 +40,34 @@ test("語意色與分類色最後都是 #rrggbb（淺色、深色）", () => {
 test("規格指定的幾個值", () => {
   const dark = decls(manualDark);
   const hex = (set, n) => base[/^var\((--p-[\w-]+)\)$/.exec(set[n])[1]];
-  eq([hex(light, "--up"), hex(light, "--muted-ink"), hex(light, "--c-00981A"), hex(light, "--c-other")], ["#c02a27", "#5d6577", "#1598a1", "#4a5263"]);
+  eq([hex(light, "--up"), hex(light, "--muted-ink"), hex(light, "--c-00981A"), hex(light, "--c-other")], ["#b52422", "#5d6577", "#1598a1", "#4a5263"]);
   eq([hex(dark, "--c-00981A"), hex(dark, "--c-other"), hex(dark, "--hero-line"), hex(light, "--hero-line")], ["#0c9185", "#a4adbe", "#c9c2ff", "#5442d0"]);
-  eq(dark["--hero-bg"], "linear-gradient(160deg, #241f58 0%, #1c2230 55%, #151a2b 100%)");
-  eq(light["--hero-bg"], "linear-gradient(160deg, #f1eeff 0%, #ffffff 100%)");
+  // 元件 token 引用基礎色（不寫第二份 hex），換回數值後要跟規格一樣
+  const resolve = (s) => s.replace(/var\((--p-[\w-]+)\)/g, (_, n) => base[n]);
+  eq(resolve(dark["--hero-bg"]), "linear-gradient(160deg, #241f58 0%, #1c2230 55%, #151a2b 100%)");
+  eq(resolve(light["--hero-bg"]), "linear-gradient(160deg, #f1eeff 0%, #ffffff 100%)");
 });
+// 恐懼貪婪量表與景氣燈號的五段：只用灰藍一個色相，紅綠在這個網站是漲跌
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const hueChroma = (hex) => {
+  const [r, g, b] = rgb(hex);
+  const max = Math.max(r, g, b), c = max - Math.min(r, g, b);
+  const h = !c ? 0 : max === r ? ((g - b) / c + 6) % 6 : max === g ? (b - r) / c + 2 : (r - g) / c + 4;
+  return [h * 60, c];
+};
+test("量表五段 --gauge-1…5：淺色、深色都是中性的灰藍，沒有紅綠色相", () => {
+  for (const [theme, set] of [["淺色", light], ["系統深色", decls(systemDark)], ["手動深色", decls(manualDark)]]) {
+    for (const i of [1, 2, 3, 4, 5]) {
+      const value = set[`--gauge-${i}`] || "";
+      const m = /^var\((--p-[\w-]+)\)$/.exec(value);
+      ok(m && /^#[0-9a-f]{6}$/.test(base[m[1]] || ""), `${theme} --gauge-${i} = ${value}`);
+      const [h, c] = hueChroma(base[m[1]]);
+      ok(c <= 40 && (c <= 6 || (h >= 200 && h <= 250)), `${theme} --gauge-${i} = ${base[m[1]]}（色相 ${h.toFixed(0)}、彩度差 ${c}）`);
+    }
+  }
+});
+const others = await Promise.all(["app.css", "v2.css"].map(async (f) => (await fetch(`/site/css/${f}`, { cache: "reload" })).text()));
+test("量表色只在 tokens.css 定義（別的樣式表不覆寫）", () => eq(others.map((s) => s.match(/--gauge-[1-5]\s*:/g)), [null, null]));
 report();
 </script>
 </body>

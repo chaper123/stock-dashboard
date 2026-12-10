@@ -78,12 +78,12 @@ export async function outlookEvents(today, days = 75) {
   if (divR.status === "fulfilled") {
     const e = divR.value.etfs?.[D.satellite];
     if (e?.next?.ex_date) {
-      add(e.next.ex_date, { title: `${D.satellite} 除息`, note: `每單位 ${e.next.cash} 元。` });
+      add(e.next.ex_date, { title: `${D.satellite} 除息`, note: e.next.cash == null ? "每單位還沒公布。" : `每單位 ${e.next.cash} 元。` });
     } else if (e?.last?.ex_date) {
       // 季配：上次除息月份 + 3 個月的月中；金額在前一個月底收益評價後公告
       const ym = addMonth(e.last.ex_date.slice(0, 7), 3);
       add(`${ym}-15`, { when: `${Number(ym.slice(5))} 月中`, title: `${D.satellite} 除息`, estimate: true,
-        note: `季配；上次 ${shortDate(e.last.ex_date)} 每單位 ${e.last.cash} 元。金額在前一個月底收益評價後公告。` });
+        note: `季配；上次 ${shortDate(e.last.ex_date)} ${e.last.cash == null ? "金額還沒公布" : `每單位 ${e.last.cash} 元`}。金額在前一個月底收益評價後公告。` });
     }
   }
 

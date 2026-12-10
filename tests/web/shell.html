@@ -1,0 +1,1234 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>全站外框與路由</title></head>
+<body>
+<h1>全站外框與路由（site/js/shell.js、app.js、sw.js，docs/DESIGN.md 第 6、10 節）</h1>
+<p>下面的框是正式網站（<code>/site/index.html?nosw</code>，讀正式資料），要連得上網路。跑的時候不要點框裡的東西；不會送出任何表單。</p>
+<iframe id="site" title="受測網站" style="width:1280px;height:700px;border:1px solid #888"></iframe>
+<script type="module">
+import { results, eq, ok, report, frameImport, watchCsp } from "./harness.js";
+
+const frame = document.getElementById("site");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const win = () => frame.contentWindow;
+const doc = () => frame.contentDocument;
+const $ = (sel) => doc().querySelector(sel);
+const $$ = (sel) => [...doc().querySelectorAll(sel)];
+
+async function waitFor(pred, what, ms = 45000) { // 讀正式資料，偶爾慢；逾時仍然失敗
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    try {
+      if (pred()) return;
+    } catch { /* 頁面還沒準備好 */ }
+    await sleep(60);
+  }
+  throw new Error(`等不到：${what}`);
+}
+// 目前頁畫完：容器裡有東西、看得到的「讀取中」與骨架都不見
+const drawn = () => !!$("#view .route > *") && !$$("#view .loading, #view .skel").some((n) => n.getClientRects().length);
+const settle = async () => {
+  await sleep(200);
+  await waitFor(drawn, `畫完 ${win().location.hash}`);
+};
+const go = async (hash) => {
+  win().location.hash = hash;
+  await sleep(450); // 換頁淡出淡入
+  await settle();
+};
+const csp = []; // 受測視窗的 CSP 違規（每次載入都重掛監聽）
+const load = async (hash, width = 1280) => {
+  frame.style.width = `${width}px`;
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = `/site/index.html?nosw${hash}`;
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "載入網站");
+  watchCsp(win(), csp);
+  await settle();
+};
+const key = (target, k) => target.dispatchEvent(new (win().KeyboardEvent)("keydown", { key: k, bubbles: true, cancelable: true }));
+
+async function atest(name, fn) {
+  try {
+    await fn();
+    results.push([name, true, ""]);
+  } catch (e) {
+    results.push([name, false, e.message]);
+  }
+}
+
+const PAGES = { overview: "總覽", holdings: "持倉", assets: "資產", charts: "K 線", record: "記帳", analysis: "分析", news: "新聞", reports: "報告歷史", calc: "試算" };
+const NAVS = [".side-nav", ".bnav", "#more-sheet"];
+// 三處導覽：有這一頁連結的要剛好標它，沒有的一個都不標
+const currentIn = (sel) => $$(`${sel} [aria-current="page"]`).map((a) => a.dataset.route);
+const expectCurrent = (route) => {
+  for (const sel of NAVS) eq(currentIn(sel), $(`${sel} a[data-route="${route}"]`) ? [route] : [], `${sel} ${route}`);
+};
+
+const kept = ["theme", "motion"].map((k) => [k, localStorage.getItem(k)]);
+
+// ── sw.js 的檔案清單（addAll 有一個抓不到就整個安裝失敗；少列一個，離線就打不開）
+const text = async (path) => {
+  const res = await fetch(path, { cache: "reload" });
+  if (!res.ok) throw new Error(`${path} HTTP ${res.status}`);
+  return res.text();
+};
+const sw = await text("/site/sw.js");
+const SHELL_FILES = [...sw.slice(sw.indexOf("const SHELL_FILES = ["), sw.indexOf("];", sw.indexOf("const SHELL_FILES = ["))).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+const local = (url) => (url.origin === location.origin && url.pathname.startsWith("/site/") ? url.pathname.slice("/site/".length) : null);
+
+async function referenced() {
+  const base = new URL("/site/", location.origin);
+  const found = new Set(), queue = [];
+  const add = (ref, from) => {
+    if (!ref || ref.startsWith("#")) return;
+    const url = new URL(ref, from);
+    url.hash = url.search = "";
+    const path = local(url);
+    if (!path || found.has(path)) return;
+    found.add(path);
+    if (/\.(js|html|webmanifest)$/.test(path)) queue.push(url);
+  };
+  for (const page of ["index.html", "preview-home.html"]) add(page, base);
+  while (queue.length) {
+    const url = queue.shift();
+    const body = await text(url.pathname);
+    if (url.pathname.endsWith(".html")) {
+      const parsed = new DOMParser().parseFromString(body, "text/html");
+      for (const n of parsed.querySelectorAll("link[href], script[src], img[src]")) add(n.getAttribute("href") || n.getAttribute("src"), url);
+    } else if (url.pathname.endsWith(".webmanifest")) {
+      for (const icon of JSON.parse(body).icons) add(icon.src, url);
+    } else {
+      for (const m of body.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) add(m[1], url);
+    }
+  }
+  return [...found].sort();
+}
+
+await atest("SHELL_FILES 涵蓋 index.html、preview-home.html 的引用、import 圖與 manifest 圖示", async () => {
+  const need = await referenced();
+  ok(["js/shell.js", "js/pages/home_v2.js", "js/pages/market_cards.js", "icons/maskable-512.png"].every((p) => need.includes(p)), `引用圖不完整：${need.length} 個`);
+  eq(need.filter((p) => !SHELL_FILES.includes(p)), [], "清單少了");
+});
+await atest("SHELL_FILES 每個檔案都存在", async () => {
+  const bad = [];
+  for (const p of SHELL_FILES) {
+    const res = await fetch(new URL(p, new URL("/site/", location.origin)), { method: "HEAD", cache: "reload" });
+    if (!res.ok) bad.push(p);
+  }
+  eq(bad, []);
+});
+
+// ── 靜態頁面
+await atest("index.html：沒有示意字樣、函式庫保留 SRI、main 裡放 #view", async () => {
+  const body = await text("/site/index.html");
+  ok(!/proto-note|side-foot|改版示意|preview-home|index\.html#/.test(body), "還有示意用的字或連結");
+  eq((body.match(/integrity="sha384-/g) || []).length, 2, "SRI 數量");
+  ok(/<main id="main" tabindex="-1">\s*<div id="view"><\/div>/.test(body), "main > #view");
+  eq([...body.matchAll(/name="theme-color" content="(#\w+)"/g)].map((m) => m[1]), ["#0b0d12", "#f5f6fa"]);
+  const manifest = JSON.parse(await text("/site/manifest.webmanifest"));
+  eq([manifest.theme_color, manifest.background_color], ["#0b0d12", "#0b0d12"]);
+});
+
+await atest("index.html：CSP meta 逐字等於核准的政策，位在任何 script／link 之前，沒有放寬的寫法", async () => {
+  const WANT = "default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/dompurify@3.4.17/ https://cdn.jsdelivr.net/npm/marked@18.1.1/ https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; img-src 'self'; font-src 'self'; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://raw.githubusercontent.com https://api.github.com https://api.fugle.tw https://script.google.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'";
+  const body = await text("/site/index.html");
+  const metas = [...body.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/g)];
+  eq(metas.length, 1, "CSP meta 數量");
+  eq(metas[0][1], WANT, "政策被改動（要放寬或調整先經過同意，並同步 docs/DESIGN.md）");
+  ok(metas[0].index < body.search(/<(?:script|link)\b/), "CSP meta 要在第一個 script／link 之前");
+  ok(!/unsafe-inline|unsafe-eval|unsafe-hashes|data:|blob:|\s\*[\s;]/.test(metas[0][1]) && !/script-src[^;]*\*/.test(metas[0][1]), "有放寬的寫法");
+  // 函式庫的網址要落在政策准許的路徑底下（路徑釘到版本，改版時兩邊一起改）
+  const allowed = WANT.match(/script-src ([^;]*)/)[1].split(" ").filter((x) => x.startsWith("https://"));
+  const libs = [...body.matchAll(/<script src="(https:\/\/[^"]+)"/g)].map((m) => m[1]);
+  eq(libs.length, 2);
+  // K 線函式庫是進到 K 線頁才由 lw.js 動態載入，網址不在 index.html 裡：從 lw.js 讀 LW_URL，不在這裡寫死
+  const lwUrl = (await text("/site/js/lw.js")).match(/const LW_URL = "(https:\/\/[^"]+)"/)?.[1];
+  ok(lwUrl, "讀不到 lw.js 的 LW_URL");
+  for (const u of [...libs, lwUrl]) ok(allowed.some((a) => u.startsWith(a)), `${u} 不在 script-src 准許的路徑內`);
+  // 沒有行內腳本、行內事件與 style 屬性／標籤（政策不准）
+  ok(!/<script(?![^>]*\ssrc=)/i.test(body) && !/\son[a-z]+=/i.test(body) && !/<style|\sstyle=/i.test(body), "index.html 有行內 script／事件／style");
+});
+
+// ── 路由
+await atest("第一次打開：不搶焦點", async () => {
+  await load("#/overview");
+  ok(doc().activeElement === doc().body, `焦點在 ${doc().activeElement.tagName}#${doc().activeElement.id}`);
+});
+
+for (const [route, title] of Object.entries(PAGES)) {
+  await atest(`#/${route}：頂列 h1、分頁標題、三處導覽高亮、整頁一個 h1、焦點`, async () => {
+    const changed = win().location.hash !== `#/${route}`;
+    if (changed) await go(`#/${route}`);
+    eq($("#page-title").textContent, title);
+    eq(doc().title, `${title}｜股票儀表板`);
+    expectCurrent(route);
+    // 報告全文是 Markdown，裡面的標題不算頁面標題
+    eq($$("h1").filter((h) => !h.closest(".md")).map((h) => h.id), ["page-title"]);
+    if (changed) eq([doc().activeElement.id, win().scrollY], ["page-title", 0], "換頁焦點與捲回頂端");
+    eq($$("#view > *").length, 1, "只留一個頁面容器");
+    // 每張 <table> 都要有 caption（讀屏軟體才念得出這張表是什麼）；報告全文 Markdown 裡的表由 md.js 的外框 aria-label 負責，K 線函式庫自己排版用的表不算
+    eq($$("#view table").filter((t) => !t.closest(".md, .tv-lightweight-charts") && !t.querySelector(":scope > caption")).map((t) => `${t.closest("section, .card, .route")?.querySelector("h2, h3")?.textContent ?? "?"}：${t.textContent.trim().slice(0, 20)}`), [], "沒有 caption 的表");
+    const inSheet = !!$(`#more-sheet a[data-route="${route}"]`);
+    eq([$("#more-btn").classList.contains("has-current"), $(".more-cur").textContent], [inSheet, inSheet ? title : ""], "「更多」");
+  });
+}
+
+await atest("#/funds 是試算（舊網址）", async () => {
+  await go("#/funds");
+  eq($("#page-title").textContent, "試算");
+  expectCurrent("calc");
+});
+await atest("#/opportunity：標題「機會」，導覽高亮「分析」，「更多」下寫「機會」", async () => {
+  await go("#/opportunity");
+  eq($("#page-title").textContent, "機會");
+  expectCurrent("analysis");
+  eq([$("#more-btn").classList.contains("has-current"), $(".more-cur").textContent], [true, "機會"]);
+});
+await atest("看不懂的網址回總覽", async () => {
+  await go("#/nope");
+  eq($("#page-title").textContent, "總覽");
+  expectCurrent("overview");
+});
+
+await atest("快速連點：舊頁晚到的結果不會蓋掉新頁", async () => {
+  for (const hash of ["#/charts", "#/news", "#/analysis", "#/assets"]) {
+    win().location.hash = hash;
+    await sleep(40);
+  }
+  await sleep(600);
+  await settle();
+  await sleep(3000); // 讓前面幾頁的非同步工作回來
+  eq($("#page-title").textContent, "資產");
+  eq($$("#view > *").length, 1);
+  const subs = $$("#view .page-head .sub").map((n) => n.textContent);
+  eq(subs.length, 1);
+  ok(subs[0].startsWith("帳本裡現金的來去"), subs[0]);
+  expectCurrent("assets");
+});
+
+await atest("換頁捲回頂端；上一頁回到原本的位置", async () => {
+  await go("#/news");
+  await sleep(500);
+  const max = doc().documentElement.scrollHeight - frame.clientHeight;
+  ok(max > 600, `新聞頁太短，測不了（可捲 ${max}）`);
+  win().scrollTo({ top: 500, behavior: "instant" });
+  await sleep(100);
+  await go("#/holdings");
+  eq(win().scrollY, 0, "新的一頁從頂端開始");
+  win().history.back();
+  await sleep(450);
+  await waitFor(() => $("#page-title").textContent === "新聞", "回到新聞");
+  await settle();
+  await waitFor(() => Math.abs(win().scrollY - 500) <= 2, `回到 500，現在 ${win().scrollY}`, 10000);
+});
+
+await atest("跳到主要內容：焦點到 main，網址不變", async () => {
+  await go("#/holdings");
+  $("a.skip").click();
+  await sleep(200);
+  eq([doc().activeElement.id, win().location.hash, $("#page-title").textContent], ["main", "#/holdings", "持倉"]);
+});
+
+await atest("焦點：移到頂列的按鈕和標題不會把頁面往上捲；內容裡的焦點不停在頂列下面", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/news", width);
+    await sleep(500);
+    await waitFor(() => $(".tb-state"), "頂列資料狀態");
+    $("#main").focus(); // 「跳到主要內容」：停在頂端，內容不被頂列蓋住
+    eq(win().scrollY, 0, `${width} 跳到主要內容`);
+    for (const sel of [".tb-state"]) {
+      const r = $(sel).getBoundingClientRect();
+      ok(r.height >= 44 && r.width >= 44, `${width} ${sel} ${r.width}×${r.height}`);
+    }
+    for (const sel of [".tb-state", "#page-title"]) {
+      win().scrollTo({ top: 500, behavior: "instant" });
+      $(sel).focus();
+      eq(win().scrollY, 500, `${width} ${sel}`);
+    }
+    const bar = $(".topbar").getBoundingClientRect().bottom;
+    const target = $$("#view a[href]").find((a) => a.getBoundingClientRect().top > bar + 200);
+    ok(target, "找不到可測的連結");
+    win().scrollBy({ top: target.getBoundingClientRect().top + 300, behavior: "instant" }); // 捲到連結在畫面上方之外
+    target.focus();
+    await sleep(100);
+    ok(target.getBoundingClientRect().top >= bar - 1, `${width}：焦點在頂列下面（${Math.round(target.getBoundingClientRect().top)} < ${Math.round(bar)}）`);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("頂列沒有重新讀取鈕；「讀取於」在狀態膠囊的 title 與說明裡（桌機、手機）", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/news", width);
+    await waitFor(() => $(".tb-state"), "頂列資料狀態");
+    eq($("#refresh"), null, `${width} 還有 #refresh`);
+    eq($$(".topbar button").filter((b) => !b.classList.contains("tb-state")).length, 0, `${width} 頂列有別的按鈕`);
+    const pill = $(".tb-state");
+    ok(/^讀取於 \d\d:\d\d・/.test(pill.title), pill.title);
+    eq(pill.getAttribute("aria-describedby"), "read-at");
+    ok(/^讀取於 \d\d:\d\d$/.test($("#read-at").textContent), $("#read-at").textContent);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("資料狀態面板的「重新讀取」（≥44px）：aria-busy、整頁重畫、✓ 已更新或 ▲，不改捲動位置，焦點留在按鈕", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/news", width);
+    await waitFor(() => $(".tb-state"), "頂列資料狀態");
+    // 新聞頁後面還有內容陸續長出來，頁面高度穩定了再捲（上面的內容變高時瀏覽器會自己調捲動位置）
+    let last = 0, calm = 0;
+    await waitFor(() => { const h = doc().documentElement.scrollHeight; calm = h === last ? calm + 1 : 0; last = h; return calm >= 10; }, "頁面高度穩定", 20000);
+    win().scrollTo({ top: 300, behavior: "instant" });
+    const old = $("#view > .route");
+    $(".tb-state").click();
+    await waitFor(() => !$("#status-dlg").hidden && $("#status-reload").getClientRects().length > 0, `${width} 面板打開`, 5000);
+    const btn = $("#status-reload"), r = btn.getBoundingClientRect();
+    ok(r.height >= 44 && r.width >= 44, `${width} 按鈕 ${r.width}×${r.height}`);
+    btn.focus();
+    btn.click();
+    eq([$("#view").getAttribute("aria-busy"), btn.getAttribute("aria-disabled")], ["true", "true"], `${width} 讀取中`);
+    eq($("#status-reload-msg").textContent, "重新讀取中…");
+    await waitFor(() => !$("#view").hasAttribute("aria-busy"), "重讀完成", 30000);
+    ok(/^(✓ 已更新|▲ 部分讀不到) \d\d:\d\d$/.test($("#status-reload-msg").textContent), $("#status-reload-msg").textContent);
+    ok($("#view > .route") !== old && drawn(), `${width} 沒有重畫`);
+    eq(win().scrollY, 300, `${width} 捲動位置`);
+    ok(doc().activeElement === btn, `${width} 焦點留在按鈕`);
+    ok(!btn.hasAttribute("aria-disabled"), "按鈕沒放開");
+    $("#status-dlg .dlg-close").click();
+    await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("refresh-request（金鑰、記帳寫入後）走同一條；重讀途中再要求不會丟掉", async () => {
+  const btn = $("#view");
+  const fire = () => doc().dispatchEvent(new (win().CustomEvent)("refresh-request"));
+  const seen = new Set();
+  const watch = new (win().MutationObserver)(() => $("#view > .route") && seen.add($("#view > .route")));
+  watch.observe($("#view"), { childList: true });
+  fire();
+  eq(btn.getAttribute("aria-busy"), "true");
+  await sleep(50);
+  fire();
+  await waitFor(() => !btn.hasAttribute("aria-busy"), "重讀完成", 45000);
+  watch.disconnect();
+  eq(seen.size, 2, "重畫次數");
+});
+
+const fireReload = () => doc().dispatchEvent(new (win().CustomEvent)("refresh-request"));
+const idle = () => waitFor(() => !$("#view").hasAttribute("aria-busy"), "重讀完成", 45000);
+
+await atest("重讀快結束（指示器還在轉）時進來的要求不會丟掉", async () => {
+  await load("#/holdings");
+  const shell = await frameImport(win(), "/site/js/shell.js");
+  let runs = 0;
+  shell.registerReload(async () => { runs++; });
+  const real = win().fetch;
+  win().fetch = () => Promise.reject(new (win().TypeError)("測試：不連網")); // 這一輪幾毫秒就讀完
+  try {
+    fireReload();
+    await sleep(200); // 讀完了，在等指示器轉滿 600ms
+    eq([runs, $("#view").getAttribute("aria-busy")], [1, "true"], "第一輪");
+    fireReload();
+    await idle();
+    eq(runs, 2, "讀了幾次");
+  } finally {
+    win().fetch = real;
+  }
+});
+
+await atest("換頁途中的重讀要求等換頁做完：焦點到標題、捲回頂端、不殘留高度；頁名跟內容一起換", async () => {
+  await load("#/news");
+  await go("#/holdings");
+  win().scrollTo({ top: 300, behavior: "instant" });
+  const seen = new Set();
+  const watch = new (win().MutationObserver)(() => $("#view > .route") && seen.add($("#view > .route")));
+  watch.observe($("#view"), { childList: true });
+  let titleAtHash = "";
+  win().addEventListener("hashchange", () => { // 排在路由自己的監聽後面：這時換頁剛開始
+    titleAtHash = $("#page-title").textContent;
+    fireReload();
+  }, { once: true });
+  win().location.hash = "#/news";
+  await sleep(500);
+  await idle();
+  await settle();
+  watch.disconnect();
+  eq(titleAtHash, "持倉", "內容還沒換，頂列頁名先不換");
+  eq(seen.size, 2, "換頁一次、重畫一次");
+  eq([$("#page-title").textContent, doc().activeElement.id, win().scrollY, $("#view").style.minHeight], ["新聞", "page-title", 0, ""]);
+});
+
+await atest("壞掉的 % 編碼網址照樣畫得出來", async () => {
+  await go("#/charts/%E0%A4%A");
+  eq([$("#page-title").textContent, !!$("#view .route > *")], ["K 線", true]);
+});
+
+await atest("#/data-status 打開面板；之後重新讀取不會再打開一次", async () => {
+  await load("#/data-status");
+  await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
+  $("#status-dlg .dlg-close").click();
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  fireReload();
+  await idle();
+  await sleep(300);
+  ok($("#status-dlg").hidden, "重新讀取又把面板打開了");
+});
+
+await atest("外框面板不把開著的 <dialog> 設成 inert，也不解掉別人設的 inert", async () => {
+  await load("#/holdings");
+  await waitFor(() => $(".tb-state"), "頂列資料狀態");
+  const dlg = doc().createElement("dialog"), other = doc().createElement("div");
+  other.inert = true;
+  doc().body.append(dlg, other);
+  dlg.show();
+  $(".tb-state").click();
+  eq([dlg.inert, $(".col").inert], [false, true], "打開時");
+  key(doc(), "Escape");
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  eq([dlg.inert, other.inert, $(".col").inert], [false, true, false], "關閉後");
+  dlg.remove();
+  other.remove();
+});
+
+await atest("資料狀態：頂列膠囊打開面板，焦點進去、背景 inert，Esc 關掉焦點回來，網址不變", async () => {
+  await go("#/holdings");
+  const pill = $(".tb-state");
+  pill.focus();
+  pill.click();
+  const dlg = $("#status-dlg");
+  ok(!dlg.hidden && dlg.classList.contains("open"), "面板沒打開");
+  ok(dlg.contains(doc().activeElement), "焦點沒進面板");
+  eq([$(".col").inert, $(".side").inert], [true, true], "背景 inert");
+  await waitFor(() => dlg.querySelector("ul.health li"), "逐項清單");
+  ok(dlg.textContent.includes("共用帳本"), "少了共用帳本");
+  key(doc(), "Escape");
+  await waitFor(() => dlg.hidden, "面板收掉", 3000);
+  eq([$(".col").inert, doc().activeElement.classList.contains("tb-state"), win().location.hash], [false, true, "#/holdings"]);
+});
+
+await atest("手機寬度「更多」→ 資料狀態：選單收起、面板打開，關掉焦點回「更多」", async () => {
+  await load("#/holdings", 375);
+  $("#more-btn").click();
+  ok(!$("#more-sheet").hidden, "更多沒打開");
+  $(".sheet-data").click();
+  ok($("#more-sheet").hidden && !$("#status-dlg").hidden, "沒有換成資料狀態面板");
+  $("#status-dlg .dlg-close").click();
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  eq(doc().activeElement.id, "more-btn");
+});
+
+await atest("手機「更多」裡換頁：選單收起、焦點到本頁標題", async () => {
+  $("#more-btn").click();
+  $('#more-sheet a[data-route="reports"]').click();
+  await sleep(450);
+  await settle();
+  eq([$("#more-sheet").hidden, $("#page-title").textContent, doc().activeElement.id], [true, "報告歷史", "page-title"]);
+});
+
+await atest("換配色發 themechange（K 線、資產圖靠它換色），K 線色票照紅漲綠跌", async () => {
+  await load("#/holdings");
+  let count = 0;
+  doc().addEventListener("themechange", () => count++);
+  const css = () => win().getComputedStyle(doc().documentElement);
+  const read = () => Object.fromEntries(["--candle-up", "--candle-down", "--up", "--down", "--ma1", "--ma2", "--marker", "--accent", "--surface", "--band"].map((k) => [k, css().getPropertyValue(k).trim()]));
+  $("#settings-btn").click();
+  const seen = [];
+  const metas = () => $$('meta[name="theme-color"]').map((m) => m.content);
+  for (const name of ["深色", "淺色"]) {
+    $$("#set-theme button").find((b) => b.textContent === name).click();
+    const v = read();
+    seen.push(v["--candle-up"]);
+    eq([v["--candle-up"], v["--candle-down"]], [v["--up"], v["--down"]], name);
+    for (const k of ["--candle-up", "--candle-down", "--ma1", "--ma2", "--marker", "--accent", "--surface"]) ok(/^#[0-9a-f]{6}$/i.test(v[k]), `${name} ${k}=${v[k]}`);
+    ok(/^\d+, \d+, \d+$/.test(v["--band"]), `${name} --band=${v["--band"]}`);
+    eq(metas(), name === "深色" ? ["#0b0d12", "#0b0d12"] : ["#f5f6fa", "#f5f6fa"], `${name} theme-color`);
+  }
+  eq(seen, ["#ff6b6b", "#b52422"]);
+  eq(count, 2, "themechange 次數");
+  $$("#set-theme button").find((b) => b.textContent === "跟系統").click();
+  eq(metas(), ["#0b0d12", "#f5f6fa"], "跟系統 theme-color");
+  key(doc(), "Escape");
+});
+
+// ── 總覽（#/overview，DESIGN 第 10.2 節第 2 段）
+await atest("總覽掛在外框裡：版面在 #view、整頁一個 h1、問候在頂列；今日結論列的跳轉不改網址", async () => {
+  await load("#/overview");
+  ok($("#view.home .bento .card.hero"), "沒有新首頁版面");
+  eq($$("h1").map((h) => h.id), ["page-title"]);
+  ok(/^(早安|午安|晚安)・\d{4}\/\d\d\/\d\d/.test($("#hello").textContent), $("#hello").textContent);
+  await waitFor(() => $('.lead a[href="#news"]') && $("#news"), "今日結論列");
+  $('.lead a[href="#news"]').click();
+  await sleep(900);
+  eq([win().location.hash, doc().activeElement.id], ["#/overview", "news"]);
+  const top = $("#news").getBoundingClientRect().top, bar = $(".topbar").getBoundingClientRect().bottom;
+  ok(top >= bar - 1, `重點卡停在頂列下面（${Math.round(top)} < ${Math.round(bar)}）`);
+  await go("#/holdings");
+  eq([$("#hello").textContent, $("#view").classList.contains("home")], ["", false], "離開總覽");
+});
+
+// 捲到最底，記下途中加上的進場 class（pre 是還沒播的起始狀態）
+async function entranceClasses(act) {
+  const seen = new Set();
+  const watch = new (win().MutationObserver)((list) => {
+    for (const m of list) for (const c of ["rise", "fade-in", "play"]) if (m.target.classList?.contains(c)) seen.add(c);
+  });
+  watch.observe($("#view"), { subtree: true, attributes: true, attributeFilter: ["class"] });
+  await act();
+  for (let y = 0; y <= doc().documentElement.scrollHeight; y += 400) {
+    win().scrollTo({ top: y, behavior: "instant" });
+    await sleep(120);
+  }
+  await sleep(300);
+  watch.disconnect();
+  win().scrollTo({ top: 0, behavior: "instant" });
+  return [...seen].sort();
+}
+
+await atest("進場：第一次載入有位移進場；從別頁換回來只淡入；重新讀取不重播", async () => {
+  localStorage.removeItem("motion");
+  await load("#/overview");
+  const first = await entranceClasses(() => sleep(100));
+  ok(first.includes("rise") && !first.includes("fade-in"), `第一次載入：${first}`);
+  await go("#/holdings");
+  const back = await entranceClasses(() => go("#/overview"));
+  ok(back.includes("fade-in") && !back.includes("rise") && !back.includes("play"), `換回來：${back}`);
+  await go("#/holdings");
+  await go("#/overview");
+  const again = await entranceClasses(async () => {
+    fireReload();
+    await idle();
+  });
+  // 換回來時還沒捲到的卡片照樣只淡入；重讀本身不能帶來位移進場或圖表動畫
+  ok(!again.includes("rise") && !again.includes("play"), `重新讀取之後：${again}`);
+  const total = $('[data-check="total"] .sr-only').textContent;
+  ok($("#announce").textContent.endsWith(`投資帳戶 ${total}`), $("#announce").textContent);
+  eq($$("#view .read-at-line").length <= 1, true);
+});
+
+await atest("?reduce：十條路由執行中的動畫是 0，總覽文字跟開動態時逐字相同", async () => {
+  const wholeText = async () => {
+    for (let y = 0; y <= doc().documentElement.scrollHeight; y += 500) {
+      win().scrollTo({ top: y, behavior: "instant" });
+      await sleep(80);
+    }
+    await sleep(2600); // 跳數字跑完（含保底）
+    win().scrollTo({ top: 0, behavior: "instant" });
+    return $("#view").textContent.replace(/\d+ (秒|分鐘|小時)前/g, "N 前");
+  };
+  await load("#/overview");
+  const animated = await wholeText();
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = "/site/index.html?nosw&reduce#/overview";
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "載入網站");
+  await settle();
+  const still = await wholeText();
+  eq(still === animated ? "相同" : [...still].findIndex((c, i) => c !== animated[i]), "相同", "文字從第幾個字開始不同");
+  const running = () => doc().getAnimations().filter((a) => a.playState === "running").length;
+  for (const route of [...Object.keys(PAGES), "opportunity"]) {
+    if (win().location.hash !== `#/${route}`) await go(`#/${route}`);
+    eq(running(), 0, `#/${route}`);
+  }
+  await go("#/overview");
+  eq(running(), 0, "換回總覽");
+});
+
+// 重入：把 window／document／matchMedia 的監聽、計時器、observer 記下來，來回換頁後不能越積越多
+function instrument() {
+  const w = win(), live = { window: new Set(), document: new Set(), media: new Set(), timeout: new Set(), interval: new Set(), frame: new Set() };
+  const observed = { intersection: new Map(), resize: new Map() };
+  const proto = w.EventTarget.prototype, add = proto.addEventListener, remove = proto.removeEventListener;
+  const ids = new WeakMap();
+  let nextId = 0;
+  const id = (fn) => ids.get(fn) ?? (ids.set(fn, ++nextId), nextId);
+  const key = (target, type, fn, opts) => `${id(target)}|${type}|${id(fn)}|${typeof opts === "boolean" ? opts : !!opts?.capture}`;
+  for (const [name, holder] of [["window", w], ["document", w.document], ["media", w.MediaQueryList.prototype]]) {
+    holder.addEventListener = function (type, fn, opts) {
+      const target = this ?? w;
+      if (fn && !opts?.once && !opts?.signal?.aborted) {
+        const k = key(target, type, fn, opts);
+        live[name].add(k);
+        if (opts?.signal) add.call(opts.signal, "abort", () => live[name].delete(k));
+      }
+      add.call(target, type, fn, opts);
+    };
+    holder.removeEventListener = function (type, fn, opts) {
+      const target = this ?? w;
+      if (fn) live[name].delete(key(target, type, fn, opts));
+      remove.call(target, type, fn, opts);
+    };
+  }
+  const wrapTimer = (set, clear, bag, repeat) => {
+    const realSet = w[set].bind(w), realClear = w[clear].bind(w);
+    w[set] = (fn, ...rest) => {
+      const handle = realSet((...args) => {
+        if (!repeat) live[bag].delete(handle);
+        if (typeof fn === "function") fn(...args);
+      }, ...rest);
+      live[bag].add(handle);
+      return handle;
+    };
+    w[clear] = (handle) => {
+      live[bag].delete(handle);
+      realClear(handle);
+    };
+  };
+  wrapTimer("setTimeout", "clearTimeout", "timeout", false);
+  wrapTimer("setInterval", "clearInterval", "interval", true);
+  wrapTimer("requestAnimationFrame", "cancelAnimationFrame", "frame", false);
+  for (const [name, ctor] of [["intersection", w.IntersectionObserver], ["resize", w.ResizeObserver]]) {
+    const p = ctor.prototype, observe = p.observe, unobserve = p.unobserve, disconnect = p.disconnect;
+    const bag = observed[name];
+    p.observe = function (node, ...rest) {
+      if (!bag.has(this)) bag.set(this, new Set());
+      bag.get(this).add(node);
+      return observe.call(this, node, ...rest);
+    };
+    p.unobserve = function (node) {
+      bag.get(this)?.delete(node);
+      return unobserve.call(this, node);
+    };
+    p.disconnect = function () {
+      bag.delete(this);
+      return disconnect.call(this);
+    };
+  }
+  // 監看清單只算「監看的元素已經不在頁面上」的：留在頁面上的是外框自己的
+  const orphans = (bag) => [...bag.values()].reduce((n, set) => n + [...set].filter((node) => !node.isConnected).length, 0);
+  return () => ({
+    window: live.window.size, document: live.document.size, media: live.media.size, timeout: live.timeout.size, interval: live.interval.size, frame: live.frame.size,
+    intersection: [...observed.intersection.values()].reduce((n, set) => n + set.size, 0),
+    resize: [...observed.resize.values()].reduce((n, set) => n + set.size, 0),
+    intersectionOrphans: orphans(observed.intersection), resizeOrphans: orphans(observed.resize),
+  });
+}
+
+await atest("總覽 ↔ 其他頁來回 20 次：監聽、計時器、observer 不增加", async () => {
+  localStorage.removeItem("motion");
+  await load("#/holdings");
+  const count = instrument();
+  const round = async () => {
+    await go("#/overview");
+    await go("#/holdings");
+  };
+  await go("#/overview");
+  await sleep(600);
+  const inside = count();
+  await go("#/holdings");
+  await round();
+  await sleep(7000); // 等保底與提示的計時器跑完
+  const before = count();
+  ok(inside.document > 0 && inside.media > 0 && inside.intersection > 0, `計數器沒作用：在總覽 ${JSON.stringify(inside)}、離開後 ${JSON.stringify(before)}`);
+  for (let i = 0; i < 20; i++) await round();
+  await sleep(7000);
+  const after = count();
+  const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+  eq(grown, [], "越積越多的");
+  eq([after.interval, after.intersectionOrphans, after.resizeOrphans], [0, 0, 0], `離開後 ${JSON.stringify(after)}`);
+});
+
+// 還沒 abort 的 signal 上還掛著幾個 abort 監聽（一個圖表重建一次就在頁面 signal 上多掛幾個，閉包抓著舊圖的 DOM）
+function abortCounter() {
+  const w = win(), proto = w.AbortSignal.prototype, add = proto.addEventListener, remove = proto.removeEventListener;
+  const entries = [];
+  proto.addEventListener = function (type, fn, opts) {
+    if (type === "abort" && fn) entries.push({ signal: this, fn, capture: typeof opts === "boolean" ? opts : !!opts?.capture, gone: false });
+    return add.call(this, type, fn, opts);
+  };
+  proto.removeEventListener = function (type, fn, opts) {
+    const capture = typeof opts === "boolean" ? opts : !!opts?.capture;
+    if (type === "abort") for (const e of entries) if (e.signal === this && e.fn === fn && e.capture === capture) e.gone = true;
+    return remove.call(this, type, fn, opts);
+  };
+  return () => entries.filter((e) => !e.gone && !e.signal.aborted).length;
+}
+// 外部資料（帳本 Sheets、market-data）每個網址只抓一次，之後重播同一份（含失敗）：總覽的節點數跟著讀到什麼走，
+// 來源偶爾回錯誤時，前後兩次量到的畫面不一樣，看起來像累積
+const freezeData = () => {
+  const w = win(), real = w.fetch, memo = new Map();
+  w.fetch = async (input, init = {}) => {
+    const url = String(input?.url ?? input);
+    if (!/^https?:/.test(url) || url.startsWith(w.location.origin)) return real.call(w, input, init);
+    if (!memo.has(url)) {
+      memo.set(url, real.call(w, input, { ...init, signal: undefined })
+        .then(async (r) => ({ status: r.status, body: await r.text() }), (error) => ({ error })));
+    }
+    const got = await memo.get(url);
+    if (got.error) throw got.error;
+    return new w.Response(got.body, { status: got.status });
+  };
+  return () => { w.fetch = real; };
+};
+// 沒有在重讀、也沒有看得到的骨架或讀取中：量之前先確定畫面停下來了
+const calm = () => waitFor(() => !$("#view").hasAttribute("aria-busy") && drawn(), "畫面讀完", 45000);
+const slowData = async (ms = 250) => {
+  const data = await frameImport(win(), "/site/js/data.js"), perf = await frameImport(win(), "/site/js/perf.js");
+  const real = win().fetch;
+  win().fetch = (...args) => sleep(ms).then(() => real.apply(win(), args));
+  return { drop: () => { data.clearCache(); perf.clearPerformance(); }, restore: () => { win().fetch = real; } };
+};
+
+await atest("總覽重新讀取 20 次：頁面 signal 的 abort 監聽、ResizeObserver、document 監聽、計時器都不增加", async () => {
+  localStorage.removeItem("motion");
+  await load("#/overview");
+  const unfreeze = freezeData();
+  try {
+    const count = instrument(), aborts = abortCounter();
+    const once = async () => {
+      fireReload();
+      await sleep(50);
+      await idle();
+      await calm();
+      await sleep(300);
+    };
+    await once(); // 第一次重讀會把進場的暫時狀態換掉（固定資料也在這次抓進來），從第二次起量
+    await sleep(7000);
+    await calm();
+    const before = { ...count(), abort: aborts() }, nodes0 = doc().querySelectorAll("*").length;
+    for (let i = 0; i < 20; i++) await once();
+    await sleep(7000);
+    await calm();
+    const after = { ...count(), abort: aborts() }, nodes1 = doc().querySelectorAll("*").length;
+    ok(nodes1 <= nodes0 + 8, `節點數越積越多：${nodes0}→${nodes1}`);
+    ok(before.resize > 0 && before.abort > 0, `計數器沒作用：${JSON.stringify(before)}`);
+    const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+    eq(grown, [], "越積越多的");
+    eq([after.resizeOrphans, after.intersectionOrphans, after.interval], [0, 0, 0], `重讀後 ${JSON.stringify(after)}`);
+  } finally {
+    unfreeze();
+  }
+});
+
+await atest("在總覽停 150ms 就離開，來回 15 次：ResizeObserver、監聽回到基準，已脫離頁面的不留", async () => {
+  localStorage.removeItem("motion");
+  await load("#/holdings");
+  const unfreeze = freezeData();
+  const slow = await slowData(250); // 疊在固定資料上面：每一輪還是慢慢讀
+  try {
+    const count = instrument(), aborts = abortCounter();
+    const round = async () => {
+      slow.drop(); // 每一輪都重新讀（讀得慢，離開時多半還在讀）
+      win().location.hash = "#/overview";
+      await sleep(150);
+      win().location.hash = "#/holdings";
+      await sleep(500);
+    };
+    await round();
+    await settle();
+    await sleep(3000);
+    const before = { ...count(), abort: aborts() };
+    for (let i = 0; i < 15; i++) await round();
+    await settle();
+    await sleep(10000);
+    await calm();
+    const after = { ...count(), abort: aborts() };
+    const grown = Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
+    eq(grown, [], "越積越多的");
+    eq([after.resizeOrphans, after.intersectionOrphans], [0, 0], `離開後 ${JSON.stringify(after)}`);
+  } finally {
+    slow.restore();
+    unfreeze();
+  }
+});
+
+await atest("離開頁面後才做完的舊 build 寫進來的數字記憶會收回：新頁同一格不被當成「沒變」", async () => {
+  await load("#/overview");
+  const motion = await frameImport(win(), "/site/js/motion.js");
+  win().sessionStorage.removeItem("home-counted");
+  motion.beginPage({ first: false });
+  const fmt = ([x]) => String(Math.round(x));
+  const stale = motion.number("test.stale", [5], fmt); // 舊頁做完的 build 這時才寫進來
+  motion.discardNumbers(stale); // block 看到 signal 已 abort 把結果丟掉
+  const fresh = motion.number("test.stale", [5], fmt);
+  eq(fresh.querySelector(".n-live").textContent, "0", "新頁當天第一次：從 0 跳起，不是直接 5");
+  motion.discardNumbers(fresh);
+  // 新頁自己寫的不能被舊頁的收回動到
+  const mine = motion.number("test.keep", [7], fmt);
+  motion.discardNumbers(stale);
+  const again = motion.number("test.keep", [7], fmt);
+  eq(again.querySelector(".n-live").textContent, "7", "新頁寫過的記憶還在（沒變就不動）");
+  motion.discardNumbers(mine);
+  motion.discardNumbers(again);
+});
+
+await atest("從總覽換出去途中收到重讀：不去重讀正在被拿掉的總覽，等換頁做完重畫新的那一頁，不寫成總覽的「已更新」", async () => {
+  await load("#/overview");
+  const routes = new Set();
+  const watch = new (win().MutationObserver)(() => $("#view > .route") && routes.add($("#view > .route")));
+  watch.observe($("#view"), { childList: true });
+  win().location.hash = "#/holdings";
+  await sleep(20); // 換頁做到一半：總覽還在畫面上
+  fireReload();
+  await waitFor(() => $("#view").hasAttribute("aria-busy") === false && win().location.hash === "#/holdings" && !!$("#view .route > *") && drawn(), "換頁後的重讀完成", 45000);
+  await sleep(300);
+  watch.disconnect();
+  eq(routes.size, 2, "畫面換了幾次：換頁一次、換頁後的重讀一次（舊頁接手的話只會有換頁那一次）");
+  ok(!$("#announce").textContent.includes("投資帳戶"), `播報：${$("#announce").textContent}`);
+  eq($("h1")?.textContent ?? $(".tb-title")?.textContent, "持倉", "頁名");
+  eq($("#view .bento"), null, "畫面上不該有總覽");
+});
+
+await atest("面板接力：「更多」→「設定」之後，設定的遮罩不是 inert（點得到）", async () => {
+  await load("#/overview", 375);
+  $("#more-btn").click();
+  await sleep(200);
+  $("#more-sheet .sheet-set").click();
+  await waitFor(() => !$("#settings-dlg").hidden, "設定打開", 5000);
+  await sleep(300);
+  eq([$("#settings-scrim").inert, $("#settings-dlg").inert], [false, false], "遮罩與面板的 inert");
+  $("#settings-scrim").click();
+  await waitFor(() => $("#settings-dlg").hidden, "點遮罩收起", 3000);
+  // 前一個面板還開著就接力（資料狀態面板裡的「到設定填寫」）：前一個面板開著時把設定的遮罩設成了 inert
+  $(".tb-state").click();
+  await waitFor(() => !$("#status-dlg").hidden, "資料狀態打開", 5000);
+  await sleep(300);
+  const link = doc().createElement("button");
+  link.type = "button";
+  link.dataset.open = "settings";
+  $("#status-body").append(link);
+  link.click();
+  await waitFor(() => !$("#settings-dlg").hidden, "設定打開（資料狀態還開著）", 5000);
+  await sleep(300);
+  eq([$("#settings-scrim").inert, $("#settings-dlg").inert], [false, false], "接力時設定的遮罩與面板的 inert");
+  $("#settings-scrim").click();
+  await waitFor(() => $("#settings-dlg").hidden, "點設定的遮罩收起", 3000);
+  key(doc(), "Escape");
+  await waitFor(() => $("#status-dlg").hidden, "資料狀態收起", 3000);
+  await sleep(400); // 退場淡出完
+  eq($$("body > *").filter((n) => n.inert && !n.hidden).map((n) => n.id || n.className), [], "收起後看得到的東西不能還是 inert（收起的面板自己是 inert + hidden）");
+  frame.style.width = "1280px";
+});
+
+await atest("記帳連線改在設定填寫：記帳頁的「到設定填寫」打開設定並聚焦網址欄，欄位夠大不超出畫面，關掉焦點回連結（手機也一樣）", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/record", width);
+    await waitFor(() => $(".conn-row button"), "記帳連線狀態列");
+    ok(!$("#view input[type=url], #view input[type=password]"), "記帳頁上不該再有網址與密鑰輸入框");
+    const link = $(".conn-row button");
+    eq([link.textContent, link.dataset.field], ["到設定填寫", "ledger"]);
+    link.focus();
+    link.click();
+    await sleep(350);
+    eq([$("#settings-dlg").hidden, doc().activeElement.id, $("#set-conn").textContent], [false, "ledger-url", "資料連線"], `${width}`);
+    for (const id of ["ledger-url", "ledger-key"]) {
+      const r = $(`#${id}`).getBoundingClientRect();
+      ok(r.height >= 44 && r.left >= 0 && r.right <= width, `${width} ${id} ${Math.round(r.width)}×${Math.round(r.height)}`);
+    }
+    eq([$("#ledger-key").type, $("#ledger-key").form?.tagName, $("#ledger-url").form === $("#ledger-key").form], ["password", "FORM", true]);
+    key(doc(), "Escape");
+    await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+    ok(doc().activeElement === link, `${width} 焦點沒回連結`);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("富果金鑰改在設定填寫：卡片上的連結打開設定並聚焦欄位，關掉焦點回連結（手機也一樣）", async () => {
+  for (const width of [1280, 375]) {
+    await load("#/overview", width);
+    await waitFor(() => $("#tw-intraday"), "收合區");
+    $("#tw-intraday").open = true;
+    await waitFor(() => $(".fugle-link button"), "台股盤中卡");
+    ok(!$("#view input"), "卡片上不該再有輸入欄");
+    const link = $(".fugle-link button");
+    link.focus();
+    link.click();
+    await sleep(350);
+    eq([$("#settings-dlg").hidden, doc().activeElement.id, $("#set-conn").textContent], [false, "fugle-key", "資料連線"], `${width}`);
+    const field = $("#fugle-key").getBoundingClientRect();
+    ok(field.height >= 44 && field.right <= width, `${width} 欄位 ${Math.round(field.width)}×${Math.round(field.height)}`);
+    eq($("#fugle-key").type, "password");
+    key(doc(), "Escape");
+    await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+    ok(doc().activeElement === link, `${width} 焦點沒回連結`);
+  }
+  frame.style.width = "1280px";
+});
+
+// ── 下拉重新整理（pull.js）：用合成的 touch 事件。touchmove 有沒有被 preventDefault 也要看（平常捲動不能被擋）──
+const touch = (type, target, x, y, extra = 0) => {
+  const e = new (win().Event)(type, { bubbles: true, cancelable: true });
+  const pts = [{ identifier: 0, target, clientX: x, clientY: y }];
+  for (let i = 1; i <= extra; i++) pts.push({ identifier: i, target, clientX: x + 30 * i, clientY: y });
+  const ended = type === "touchend" || type === "touchcancel";
+  Object.defineProperties(e, { touches: { value: ended ? [] : pts }, targetTouches: { value: ended ? [] : pts }, changedTouches: { value: pts } });
+  target.dispatchEvent(e);
+  return e;
+};
+// 從 target 拖 (dx, dy)：回傳每次 touchmove 有沒有被擋，以及放手前一刻指示器與內容的狀態
+async function swipe(target, dx, dy, { extra = 0, release = true } = {}) {
+  const x = 180, y = 300, prevented = [];
+  touch("touchstart", target, x, y, extra);
+  for (let i = 1; i <= 8; i++) {
+    prevented.push(touch("touchmove", target, x + (dx * i) / 8, y + (dy * i) / 8, extra).defaultPrevented);
+    await sleep(16);
+  }
+  const mid = { state: $(".ptr").dataset.state, text: $(".ptr-txt").textContent, o: $(".ptr").style.getPropertyValue("--ptr-o"), main: $("#main").style.transform };
+  const end = () => touch("touchend", target, x + dx, y + dy);
+  if (release) end();
+  return { prevented, mid, end };
+}
+// 載入某頁、把這一頁的重讀換成計數器，網路斷掉讓每一輪幾毫秒就讀完
+async function pullSetup(hash = "#/overview", width = 375) {
+  await load(hash, width);
+  await sleep(600);
+  win().scrollTo({ top: 0, behavior: "instant" });
+  const shell = await frameImport(win(), "/site/js/shell.js");
+  const st = { runs: 0 };
+  shell.registerReload(async () => { st.runs++; });
+  const real = win().fetch;
+  win().fetch = () => Promise.reject(new (win().TypeError)("測試：不連網"));
+  st.restore = () => { win().fetch = real; };
+  return st;
+}
+const plain = () => {
+  const n = $("#view .hero-label");
+  ok(n, "找不到總覽的主角卡");
+  return n;
+};
+
+await atest("下拉：拉過門檻放手重新讀取一次；指示器「下拉」「放開」「讀取中」「✓ 已更新」；內容跟著手指又滑回去", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const small = await swipe(target, 0, 60, { release: false }); // 位移 25px：還沒到門檻
+    eq([small.mid.state, small.mid.text, small.mid.main], ["pull", "下拉重新讀取", "translateY(25px)"], "拉一半");
+    small.end();
+    eq([$(".ptr").dataset.state, $("#main").style.transform, p.runs], ["idle", "", 0], "放手彈回");
+    await sleep(300);
+    const big = await swipe(target, 0, 300, { release: false }); // 位移上限 96px
+    ok(big.prevented.at(-1) === true, "拉的時候要擋掉瀏覽器自己的動作");
+    eq([big.mid.state, big.mid.text, big.mid.o, big.mid.main], ["ready", "放開重新讀取", "96px", "translateY(96px)"], "拉過門檻");
+    big.end();
+    eq($(".ptr").dataset.state, "loading");
+    eq($(".ptr-txt").textContent, "重新讀取中…");
+    eq($("#main").style.transform, "translateY(52px)", "放手後內容停在讀取中的位置，讓出空隙給指示器");
+    await idle();
+    eq(p.runs, 1, "讀了幾次");
+    await waitFor(() => /^(✓ 已更新|▲ 部分讀不到) \d\d:\d\d$/.test($(".ptr-txt").textContent), `完成：${$(".ptr-txt").textContent}`, 5000);
+    ok(["done", "warn"].includes($(".ptr").dataset.state), $(".ptr").dataset.state);
+    eq($("#main").style.transform, "translateY(52px)", "結果顯示時內容仍讓出空隙，字不被蓋住");
+    await waitFor(() => $(".ptr").dataset.state === "idle", "指示器收起", 6000);
+    eq($("#main").style.transform, "");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉：不到門檻、頁面不在最上面、橫向、往上、多指、開著對話框都不觸發，而且 touchmove 不被擋", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const none = async (why, r) => {
+      await sleep(100);
+      eq([r.prevented.some(Boolean), p.runs, $(".ptr").dataset.state, $("#main").style.transform], [false, 0, "idle", ""], why);
+    };
+    // 不到門檻（位移 45px）：會擋掉瀏覽器動作，但放手只彈回
+    const part = await swipe(target, 0, 100);
+    ok(part.prevented.at(-1) === true);
+    eq([p.runs, $(".ptr").dataset.state, $("#main").style.transform], [0, "idle", ""], "不到門檻");
+    win().scrollTo({ top: 300, behavior: "instant" });
+    await none("頁面不在最上面", await swipe(target, 0, 300));
+    win().scrollTo({ top: 0, behavior: "instant" });
+    await none("橫向為主", await swipe(target, 200, 60));
+    await none("往上", await swipe(target, 0, -200));
+    await none("多指", await swipe(target, 0, 300, { extra: 1 }));
+    $(".tb-state").click();
+    await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
+    await none("開著對話框", await swipe(target, 0, 300));
+    $("#status-dlg .dlg-close").click();
+    await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+    const again = await swipe(target, 0, 300); // 前面都沒壞掉：同一個起點拉過門檻仍然會觸發
+    await idle();
+    eq([again.prevented.at(-1), p.runs], [true, 1], "最後確認還會觸發");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉：起點在表格、膠囊列、圖表、滑桿、輸入框裡不觸發（總覽、新聞、持倉、資產、試算）", async () => {
+  const spots = [["#/overview", ".table-wrap, table"], ["#/overview", ".seg"], ["#/news", ".ftabs"], ["#/holdings", ".table-wrap, table"],
+    ["#/assets", ".ch-wrap"], ["#/calc", 'input[type="range"]'], ["#/record", "input, select"]];
+  for (const [hash, sel] of spots) {
+    const p = await pullSetup(hash);
+    try {
+      await waitFor(() => $(`#view ${sel.split(", ").join(", #view ")}`), `${hash} ${sel}`, 15000);
+      const target = $(`#view ${sel.split(", ").join(", #view ")}`);
+      const r = await swipe(target, 0, 300);
+      await sleep(100);
+      eq([r.prevented.some(Boolean), p.runs, $(".ptr").dataset.state], [false, 0, "idle"], `${hash} ${sel}`);
+    } finally {
+      p.restore();
+    }
+  }
+});
+
+await atest("下拉：桌機寬度（≥ 1200）不啟用", async () => {
+  const p = await pullSetup("#/overview", 1280);
+  try {
+    const r = await swipe(plain(), 0, 300);
+    await sleep(100);
+    eq([r.prevented.some(Boolean), p.runs, $(".ptr").dataset.state], [false, 0, "idle"]);
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("桌機重新讀取：頂列暫時取代收盤日期那段字，沒有指示器；結束後收掉", async () => {
+  await load("#/overview", 1280);
+  await sleep(600);
+  const shell = await frameImport(win(), "/site/js/shell.js");
+  shell.registerReload(async () => {});
+  const before = $(".tb-state + .tb-item").getBoundingClientRect().width;
+  fireReload();
+  ok($("#tb-status").hasAttribute("data-stamp"), "沒有暫時標示");
+  eq(win().getComputedStyle($(".tb-state + .tb-item"), "::after").content, '"重新讀取中…"');
+  eq($(".ptr").dataset.state, "idle");
+  await idle();
+  await waitFor(() => /^"(✓ 已更新|▲ 部分讀不到) \d\d:\d\d"$/.test(win().getComputedStyle($(".tb-state + .tb-item"), "::after").content), "完成的字", 5000);
+  eq($(".tb-state + .tb-item").getBoundingClientRect().width, before, "頂列寬度變了");
+  await waitFor(() => !$("#tb-status").hasAttribute("data-stamp"), "收掉", 5000);
+});
+
+await atest("下拉：touchcancel（系統收回手勢）會取消，內容彈回、不重新讀取", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const s = await swipe(target, 0, 300, { release: false });
+    eq(s.mid.state, "ready", "拉過門檻");
+    touch("touchcancel", target, 180, 600);
+    await sleep(300);
+    eq([$(".ptr").dataset.state, $("#main").style.transform, p.runs], ["idle", "", 0], "取消後");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉：多指時抬起第二根手指不算放手", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    const s = await swipe(target, 0, 300, { release: false });
+    const e = new (win().Event)("touchend", { bubbles: true, cancelable: true });
+    Object.defineProperties(e, { touches: { value: [{ identifier: 0, target, clientX: 180, clientY: 600 }] }, changedTouches: { value: [{ identifier: 1, target, clientX: 210, clientY: 600 }] } });
+    target.dispatchEvent(e);
+    eq([$(".ptr").dataset.state, p.runs], ["ready", 0], "還有一根手指在螢幕上：還在拉");
+    s.end();
+    await idle();
+    eq(p.runs, 1);
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("下拉結果（✓ 已更新）顯示的 2.2 秒內又開始拉：計時器到了不收掉正在拖的畫面", async () => {
+  const p = await pullSetup();
+  try {
+    const target = plain();
+    await swipe(target, 0, 300);
+    await idle();
+    await waitFor(() => ["done", "warn"].includes($(".ptr").dataset.state), "結果顯示", 5000);
+    const again = await swipe(target, 0, 300, { release: false }); // 結果還在，新的手勢接手
+    eq(again.mid.state, "ready", "拖動接手");
+    await sleep(2600); // 結果的 2.2 秒計時器在這段時間到
+    eq([$(".ptr").dataset.state, $("#main").style.transform], ["ready", "translateY(96px)"], "拖動期間畫面不被收掉");
+    again.end();
+    eq($(".ptr").dataset.state, "loading");
+    await idle();
+    eq(p.runs, 2, "第二次拉也讀了");
+  } finally {
+    p.restore();
+  }
+});
+
+await atest("讀取途中寬度跨過 1200：手機→桌機，下拉指示器與內容位移不卡住", async () => {
+  const p = await pullSetup();
+  try {
+    const shell = await frameImport(win(), "/site/js/shell.js");
+    shell.registerReload(() => new Promise((r) => setTimeout(r, 1200)));
+    await swipe(plain(), 0, 300);
+    eq($(".ptr").dataset.state, "loading");
+    frame.style.width = "1300px"; // 讀取中拉寬
+    await sleep(200);
+    ok($("#view").hasAttribute("aria-busy"), "這時還在讀（沒有等讀完才收）");
+    eq([$(".ptr").dataset.state, $("#main").style.transform, $("#tb-status").hasAttribute("data-stamp")], ["idle", "", true], "一拉寬就改成桌機的樣子");
+    await idle();
+    await waitFor(() => $(".ptr").dataset.state === "idle" && $("#main").style.transform === "", "指示器收起、內容放回", 6000);
+    frame.style.width = "375px";
+    await sleep(200);
+    eq([$(".ptr").dataset.state, $("#main").style.transform], ["idle", ""], "縮回手機寬度也不卡著");
+  } finally {
+    p.restore();
+    frame.style.width = "1280px";
+  }
+});
+
+await atest("讀取途中寬度跨過 1200：桌機→手機，頂列的「重新讀取中…」不會永久蓋住收盤日期", async () => {
+  await load("#/overview", 1300);
+  await sleep(600);
+  const shell = await frameImport(win(), "/site/js/shell.js");
+  shell.registerReload(() => new Promise((r) => setTimeout(r, 1200)));
+  fireReload();
+  ok($("#tb-status").hasAttribute("data-stamp"), "桌機讀取中有暫時標示");
+  frame.style.width = "375px";
+  await sleep(200);
+  try {
+    ok($("#view").hasAttribute("aria-busy"), "這時還在讀（沒有等讀完才收）");
+    eq([$(".ptr").dataset.state, $("#tb-status").hasAttribute("data-stamp"), $("#tb-status").style.getPropertyValue("--stamp")], ["loading", false, ""], "一縮窄就改成手機的樣子");
+    await idle();
+    await waitFor(() => ["done", "warn"].includes($(".ptr").dataset.state), "手機顯示結果", 5000);
+    eq([$("#tb-status").hasAttribute("data-stamp"), $("#tb-status").style.getPropertyValue("--stamp")], [false, ""], "桌機那邊的標示已清掉");
+    frame.style.width = "1300px";
+    await sleep(200);
+    await waitFor(() => $(".ptr").dataset.state === "idle", "指示器收起", 5000);
+    eq($("#tb-status").hasAttribute("data-stamp"), false, "拉寬回來，頂列收盤日期沒被蓋住");
+  } finally {
+    frame.style.width = "1280px";
+  }
+});
+
+await atest("重讀途中換頁而被丟掉：不顯示「▲ 還在讀取」、讀屏不念、不記讀取時間", async () => {
+  await load("#/overview", 1280);
+  await sleep(600);
+  const slow = await slowData(400);
+  try {
+    slow.drop();
+    const readAt = $("#read-at").textContent;
+    fireReload();
+    await sleep(120);
+    win().location.hash = "#/holdings";
+    await sleep(1500);
+    await idle();
+    await settle();
+    ok(!/還在讀取/.test($("#status-reload-msg").textContent + $("#announce").textContent + win().getComputedStyle($(".tb-state + .tb-item"), "::after").content), "不該出現「還在讀取」");
+    eq($("#announce").textContent, "", "讀屏沒念");
+    eq($("#tb-status").hasAttribute("data-stamp"), false, "頂列標示收起");
+    eq($("#read-at").textContent, readAt, "沒有記讀取時間");
+  } finally {
+    slow.restore();
+  }
+});
+
+await atest("整頁重畫途中真的換頁（hashchange）：下拉不顯示結果、讀屏不念、不改讀取時間", async () => {
+  await load("#/holdings", 375);
+  await sleep(600);
+  win().scrollTo({ top: 0, behavior: "instant" });
+  const slow = await slowData(1500);
+  try {
+    slow.drop();
+    const readAt = $("#read-at").textContent, shown = [];
+    const watch = new (win().MutationObserver)(() => shown.push($(".ptr-txt").textContent));
+    watch.observe($(".ptr"), { childList: true, subtree: true, characterData: true });
+    await swipe($("#view .route"), 0, 300);
+    eq($(".ptr").dataset.state, "loading");
+    await sleep(1200);
+    win().location.hash = "#/analysis";
+    await sleep(3500);
+    await idle();
+    await settle();
+    watch.disconnect();
+    eq(shown.filter((t) => /已更新|部分讀不到|還在讀取/.test(t)), [], "指示器沒出現過結果");
+    eq([$(".ptr").dataset.state, $("#main").style.transform], ["idle", ""], "指示器收起");
+    eq($("#announce").textContent, "", "讀屏沒念");
+    eq($("#read-at").textContent, readAt, "沒有改讀取時間");
+  } finally {
+    slow.restore();
+    frame.style.width = "1280px";
+  }
+});
+
+await atest("兩個對話框接力：後打開的在上面；全部收掉後 z-index 歸回原值，不會越加越高", async () => {
+  await load("#/overview", 1280);
+  await sleep(400);
+  const z = (id) => Number(win().getComputedStyle($(id)).zIndex);
+  $("#settings-btn").click();
+  await sleep(350);
+  const first = z("#settings-dlg");
+  win().location.hash = "#/data-status"; // 設定收起（淡出中）、資料狀態打開
+  await waitFor(() => !$("#status-dlg").hidden, "資料狀態打開", 5000);
+  ok(z("#status-dlg") > first, `接力時後開的 ${z("#status-dlg")} 應高於設定 ${first}`);
+  ok(z("#status-scrim") > first, "遮罩也跟著升");
+  await sleep(400);
+  $("#status-dlg .dlg-close").click();
+  await waitFor(() => $("#status-dlg").hidden, "面板收掉", 3000);
+  for (let i = 0; i < 3; i++) {
+    $("#settings-btn").click();
+    await sleep(350);
+    eq(z("#settings-dlg"), first, `第 ${i + 2} 次打開還是同一個值`);
+    $("#settings-btn").click();
+    await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+  }
+});
+
+await atest("手機「更多」有「設定」：打開同一個對話框、焦點到第一項、Esc 回「更多」", async () => {
+  await load("#/overview", 375);
+  $("#more-btn").click();
+  await sleep(150);
+  const row = $("#more-sheet .sheet-set"), r = row.getBoundingClientRect();
+  ok(r.height >= 44 && r.width > 100, `設定列 ${Math.round(r.width)}×${Math.round(r.height)}`);
+  row.click();
+  await sleep(350);
+  eq([$("#settings-dlg").hidden, $("#more-sheet").hidden, doc().activeElement.id, $("#set-conn").textContent], [false, true, "set-motion", "資料連線"]);
+  key(doc(), "Escape");
+  await waitFor(() => $("#settings-dlg").hidden, "設定收掉", 3000);
+  eq(doc().activeElement.id, "more-btn");
+  frame.style.width = "1280px";
+});
+
+await atest("手機開著「更多」或對話框時，底部導覽在遮罩底下（壓暗、點不到）", async () => {
+  await load("#/overview", 375);
+  const nav = $(".bnav"), r = $(".bnav a").getBoundingClientRect();
+  const hit = () => doc().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  const z = (n) => Number(win().getComputedStyle(n).zIndex);
+  eq(hit().closest(".bnav") === nav, true, "沒開時點得到導覽");
+  $("#more-btn").click();
+  await sleep(300);
+  eq([hit().id, z($("#more-scrim")) > z(nav), win().getComputedStyle($("#more-scrim")).opacity], ["more-scrim", true, "1"], "更多");
+  ok(z($("#more-sheet")) > z($("#more-scrim")), "選單要在遮罩上面");
+  key(doc(), "Escape");
+  await sleep(300);
+  for (const [opener, scrim, dlg] of [[".tb-state", "#status-scrim", "#status-dlg"], ["#more-sheet .sheet-set", "#settings-scrim", "#settings-dlg"]]) {
+    if (opener.startsWith("#more")) $("#more-btn").click();
+    await sleep(200);
+    $(opener).click();
+    await waitFor(() => !$(dlg).hidden, `${dlg} 打開`, 5000);
+    await sleep(350);
+    // 對話框長到蓋住導覽的位置時（內容多、螢幕矮），點到的是對話框本身；不管哪一種都不能點到導覽
+    const at = hit();
+    eq([at.id === scrim.slice(1) || !!at.closest(dlg), z($(scrim)) > z(nav), win().getComputedStyle($(scrim)).opacity], [true, true, "1"], dlg);
+    key(doc(), "Escape");
+    await waitFor(() => $(dlg).hidden, `${dlg} 收掉`, 3000);
+  }
+  frame.style.width = "1280px";
+});
+
+await atest("preview-home.html 導向總覽，參數照帶；舊的 #data-status 打開面板", async () => {
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = "/site/preview-home.html?nosw&reduce";
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "導向");
+  await settle();
+  eq([win().location.search, win().location.hash], ["?nosw&reduce", "#/overview"]);
+  frame.src = "about:blank";
+  await sleep(50);
+  frame.src = "/site/preview-home.html?nosw#data-status";
+  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "導向");
+  await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
+  eq(win().location.hash, "#/data-status");
+});
+
+for (const [k, v] of kept) {
+  if (v === null) localStorage.removeItem(k);
+  else localStorage.setItem(k, v);
+}
+await atest("沒有註冊 service worker（?nosw）", async () => {
+  eq(String(win().navigator.serviceWorker.controller), "null");
+});
+await atest("CSP：整輪測試下來沒有任何違規（含載入中）", async () => {
+  csp.flush?.();
+  eq(csp, [], "CSP 違規");
+});
+report();
+</script>
+</body>
+</html>

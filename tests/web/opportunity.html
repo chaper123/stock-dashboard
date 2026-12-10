@@ -317,6 +317,14 @@ test("sortRows：由大到小時空值還是排最後；字串照字母", () => 
   eq(sortRows(rows, (r) => r.code, 1).map((r) => r.code), ["a", "b", "c"]);
 });
 
+test("sortRows：NaN 比照空值（兩個方向都排最後，之間照名次）；中文照 zh-Hant 排", () => {
+  const rows = [{ code: "a", v: NaN, rank: 2 }, { code: "b", v: 1, rank: 3 }, { code: "c", v: null, rank: 1 }, { code: "d", v: 3, rank: 4 }];
+  eq(sortRows(rows, (r) => r.v, 1).map((r) => r.code), ["b", "d", "c", "a"]);
+  eq(sortRows(rows, (r) => r.v, -1).map((r) => r.code), ["d", "b", "c", "a"]);
+  const names = ["海外", "市值型", "高股息"];
+  eq(sortRows(names.map((t) => ({ t })), (r) => r.t, 1).map((r) => r.t), [...names].sort((a, b) => a.localeCompare(b, "zh-Hant")));
+});
+
 test("alignCloses：沒有那天的收盤是 null", () => {
   eq(alignCloses(["2025-01-01", "2025-01-02", "2025-01-03"], [{ time: "2025-01-03", close: 9 }, { time: "2025-01-01", close: 7 }]), [7, null, 9]);
 });

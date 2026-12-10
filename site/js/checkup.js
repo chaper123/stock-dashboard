@@ -6,7 +6,7 @@ import { loadFund, hasPrivate } from "./private.js";
 import { lookThrough } from "./inside.js";
 import { review009816, dayLabel } from "./outlook.js";
 import { sma } from "./ta.js";
-import { el, twd, shortDate, taipeiToday } from "./fmt.js";
+import { el, twd, shortDate, taipeiToday, sfix, wordNum, zeroed, tone } from "./fmt.js";
 import { NAMES } from "./config.js";
 import { card } from "./ui.js";
 
@@ -93,9 +93,9 @@ export async function loadCheckup() {
   return rs.map((r, i) => (r.status === "fulfilled" ? r.value : { ...PAIRS[i], error: r.reason?.message || "讀不到" }));
 }
 
-const LIGHT = { green: "綠燈：評估過、沒觸發", yellow: "黃燈", red: "紅燈", gray: "資料不足", info: "提醒", partial: "沒觸發，但只評估了部分條件" };
+const LIGHT = { green: "評估過、沒觸發", yellow: "黃燈", red: "紅燈", gray: "資料不足", info: "提醒", partial: "部分評估：沒觸發，但只評估了部分條件" };
 export const dot = (light) => el("span", { class: `lt lt-${light}`, role: "img", "aria-label": LIGHT[light] });
-const pp = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
+const pp = (x) => sfix(x, 1);
 const fullDate = (d) => d.replaceAll("-", "/");
 // 200 日線下：不到約一年（240 天）就標實際算了幾天；上市不到 200 個交易日還沒有 200 日均線
 const underText = (c) => (c.under != null ? `${Math.round(c.under * 100)}%${c.underDays < 240 ? `（${c.underDays} 天）` : ""}`
@@ -107,16 +107,16 @@ export function checkupTable(list) {
     el("thead", {}, el("tr", {}, ["", "標的", "比較基準", "期間", "報酬", "基準", "差距", "離高點", "200 日線下"]
       .map((h, i) => el("th", { class: i > 3 ? "r" : "" }, h)))),
     el("tbody", {}, list.flatMap((c) => {
-      if (c.error) return [el("tr", {}, el("td", {}, dot("gray")), el("td", {}, c.code), el("td", { colspan: 7 }, `讀不到（${c.error}）`))];
+      if (c.error) return [el("tr", {}, el("td", {}, dot("gray")), el("td", {}, c.code), el("td", { colspan: 7 }, `讀不到：${c.error}`))];
       return c.benches.map((b, i) => el("tr", {},
         el("td", {}, i === 0 ? dot(c.light) : ""),
         el("td", {}, i === 0 ? `${c.code} ${NAMES[c.code] || ""}` : ""),
         el("td", {}, b.label),
         el("td", {}, b.error ? "—" : `${fullDate(b.start)} 起`),
-        ...(b.error ? [el("td", { class: "r", colspan: 3 }, `讀不到（${b.error}）`)]
+        ...(b.error ? [el("td", { class: "r", colspan: 3 }, `讀不到：${b.error}`)]
           : [el("td", { class: "r" }, `${pp(b.mine)}%`), el("td", { class: "r" }, `${pp(b.bench)}%`),
-            el("td", { class: `r ${b.mine - b.bench < 0 ? "down" : "up"}` }, `${pp(b.mine - b.bench)}`)]),
-        el("td", { class: "r" }, i === 0 ? `−${Math.abs(c.dd).toFixed(1)}%` : ""),
+            el("td", { class: `r ${tone(b.mine - b.bench, 1)}` }, `${pp(b.mine - b.bench)}`)]),
+        el("td", { class: "r" }, i === 0 ? `${pp(-Math.abs(c.dd))}%` : ""),
         el("td", { class: "r" }, i === 0 ? underText(c) : "")));
     }))));
 }
@@ -143,17 +143,21 @@ export async function loadRisks(checkup) {
     } else out.push({ key: "tsmc", light: "gray", label: "台積電集中度", text: "帳本沒有台股持倉或持股資料不完整。" });
   } else {
     const r = [pR, aR, bR].find((x) => x.status === "rejected");
-    out.push({ key: "tsmc", light: "gray", label: "台積電集中度", text: `讀不到（${r?.reason?.message || "未知原因"}）。` });
+    out.push({ key: "tsmc", light: "gray", label: "台積電集中度", text: `讀不到：${r?.reason?.message || "未知原因"}。` });
   }
 
   // 2. 00981A 主動式 ETF（持股體檢）
   const a = checkup?.find((c) => c.code === "00981A");
-  if (a && !a.error) {
-    const b = a.benches[0];
+  const b = a?.benches?.[0];
+  if (a && !a.error && b?.error) {
+    // 0050 讀不到：只有「落後」那項沒得評估，這一盞燈顯示讀不到，其他燈號照常
+    out.push({ key: "00981A", light: "gray", label: "00981A 主動式 ETF",
+      text: `讀不到比較基準 0050：${b.error}。落後 0050 這一項沒評估；200 日線下 ${underText(a)}；離高點 ${pp(-Math.abs(a.dd))}%。` });
+  } else if (a && !a.error) {
     out.push({ key: "00981A", light: a.light, label: "00981A 主動式 ETF",
       text: `${a.light === "partial" ? `只評估了 ${a.evaluated}／2 項：` : ""}${fullDate(b.start)} 起 ${pp(b.mine)}%，0050 ${pp(b.bench)}%（差 ${pp(b.mine - b.bench)} 個百分點）；200 日線下 ${underText(a)}。`
-        + `落後超過 ${LAG_PP} 個百分點、或六成以上交易日在 200 日線下各算一項，一項黃燈、兩項紅燈。另外離高點 −${Math.abs(a.dd).toFixed(1)}%，回落幅度不在這盞燈的條件裡。` });
-  } else out.push({ key: "00981A", light: "gray", label: "00981A 主動式 ETF", text: `讀不到（${a?.error || "未知原因"}）。` });
+        + `落後超過 ${LAG_PP} 個百分點、或六成以上交易日在 200 日線下各算一項，一項黃燈、兩項紅燈。另外離高點 ${pp(-Math.abs(a.dd))}%，回落幅度不在這盞燈的條件裡。` });
+  } else out.push({ key: "00981A", light: "gray", label: "00981A 主動式 ETF", text: `讀不到：${a?.error || "未知原因"}。` });
 
   // 3. 009816 成分股審核
   if (calR.status === "fulfilled") {
@@ -170,8 +174,8 @@ export async function loadRisks(checkup) {
     const f = fxR.value, last = f.at(-1), prev = f.at(-22);
     const chg = (last.value / prev.value - 1) * 100;
     out.push({ key: "fx", light: Math.abs(chg) > FX_MOVE ? "yellow" : "green", label: "美元兌台幣（美股部位）",
-      text: `1 美元換 ${last.value.toFixed(2)} 台幣（${shortDate(last.date)}），比約一個月前（${shortDate(prev.date)} ${prev.value.toFixed(2)}）${chg >= 0 ? "多" : "少"} ${Math.abs(chg).toFixed(1)}%：`
-        + `${chg >= 0 ? "美元變貴、台幣變弱，美股部位換回台幣變多（之後買美股要付更多台幣）" : "美元變便宜、台幣變強，美股部位換回台幣變少（之後買美股比較划算）"}。單月變動超過 ${FX_MOVE}% 黃燈。` });
+      text: `1 美元換 ${last.value.toFixed(2)} 台幣（${shortDate(last.date)}），比約 1 個月前（${shortDate(prev.date)} ${prev.value.toFixed(2)}）${wordNum(chg, 1, "多", "少")}%：`
+        + `${zeroed(chg, 1) === 0 ? "匯率幾乎沒變，美股部位換回台幣差不多" : chg > 0 ? "美元變貴、台幣變弱，美股部位換回台幣變多（之後買美股要付更多台幣）" : "美元變便宜、台幣變強，美股部位換回台幣變少（之後買美股比較划算）"}。單月變動超過 ${FX_MOVE}% 黃燈。` });
   }
 
   // 5. 可用資金（帳本）
@@ -185,17 +189,16 @@ export async function loadRisks(checkup) {
 }
 
 // 燈號的意思（R10）：只代表自訂條件有沒有觸發，不是整體安全評估
-export const LIGHT_NOTE = "燈號只代表這幾條自訂條件有沒有觸發：綠燈是評估過、沒觸發，不等於沒有風險；半綠是沒觸發但只評估了部分條件；"
-  + "灰色是資料不足或讀不到。門檻是預設值，可以再調。";
+export const LIGHT_NOTE = "燈號只代表這幾條自訂條件有沒有觸發：✓ 沒觸發是評估過、沒觸發，不等於沒有風險；"
+  + "◐ 部分評估是沒觸發但只評估了部分條件；◌ 資料不足是資料不夠或讀不到。門檻是預設值，可以再調。";
 
 export function riskList(risks) {
   return el("ul", { class: "risk-list" }, risks.map((r) => el("li", {}, dot(r.light),
     el("div", {}, el("strong", {}, r.label), el("div", { class: "small" }, r.text)))));
 }
 
-// 首頁的風險燈號卡（摘要；細節在分析頁）
+// 首頁的風險燈號卡（摘要；細節在分析頁，連結由首頁的收合區放）
 export async function riskCard() {
   const risks = await loadRisks(await loadCheckup());
-  return card("風險燈號", riskList(risks), el("p", { class: "tiny" }, LIGHT_NOTE),
-    el("p", { class: "small" }, el("a", { href: "#/analysis" }, "看分析頁（台積電、持股體檢）→")));
+  return card("風險燈號", riskList(risks), el("p", { class: "tiny" }, LIGHT_NOTE));
 }

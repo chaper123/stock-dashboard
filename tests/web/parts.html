@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="zh-Hant" class="v2">
+<head><meta charset="utf-8"><title>共用元件（第 3 段）</title>
+<link rel="stylesheet" href="/site/css/tokens.css"><link rel="stylesheet" href="/site/css/app.css"><link rel="stylesheet" href="/site/css/v2.css">
+</head>
+<body>
+<h1>共用元件（site/js/pages/v2_parts.js，docs/DESIGN.md 第 7 節）</h1>
+<p>摘要膠囊列、口徑收合、dl 版標籤與數值、說明收合鈕、可排序表、每檔摘要卡、組成細條、有骨架與重試的區塊。第 4～6 段的頁面沿用同一份。不連網。</p>
+<div id="stage"></div>
+<script type="module">
+import { test, eq, ok, report, results } from "./harness.js";
+import { pillRow, fold, dlist, explainToggle, tableRegion, sortTable, stockCard, compbarEl, compTable, section, skeleton, retryBox, catVar, byCat, endPage, scrollRow } from "/site/js/pages/v2_parts.js";
+import { DataError } from "/site/js/data.js";
+import { errorBox, notice, alignAlerts } from "/site/js/ui.js";
+import { number, discardNumbers } from "/site/js/motion.js";
+
+async function atest(name, fn) {
+  try {
+    await fn();
+    results.push([name, true, ""]);
+  } catch (e) {
+    results.push([name, false, e.message]);
+  }
+}
+
+const stage = document.getElementById("stage");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const mount = (node) => {
+  stage.replaceChildren(node);
+  return node;
+};
+
+test("摘要膠囊列：ul＞li，每顆 .stat.s-<kind>，有連結的用 a；false 項被略過；整列有名稱", () => {
+  const row = mount(pillRow([{ kind: "ok", text: "甲" }, false, { kind: "stale", text: "乙", href: "#/opportunity" }, { kind: "fail", text: "丙" }], "測試摘要"));
+  eq(row.tagName, "UL");
+  eq(row.getAttribute("aria-label"), "測試摘要");
+  eq([...row.children].map((li) => li.tagName), ["LI", "LI", "LI"]);
+  const stats = [...row.querySelectorAll(".stat")];
+  eq(stats.map((s) => s.className), ["stat s-ok", "stat s-stale", "stat s-fail"]);
+  eq([stats[1].tagName, stats[1].getAttribute("href"), stats[0].tagName], ["A", "#/opportunity", "SPAN"]);
+});
+
+test("摘要膠囊的圖示靠 ::before，不是顏色：s-ok ●、s-stale ▲、s-fail ✕、s-partial ◐、s-crit ◆、s-gray ◌", () => {
+  const row = mount(pillRow(["ok", "stale", "fail", "partial", "crit", "gray"].map((k) => ({ kind: k, text: k })), "圖示"));
+  const content = [...row.querySelectorAll(".stat")].map((s) => getComputedStyle(s, "::before").content);
+  eq(content.map((c) => c.match(/^"(.*?)"/)?.[1]), ["●", "▲", "✕", "◐", "◆", "◌"]);
+  ok(content.every((c) => c.endsWith('/ ""')), `圖示是裝飾，讀屏不該念：${content[0]}`);
+});
+
+test("口徑收合：details＞summary，預設收起、open 選項可展開；內容在 DOM 裡（收起時文字也在）", () => {
+  const f = mount(fold("怎麼算", el1("p", "內文")));
+  eq([f.tagName, f.open, f.querySelector("summary").textContent], ["DETAILS", false, "怎麼算"]);
+  ok(f.textContent.includes("內文"), "收起時內文不在 DOM");
+  eq(fold("x", "y", { open: true }).open, true);
+  ok(f.classList.contains("calc-fold"));
+});
+
+test("dl 版標籤與數值：dl＞div＞dt、dd.val、dd.sub；沒有說明就沒有 sub；數值的 class 帶進 dd", () => {
+  const d = mount(dlist([["股價", "100", "收盤"], ["漲跌", "+1%", null, "up"], false]));
+  eq(d.tagName, "DL");
+  const rows = [...d.children];
+  eq(rows.length, 2);
+  eq([rows[0].children[0].tagName, rows[0].children[1].className, rows[0].children[2].className], ["DT", "val", "sub"]);
+  eq(rows[1].children.length, 2);
+  ok(rows[1].querySelector("dd.val").classList.contains("up"));
+  eq(rows[0].querySelector("dt").textContent, "股價");
+});
+
+test("說明收合鈕：aria-expanded 與 aria-controls 對得上、點一下切換 expl-on 與按鈕文字；再點收回", () => {
+  const scope = mount(el1("section", ""));
+  const btn = explainToggle(scope, "各項說明");
+  scope.append(btn, dlist([["甲", "1", "說明甲"]]));
+  eq([btn.getAttribute("aria-expanded"), btn.textContent, scope.classList.contains("expl")], ["false", "看各項說明", true]);
+  eq(btn.getAttribute("aria-controls"), scope.id);
+  btn.click();
+  eq([btn.getAttribute("aria-expanded"), btn.textContent, scope.classList.contains("expl-on")], ["true", "收起各項說明", true]);
+  btn.click();
+  eq([btn.getAttribute("aria-expanded"), scope.classList.contains("expl-on")], ["false", false]);
+});
+
+test("會橫捲的表容器：role=region、tabindex=0、aria-label（有名稱＋可左右捲動）", () => {
+  const w = mount(tableRegion(document.createElement("table"), "測試表"));
+  eq([w.getAttribute("role"), w.getAttribute("tabindex")], ["region", "0"]);
+  ok(/測試表.*可左右捲動/.test(w.getAttribute("aria-label")));
+  ok(w.classList.contains("table-wrap"));
+});
+
+const ROWS = [{ n: "乙", v: 5, w: 2 }, { n: "甲", v: -1, w: null }, { n: "丙", v: 10, w: 7 }, { n: "丁", v: null, w: 1 }];
+const COLS = [
+  { key: "n", label: "名稱", left: true, dir: 1, get: (r) => r.n, cell: (r) => r.n },
+  { key: "v", label: "數值", dir: -1, get: (r) => r.v, cell: (r) => (r.v == null ? "—" : String(r.v)) },
+  { key: "w", label: "另一欄", dir: 1, get: (r) => r.w, cell: (r) => (r.w == null ? "—" : String(r.w)) },
+];
+const order = (t) => [...t.querySelectorAll("tbody tr")].map((tr) => tr.cells[0].textContent);
+const sorts = (t) => [...t.querySelectorAll("th")].map((th) => th.getAttribute("aria-sort"));
+const btn = (t, key) => t.querySelector(`button[data-key="${key}"]`);
+
+test("可排序表：標題是 button[type=button]（鍵盤可操作）、th scope=col、只有目前排序欄有 aria-sort，其他欄沒有這個屬性", () => {
+  const t = mount(sortTable({ label: "測試", cols: COLS, rows: ROWS, sort: { key: "v", dir: -1 } }));
+  ok([...t.querySelectorAll("thead th")].every((th) => th.scope === "col" && th.querySelector("button[type=button]")), "標題不是 button");
+  eq(sorts(t), [null, "descending", null]);
+  eq(t.querySelectorAll("th[aria-sort]").length, 1);
+  eq(order(t), ["丙", "乙", "甲", "丁"], "數值由大到小，空值最後");
+});
+
+test("可排序表：點別的欄用該欄的預設方向；再點同一欄反向；空值永遠排最後；aria-sort 跟著變", () => {
+  const t = mount(sortTable({ label: "測試", cols: COLS, rows: ROWS, sort: { key: "v", dir: -1 } }));
+  btn(t, "w").click();
+  eq(sorts(t), [null, null, "ascending"]);
+  eq(order(t), ["丁", "乙", "丙", "甲"], "另一欄由小到大，null 在最後");
+  btn(t, "w").click();
+  eq(sorts(t), [null, null, "descending"]);
+  eq(order(t), ["丙", "乙", "丁", "甲"], "反向後 null 還是最後");
+  btn(t, "n").click();
+  eq(sorts(t), ["ascending", null, null]);
+});
+
+test("可排序表：排序後焦點留在同一顆標題按鈕（重畫標題不能把焦點丟掉）", () => {
+  const t = mount(sortTable({ label: "測試", cols: COLS, rows: ROWS, sort: { key: "v", dir: -1 } }));
+  btn(t, "w").focus();
+  btn(t, "w").click();
+  eq(document.activeElement.getAttribute("data-key"), "w");
+  eq(document.activeElement.tagName, "BUTTON");
+});
+
+test("可排序表：pinned 列固定在最上面、不參加排序；容器有 region 屬性；caption 說明可排序", () => {
+  const t = mount(sortTable({ label: "測試", cols: COLS, rows: ROWS, pinned: [{ n: "對照", v: 0, w: 0 }], sort: { key: "v", dir: 1 } }));
+  eq(order(t)[0], "對照");
+  btn(t, "v").click();
+  eq(order(t)[0], "對照");
+  eq([t.getAttribute("role"), t.getAttribute("tabindex")], ["region", "0"]);
+  ok(/點欄位標題排序/.test(t.querySelector("caption").textContent));
+});
+
+test("可排序表：排序方式寫在 role=status 的隱藏文字，跟著欄位與方向換", () => {
+  const t = mount(sortTable({ label: "測試", cols: COLS, rows: ROWS, sort: { key: "v", dir: -1 } }));
+  const said = t.querySelector("p.sr-only[role=status]");
+  eq(said.textContent, "依「數值」由大到小排序");
+  btn(t, "v").click();
+  eq(said.textContent, "依「數值」由小到大排序");
+  btn(t, "w").click();
+  eq(said.textContent, "依「另一欄」由小到大排序");
+  ok(said.isConnected && t.querySelector("p.sr-only[role=status]") === said, "要是同一個節點改文字（換掉節點讀屏念不到）");
+});
+
+// 一欄、儲存格寫原本第幾列：看排出來的順序
+const single = (values, dir = 1) => {
+  const t = mount(sortTable({ label: "測試", cols: [{ key: "x", label: "值", dir, get: (r) => r.x, cell: (r) => String(r.id) }],
+    rows: values.map((x, id) => ({ x, id })), sort: { key: "x", dir } }));
+  return order(t).map(Number);
+};
+
+test("可排序表：數字照大小（9 在 1,000 前面），不是照字面；字串裡的數字也照大小", () => {
+  eq(single([1000, 9, 100]), [1, 2, 0]);
+  eq(single([1000, 9, 100], -1), [0, 2, 1]);
+  eq(single(["第 10 檔", "第 9 檔", "第 100 檔"]), [1, 0, 2]);
+});
+
+test("可排序表：null 與 NaN 兩個方向都排最後；值相同的維持原本順序", () => {
+  eq(single([null, 2, NaN, 1]), [3, 1, 0, 2]);
+  eq(single([null, 2, NaN, 1], -1), [1, 3, 0, 2]);
+  eq(single([5, 1, 5, 1, 5]), [1, 3, 0, 2, 4]);
+  eq(single([5, 1, 5, 1, 5], -1), [0, 2, 4, 1, 3]);
+});
+
+test("可排序表：同一欄混了數字和字串，本機開發時在主控台提醒；沒混就不提醒", () => {
+  const warns = [], orig = console.warn;
+  console.warn = (m) => warns.push(String(m));
+  try {
+    single([1, 2, null]);
+    single(["a", "b", null]);
+    eq(warns, []);
+    single([1, "2"]);
+    eq(warns.length, 1);
+    ok(/混了/.test(warns[0]), warns[0]);
+  } finally {
+    console.warn = orig;
+  }
+});
+
+test("可排序表：用自訂 sorter 時照它排（機會頁沿用 opportunity.js 的 sortRows）", () => {
+  let called = 0;
+  const t = mount(sortTable({ label: "測試", cols: COLS, rows: ROWS, sort: { key: "n", dir: 1 }, sorter: (list, get, dir) => { called++; return [...list].reverse(); } }));
+  ok(called >= 1);
+  eq(order(t), ["丁", "丙", "甲", "乙"]);
+});
+
+test("可排序表：儲存格內容用傳入的 cell()，字串是文字節點（不解析 HTML）", () => {
+  const t = mount(sortTable({ label: "測試", cols: [{ key: "n", label: "名稱", left: true, get: (r) => r.n, cell: (r) => r.n }], rows: [{ n: "<b>x</b><img src=x onerror=window.__x=1>" }], sort: { key: "n", dir: 1 } }));
+  ok(!t.querySelector("tbody b, tbody img"), "被當成 HTML 解析了");
+  eq(t.querySelector("tbody td").textContent, "<b>x</b><img src=x onerror=window.__x=1>");
+});
+
+test("每檔摘要卡：article＞header（h3 標題）＋dl 重點，「更多」是 details；沒有更多就沒有 details", () => {
+  const c = mount(stockCard({ code: "009816", name: "某 ETF", lead: "+1,000", facts: [["股數", "10 股"], ["市值", "NT$100"]], more: [["確認日", "11/30"]], moreLabel: "更多資料" }));
+  eq(c.tagName, "ARTICLE");
+  eq(c.querySelector("h3.sc-title b").textContent, "009816");
+  eq(c.querySelectorAll(".sc-facts > .dl-row").length, 3, "重點加更多共 3 列（更多在 details 裡的 dl）");
+  eq(c.querySelector("details.sc-more > summary").textContent, "更多資料");
+  ok(!stockCard({ code: "X", facts: [["a", "b"]] }).querySelector("details"));
+  eq(stockCard({ code: "X", facts: [], level: 4 }).querySelector("h4.sc-title") != null, true, "標題層級可調");
+});
+
+test("每檔摘要卡：顏色色塊只是裝飾（aria-hidden），代號與名稱是文字", () => {
+  const c = mount(stockCard({ code: "VOO", name: "先鋒", facts: [] }));
+  eq(c.querySelector(".sw").getAttribute("aria-hidden"), "true");
+  eq(c.querySelector(".sw").style.background, catVar("VOO"));
+  ok(c.textContent.includes("VOO") && c.textContent.includes("先鋒"));
+});
+
+test("組成細條：role=img＋文字摘要；寬度等於占比；0 與空值不畫段；『看數字』表有 caption、th scope", () => {
+  const items = [{ code: "009816", name: "甲", pct: 80 }, { code: "00981A", name: "乙", pct: 20 }, { code: "VOO", name: "丙", pct: 0 }, { code: "X", name: "丁", pct: null }];
+  const bar = mount(compbarEl(items));
+  eq(bar.getAttribute("role"), "img");
+  ok(/009816 80\.0%.*00981A 20\.0%.*VOO 0\.0%.*X —%/.test(bar.getAttribute("aria-label")), bar.getAttribute("aria-label"));
+  eq([...bar.children].map((s) => s.style.width), ["80%", "20%"]);
+  const d = mount(compTable(items));
+  eq(d.querySelector("summary").textContent, "看數字");
+  ok(d.querySelector("caption") && [...d.querySelectorAll("thead th")].every((th) => th.scope === "col") && [...d.querySelectorAll("tbody th")].every((th) => th.scope === "row"));
+  eq([...d.querySelectorAll("tbody tr")].map((tr) => tr.cells[tr.cells.length - 1].textContent), ["80.0%", "20.0%", "0.0%", "—"]);
+});
+
+test("分類色：固定的幾檔用 --c-<代號>，其他用灰；持倉排序先照固定順序再照市值", () => {
+  eq([catVar("009816"), catVar("00981A"), catVar("VOO"), catVar("GOOGL"), catVar("2330")], ["var(--c-009816)", "var(--c-00981A)", "var(--c-VOO)", "var(--c-GOOGL)", "var(--c-other)"]);
+  eq([{ code: "X", mvTwd: 5 }, { code: "VOO", mvTwd: 1 }, { code: "009816", mvTwd: 1 }, { code: "Y", mvTwd: 9 }].sort(byCat).map((p) => p.code), ["009816", "VOO", "Y", "X"]);
+});
+
+async function fresh(build, opts) {
+  const parent = mount(document.createElement("div"));
+  const view = new AbortController();
+  const sec = section(parent, build, { signal: view.signal, ...opts });
+  return { parent, view, sec };
+}
+
+await atest("區塊：先放骨架（role=status、有名稱），做完換成內容", async () => {
+  const { sec } = await fresh(async () => {
+    await sleep(40);
+    return document.createTextNode("完成");
+  }, { label: "讀取甲…" });
+  ok(sec.querySelector(".skel[role=status][aria-label='讀取甲…']"), "沒有骨架");
+  await sleep(80);
+  eq(sec.textContent, "完成");
+  ok(!sec.querySelector(".skel"));
+});
+
+await atest("區塊：失敗只影響這一塊；重試鈕的名稱寫出是哪一塊；按下去會重做並成功", async () => {
+  let n = 0;
+  const { sec } = await fresh(async () => {
+    if (++n === 1) throw new DataError("帳本「持倉」", "連線逾時");
+    return document.createTextNode("第二次成功");
+  }, { label: "讀取持倉…" });
+  await sleep(30);
+  const b = sec.querySelector("button");
+  ok(b && /重試：持倉/.test(b.getAttribute("aria-label")), "重試鈕沒有指明哪一塊");
+  ok(sec.querySelector("[role=alert]"), "錯誤框沒有 role=alert");
+  b.click();
+  await sleep(30);
+  eq(sec.textContent, "第二次成功");
+});
+
+test("錯誤框（COPY-2）：連不上寫來源和原因（看得到的字，不放 title）、共用說明一行；其他原因照寫；✕ 在 CSS", () => {
+  const net = mount(errorBox(new DataError("帳本「持倉」", "連不上（可能離線或網路被擋）"), () => {}));
+  eq([net.querySelector("strong").textContent, net.querySelector("span").textContent, net.hasAttribute("title")], ["讀不到帳本「持倉」", "：連不上", false]);
+  ok(net.querySelector(".err-hint").textContent.includes("重新讀取"), "沒有下一步");
+  ok(getComputedStyle(net.querySelector("strong"), "::before").content.startsWith('"✕'), "沒有 ✕");
+  eq(errorBox(new DataError("帳本「持倉」", "連線逾時"), () => {}).querySelector("span").textContent, "：連線逾時");
+  const other = mount(errorBox(new DataError("儀表板「新聞」", "HTTP 404"), () => {}));
+  eq([other.querySelector("span").textContent, other.querySelector(".err-hint")], ["：HTTP 404", null]);
+  ok(getComputedStyle(other, "::before").content.startsWith('"✕'), "沒有 ✕");
+  const warn = mount(notice("warn", "小心"));
+  ok(getComputedStyle(warn, "::before").content.startsWith('"⚠'), "提醒沒有 ⚠");
+});
+
+test("橫捲膠囊列：鍵盤焦點落在右緣淡出區會捲出來；滑鼠點到的不捲（不然點擊落空）", () => {
+  const nav = document.createElement("nav");
+  nav.style.display = "flex";
+  nav.style.width = "max-content";
+  for (let i = 1; i <= 6; i++) {
+    const b = document.createElement("button");
+    b.style.cssText = "flex: none; width: 100px; margin: 0; border: 0; padding: 0;";
+    b.textContent = `第${i}顆`;
+    nav.append(b);
+  }
+  const row = mount(scrollRow(nav));
+  const inner = row.querySelector(".hs-in");
+  row.style.width = "300px";
+  const third = nav.children[2];
+  const gap = () => inner.getBoundingClientRect().right - third.getBoundingClientRect().right;
+  ok(gap() >= 0 && gap() < 40, `第三顆一開始要在淡出區（離右緣 ${gap()}px）`);
+  // 沒有聚焦的視窗不會發焦點事件，:focus-visible 也不成立：直接發事件、換掉 matches
+  const focusin = (keyboard) => {
+    third.matches = (s) => s === ":focus-visible" && keyboard;
+    third.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  };
+  focusin(false);
+  eq(inner.scrollLeft, 0, "滑鼠焦點不該捲");
+  focusin(true);
+  ok(gap() >= 39, `捲完離右緣 ${gap()}px`);
+});
+
+test("整頁好幾塊讀不到：只有第一個框是 alert；第一個拿掉後，下一個新做的框接手", () => {
+  const view = document.createElement("div");
+  view.id = "view";
+  mount(view);
+  const add = () => view.appendChild(errorBox(new DataError("甲", "HTTP 500"), () => {}));
+  const first = add(), rest = [add(), add()];
+  eq([first, ...rest].map((b) => b.getAttribute("role")), ["alert", null, null]);
+  first.remove();
+  eq(add().getAttribute("role"), "alert");
+  view.remove();
+});
+
+test("alert 落在顯示共用說明的那個框：先做出來的不一定排在前面，區塊落定後照畫面順序對一次", () => {
+  const view = document.createElement("div");
+  view.id = "view";
+  mount(view);
+  const net = () => errorBox(new DataError("甲", "連不上（可能離線或網路被擋）"), () => {});
+  const shown = (b) => !!b.querySelector(".err-hint") && getComputedStyle(b.querySelector(".err-hint")).display !== "none";
+  const roles = (...bs) => bs.map((b) => b.getAttribute("role"));
+  const late = net(); // 先讀完先掛上去，先拿到 alert
+  view.append(late);
+  const early = net(); // 後讀完，畫面上卻排在前面（版面順序跟讀完的順序不同）
+  view.prepend(early);
+  eq(roles(early, late), [null, "alert"]);
+  eq([shown(early), shown(late)], [true, false]);
+  document.dispatchEvent(new Event("data-settled")); // 各區塊落定
+  eq(roles(early, late), ["alert", null]);
+  // 前面是別的原因的錯誤框、後面才是連不上：說明顯示在連不上的那個，alert 跟著它
+  const other = errorBox(new DataError("乙", "HTTP 500"), () => {});
+  const plain = notice("err", "不是 errorBox 做的"); // 不歸這裡管，不加也不拿 role
+  view.prepend(plain, other);
+  alignAlerts();
+  eq([roles(other), roles(early), roles(late), plain.hasAttribute("role")], [[null], ["alert"], [null], false]);
+  // 沒有連不上的，才是畫面上第一個錯誤框
+  early.remove();
+  late.remove();
+  alignAlerts();
+  eq(roles(other), ["alert"]);
+  view.remove();
+});
+
+test("共用說明只在整頁第一個連不上的錯誤框顯示（跨區塊、同區塊都一樣）", () => {
+  const box = () => errorBox(new DataError("甲", "連線逾時"), () => {});
+  const wrap = (...c) => { const d = document.createElement("div"); d.append(...c); return d; };
+  const view = wrap(wrap(document.createTextNode("沒壞的一塊")), wrap(wrap(box()), box()), wrap(box()), box());
+  view.id = "view";
+  mount(view);
+  const shown = () => [...view.querySelectorAll(".err-hint")].map((h) => getComputedStyle(h).display !== "none");
+  eq(shown(), [true, false, false, false]);
+  view.querySelector(".err-net").remove(); // 第一個修好了，換下一個顯示
+  eq(shown(), [true, false, false]);
+});
+
+await atest("區塊 hideWhenEmpty：沒內容整塊收掉並通知；有內容或讀不到都要看得到；沒開這個選項照舊", async () => {
+  const said = [];
+  const { sec: empty } = await fresh(async () => null, { hideWhenEmpty: true, onShow: (on) => said.push(on) });
+  await sleep(30);
+  eq([empty.hidden, said], [true, [false]]);
+  const { sec: full } = await fresh(async () => document.createTextNode("有"), { hideWhenEmpty: true });
+  await sleep(30);
+  eq(full.hidden, false);
+  const { sec: bad } = await fresh(async () => { throw new DataError("甲", "沒有資料"); }, { hideWhenEmpty: true, onShow: (on) => said.push(on) });
+  await sleep(30);
+  eq([bad.hidden, said.at(-1)], [false, true]);
+  const { sec: plain } = await fresh(async () => null);
+  await sleep(30);
+  eq(plain.hidden, false);
+});
+
+const money = ([x]) => `NT$${x}`;
+
+await atest("區塊：離開之後才回來的結果丟掉（不寫進畫面），也收回它寫的數字記憶", async () => {
+  let resolve;
+  const { sec, view } = await fresh(() => new Promise((r) => { resolve = r; }), { label: "讀取乙…" });
+  view.abort();
+  resolve(number("parts.discard", [123], money));
+  await sleep(30);
+  ok(!sec.textContent.includes("NT$123"), "舊結果被寫進畫面");
+  // 下一次寫同一個 key 看不到上一個值，才是真的收回了
+  ok(!number("parts.discard", [456], money)._mem.prev, "數字記憶沒有收回");
+});
+
+test("discardNumbers 還原成寫入前的值：寫一次、再寫一次並丟掉第二次，記憶回到第一個值", () => {
+  number("parts.restore", [1], money);
+  const second = number("parts.restore", [2], money);
+  discardNumbers(second);
+  eq(number("parts.restore", [3], money)._mem.prev?.values, [1]);
+});
+
+await atest("區塊：build 傳回陣列、含 false／null 時略過", async () => {
+  const { sec } = await fresh(async () => [null, document.createTextNode("甲"), false, document.createTextNode("乙")]);
+  await sleep(30);
+  eq(sec.textContent, "甲乙");
+});
+
+await atest("區塊收尾：裡面子節點的 _dispose 也要呼叫（不只切換鈕）", async () => {
+  let gone = 0;
+  const { sec } = await fresh(async () => {
+    const outer = document.createElement("div"), inner = document.createElement("div");
+    inner._dispose = () => { gone++; };
+    outer.append(inner);
+    return outer;
+  });
+  await sleep(30);
+  eq(gone, 0);
+  sec.cleanup();
+  eq(gone, 1);
+});
+
+await atest("endPage：abort 並呼叫各區塊的收尾", async () => {
+  const { sec, view } = await fresh(async () => document.createTextNode("x"));
+  await sleep(30);
+  let cleaned = 0;
+  const orig = sec.cleanup;
+  sec.cleanup = () => { cleaned++; orig(); };
+  endPage(view, [sec]);
+  eq([view.signal.aborted, cleaned], [true, 1]);
+});
+
+test("骨架與重試框用 el() 建，錯誤訊息是文字節點（不解析 HTML）", () => {
+  const box = retryBox(new Error("<img src=x onerror=window.__x=1>"), () => {}, "測試");
+  ok(!box.querySelector("img"));
+  ok(box.textContent.includes("<img"));
+  ok(skeleton(2, "讀取…").querySelector(".skel-label"));
+});
+
+function el1(tag, text) {
+  if (text === undefined) {
+    const p = document.createElement("p");
+    p.textContent = tag;
+    return p;
+  }
+  const n = document.createElement(tag);
+  n.textContent = text;
+  return n;
+}
+
+await sleep(100);
+report();
+</script>
+</body>
+</html>

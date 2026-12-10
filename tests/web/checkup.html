@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>風險燈號（checkup.js）</title></head>
+<body>
+<h1>風險燈號 loadRisks：比較基準讀不到時，只有那一盞燈顯示讀不到</h1>
+<script type="module">
+import { atest as test, eq, ok, report } from "./harness.js";
+
+// 全部資料來源都讀不到（離線）：loadRisks 只剩由傳進去的體檢結果決定的 00981A 這盞燈
+window.fetch = () => Promise.reject(new Error("離線"));
+const { loadRisks } = await import("/site/js/checkup.js");
+
+const bench = { label: "0050（主動對被動）", start: "2025-12-01", mine: 12.3, bench: 10.1, withDiv: true };
+const base = { code: "00981A", market: "tw", today: "2026-12-08", peak: { time: "2026-11-20", close: 20 }, dd: -4.2, under: 0.1, underDays: 240, n: 300, lag: 2.2, light: "green", evaluated: 2 };
+const lamp = (risks, key) => risks.find((r) => r.key === key);
+
+await test("比較基準有資料：照常顯示報酬與差距", async () => {
+  const r = lamp(await loadRisks([{ ...base, benches: [bench] }]), "00981A");
+  eq(r.light, "green");
+  ok(r.text.includes("2025/12/01 起") && r.text.includes("0050"), r.text);
+});
+
+await test("比較基準讀不到：不丟例外，這盞燈灰色寫「讀不到」，其他燈號照常", async () => {
+  const risks = await loadRisks([{ ...base, light: "gray", lag: null, evaluated: 1, benches: [{ label: bench.label, error: "連不上" }] }]);
+  const r = lamp(risks, "00981A");
+  eq(r.light, "gray");
+  ok(r.text.startsWith("讀不到比較基準 0050：連不上"), r.text);
+  ok(r.text.includes("200 日線下") && !r.text.includes("undefined") && !r.text.includes("NaN"), r.text);
+  ok(lamp(risks, "tsmc"), "別的燈號還在");
+});
+
+await test("整組體檢讀不到、或沒有 00981A：維持原本的「讀不到」", async () => {
+  eq(lamp(await loadRisks([{ code: "00981A", error: "連不上" }]), "00981A").text, "讀不到：連不上。");
+  eq(lamp(await loadRisks([]), "00981A").text, "讀不到：未知原因。");
+  eq(lamp(await loadRisks(undefined), "00981A").light, "gray");
+});
+
+report();
+</script>
+</body>
+</html>

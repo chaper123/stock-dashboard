@@ -8,24 +8,35 @@
 import { loadTradeRows, loadHoldings, loadDca } from "../data.js";
 import { dcaFor, minFor, monthlyInvested, addMonth, discipline } from "../discipline.js";
 import { el, twd, int, price, shares, taipeiToday, daysBetween } from "../fmt.js";
-import { slot, card, pageHeader, kv, notice, loading, openDialog } from "../ui.js";
+import { card, pageHeader, kv, notice, loading, openDialog } from "../ui.js";
+import { beginPage } from "../motion.js";
+import { section, endPage } from "./v2_parts.js";
 import { NAMES, TRACK, DISCIPLINE as D } from "../config.js";
 import {
-  writeConfig, validUrl, saveConfig, clearConfig, newSecret, newRequestId, callLedger, queryLedger, isOldScript, MIN_SECRET,
+  writeConfig, newRequestId, callLedger, queryLedger, isOldScript,
   savePending, loadPending, clearPending, PENDING_STALE_MS,
 } from "../ledger_write.js";
 
-const DOC = "https://github.com/chaper123/stock-dashboard/blob/main/docs/LEDGER_WRITE.md";
 const SELL_TAX = 0.001; // 台股 ETF 證交稅 0.1%，只在賣出時收（股票是 0.3%）
 const OLD_SCRIPT = "Apps Script 還是舊版（第 B 批之前），沒有沖銷與對帳：請照記帳連線設定說明更新 Apps Script。";
-let flash = null;       // 重新整理後要顯示在連線設定裡的訊息
 
-export async function render(root) {
-  root.append(pageHeader("記帳", "記一筆台股成交：寫進共用帳本的「交易紀錄」，並更新「持倉」的股數與總成本。記錯可以沖銷，也可以對帳。"));
-  root.append(connectionCard());
-  slot(root, tradeCard);
-  slot(root, monthlyCard);
-  slot(root, checkCard);
+// 第 6 段換皮（docs/DESIGN.md 第 10 節）：外框、單欄 720px 與樣式換成新版（跟報告頁同一個 .reading）；寫入流程不動。
+// 回傳收尾函式：離開這一頁時，還開著的買進／賣出警告視窗（掛在 body、不屬於這一頁）發 cancel ＝按「不記」，不會留在新頁上
+export function render(root, ctx = {}) {
+  beginPage({ first: ctx.first, reload: ctx.reload });
+  const view = new AbortController(), boxes = [];
+  const page = el("div", { class: "reading rec-pg" });
+  root.append(page);
+  page.append(pageHeader("記帳", "記一筆台股成交：寫進共用帳本的「交易紀錄」，並更新「持倉」的股數與總成本。記錯可以沖銷，也可以對帳。"));
+  page.append(connectionRow());
+  const add = (build, label, lines) => boxes.push(section(page, build, { signal: view.signal, label, lines }));
+  add(tradeCard, "讀取記帳表單…", 8);
+  add(monthlyCard, "讀取每月定投金額…", 3);
+  add(checkCard, "讀取對帳…", 3);
+  return () => {
+    endPage(view, boxes);
+    for (const d of document.querySelectorAll("dialog.modal")) d.dispatchEvent(new Event("cancel", { cancelable: true }));
+  };
 }
 
 const nowHHMM = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
@@ -71,71 +82,12 @@ function whyNotReverse(t, all) {
   return "";
 }
 
-// ── 連線設定：Apps Script 網址＋寫入密鑰（只存在這台裝置） ──
-function connectionCard() {
+// ── 記帳連線狀態列：網址與密鑰在「設定 → 資料連線」填寫（shell.js 處理 data-open="settings"）；這裡只寫目前有沒有設定 ──
+function connectionRow() {
   const cfg = writeConfig();
-  const urlIn = el("input", { type: "url", inputmode: "url", autocomplete: "off", spellcheck: "false",
-    placeholder: "https://script.google.com/macros/s/…/exec", "aria-label": "Apps Script 網頁應用程式網址" });
-  const keyIn = el("input", { type: "password", autocomplete: "off", spellcheck: "false",
-    placeholder: `寫入密鑰（至少 ${MIN_SECRET} 個字元）`, "aria-label": "寫入密鑰" });
-  const msg = el("div", { class: "small", role: "status" });
-  if (flash) {
-    msg.replaceChildren(flash);
-    flash = null;
-  }
-  const gen = el("button", { class: "btn small", type: "button" }, "產生密鑰");
-  const save = el("button", { class: "btn small", type: "button" }, cfg ? "更換並測試" : "儲存並測試");
-  const test = cfg && el("button", { class: "btn small", type: "button" }, "測試連線");
-  const clear = cfg && el("button", { class: "btn small", type: "button" }, "清除");
-
-  gen.addEventListener("click", () => {
-    keyIn.type = "text";
-    keyIn.value = newSecret();
-    keyIn.select();
-    msg.replaceChildren(notice("info", "已產生一組密鑰：複製它，貼到 Apps Script「專案設定 → 指令碼屬性」的 WRITE_KEY，再貼上網址按「儲存並測試」。"));
-  });
-  const ping = async () => {
-    const out = await callLedger("ping");
-    return notice("info", `✓ 連線成功：「${out.ledger}」，本月定投 ${twd(out.monthly)}${out.nextMonthly !== out.monthly ? `、下個月起 ${twd(out.nextMonthly)}` : ""}`,
-      out.version ? "" : el("div", { class: "small" }, "這個 Apps Script 是舊版（第 B 批之前）：可以記帳，但沒有沖銷與對帳，回應遺失後的確認只保留 6 小時。更新方法見設定說明。"));
-  };
-  save.addEventListener("click", async () => {
-    const url = urlIn.value.trim() || cfg?.url || "";
-    const key = keyIn.value.trim() || cfg?.key || "";
-    if (!validUrl(url)) return msg.replaceChildren(notice("warn", "網址要是 Apps Script 部署後的「網頁應用程式」網址：https://script.google.com/macros/s/…/exec"));
-    if (key.length < MIN_SECRET) return msg.replaceChildren(notice("warn", `密鑰至少 ${MIN_SECRET} 個字元（可以按「產生密鑰」）`));
-    if (!saveConfig(url, key)) return msg.replaceChildren(notice("warn", "這個瀏覽器不能儲存（可能是無痕模式）"));
-    msg.replaceChildren(loading("測試連線中…"));
-    try {
-      flash = await ping();
-    } catch (e) {
-      flash = notice("err", `已儲存，但測試失敗：${e.message}`);
-    }
-    document.dispatchEvent(new Event("refresh-request"));
-  });
-  test?.addEventListener("click", async () => {
-    msg.replaceChildren(loading("測試連線中…"));
-    try {
-      msg.replaceChildren(await ping());
-    } catch (e) {
-      msg.replaceChildren(notice("err", e.message));
-    }
-  });
-  clear?.addEventListener("click", () => {
-    clearConfig();
-    flash = notice("info", "已清除這台裝置的記帳連線");
-    document.dispatchEvent(new Event("refresh-request"));
-  });
-
-  return el("section", { class: "card" },
-    el("details", { class: "set-box", open: !cfg },
-      el("summary", {}, `⚙ 記帳連線：${cfg ? `已設定（密鑰 …${cfg.key.slice(-4)}）` : "未設定"}`),
-      el("p", { class: "tiny" }, "寫入走你自己部署、綁在帳本上的 Google Apps Script。網址與密鑰只存在這台裝置的瀏覽器，只送到 script.google.com；每台裝置要各自設定，清除瀏覽器資料就會不見。設定步驟：",
-        el("a", { href: DOC, target: "_blank", rel: "noopener noreferrer" }, "記帳連線設定說明 ↗"), "。"),
-      el("div", { class: "row" }, urlIn),
-      el("div", { class: "row" }, keyIn, gen),
-      el("div", { class: "row" }, save, test, clear)),
-    msg);
+  return el("section", { class: "card conn-row" },
+    el("span", { class: "small" }, `記帳連線：${cfg ? `已設定（密鑰 …${cfg.key.slice(-4)}）` : "未設定"}　`),
+    el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "ledger", "aria-haspopup": "dialog" }, cfg ? "到設定更換" : "到設定填寫"));
 }
 
 // ── 記一筆成交 ──
@@ -568,7 +520,7 @@ async function tradeCard() {
   showSync();
   showRecover();
   return card("記一筆成交",
-    !cfg && notice("warn", "先在上面的「記帳連線」貼上 Apps Script 網址與密鑰，才能寫入帳本。"),
+    !cfg && notice("warn", "先到「設定 → 資料連線」貼上 Apps Script 網址與密鑰，才能寫入帳本。"),
     syncBox, recover, form, result,
     el("details", { class: "set-box fix-box" },
       el("summary", {}, "記錯了？沖銷一筆"),
@@ -764,16 +716,16 @@ async function checkCard() {
     try {
       const r = await callLedger("reconcile");
       const bad = r.checks.filter((c) => c.level !== "ok").length;
-      out.replaceChildren(
+      out.replaceChildren(...[
         notice(bad ? "warn" : "info", el("strong", {}, bad ? `${bad} 條規則要看一下` : "✓ 7 條規則都符合"),
           el("div", { class: "small" }, `對帳時間 ${r.at}，讀的是「${r.ledger}」當下的資料（不是延遲約 5 分鐘的發布版本）。`)),
         el("ul", { class: "chk-list" }, r.checks.map((c) => el("li", { class: `chk chk-${c.level}` },
-          el("span", { class: "chk-mark", "aria-label": LEVEL[c.level][1] }, LEVEL[c.level][0]),
+          el("span", { class: "chk-mark", role: "img", "aria-label": LEVEL[c.level][1] }, LEVEL[c.level][0]),
           el("span", {}, el("strong", {}, `${c.id} ${c.title}`),
             c.items.length > 0 && el("ul", {}, c.items.slice(0, 20).map((x) => el("li", {}, x))),
             c.items.length > 20 && el("div", { class: "tiny" }, `還有 ${c.items.length - 20} 項沒列出`))))),
         r.us?.some((u) => u.diff) && notice("warn", "美股持倉和交易紀錄的股數不同（可能是配息再投入或在試算表改過）：",
-          r.us.filter((u) => u.diff).map((u) => `${u.code} 差 ${u.diff} 股（確認日 ${u.confirmed || "—"}）`).join("；")));
+          r.us.filter((u) => u.diff).map((u) => `${u.code} 差 ${u.diff} 股（確認日 ${u.confirmed || "—"}）`).join("；"))].filter(Boolean)); // 沒有美股差異時不放東西（直接傳 false 會在畫面尾端多出文字「false」）
     } catch (e) {
       out.replaceChildren(notice("err", isOldScript(e) ? OLD_SCRIPT : e.message));
     } finally {
@@ -783,7 +735,7 @@ async function checkCard() {
   const us = (holds || []).filter((h) => h.market === "us");
   return card("對帳",
     el("p", { class: "small" }, "照固定規則核對交易紀錄、持倉與資金：持倉股數＝交易紀錄買進減賣出、網站上次寫入後持倉有沒有在試算表改過、基準日前後的資金池欄位、台股交割金額算式、寫入紀錄和交易紀錄對得上、沖銷列成對、可用資金的買入賣出合計。只讀，不會改帳本。"),
-    !cfg && notice("warn", "對帳要先設定上面的「記帳連線」。"),
+    !cfg && notice("warn", "對帳要先到「設定 → 資料連線」設定記帳連線。"),
     el("div", { class: "row" }, btn), out,
     us.length > 0 && el("div", { class: "small us-box" },
       el("strong", {}, "美股在試算表維護"),
