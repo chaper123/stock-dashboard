@@ -618,12 +618,11 @@ async function calendarTabs() {
 async function macroCard() {
   const node = await usMacroCard();
   node.classList.add("hov", "macro");
-  // 總覽頁的兩張表沒有表頭：在這裡補給讀屏軟體（畫面排成格子，不顯示）
-  const heads = [["指數、殖利率與匯率", "名稱", "收盤", "漲跌"], ["美股持股與追蹤", "代號", "收盤", "漲跌"]];
+  // 總覽頁的兩張表沒有表頭：在這裡補給讀屏軟體（畫面排成格子，不顯示）；caption 由 market_cards.js 自己放，表頭接在它後面
+  const heads = [["名稱", "收盤", "漲跌"], ["代號", "收盤", "漲跌"]];
   node.querySelectorAll("table").forEach((table, i) => {
-    const [caption, ...cols] = heads[i] ?? heads[1];
-    table.prepend(el("caption", { class: "sr-only" }, caption),
-      el("thead", { class: "sr-only" }, el("tr", {}, cols.map((c) => el("th", { scope: "col" }, c)))));
+    table.querySelector(":scope > caption").after(
+      el("thead", { class: "sr-only" }, el("tr", {}, (heads[i] ?? heads[1]).map((c) => el("th", { scope: "col" }, c)))));
   });
   return node;
 }

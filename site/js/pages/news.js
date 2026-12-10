@@ -217,6 +217,7 @@ function top10Table(doc, hist) {
   const cmp = hist.dates.length > 1;
   const first = shortDate(hist.dates[0]);
   return el("div", { class: "table-wrap" }, el("table", { class: "nowrap" },
+    el("caption", { class: "sr-only" }, cmp ? `前十大持股與權重，另列跟 ${first} 比的權重與股數變化` : "前十大持股與權重"),
     el("thead", {}, el("tr", {}, el("th", {}, "前十大"), el("th", {}, "權重"),
       cmp && el("th", {}, `權重比 ${first}`), cmp && el("th", {}, `股數比 ${first}`))),
     el("tbody", {}, rows.map((r) => el("tr", {}, el("td", {}, r.name), el("td", {}, `${r.weight.toFixed(2)}%`),

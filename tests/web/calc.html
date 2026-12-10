@@ -8,7 +8,7 @@
 <p>頁面直接畫在下面，fetch 換成固定的假資料（不連網）。跑完把 localStorage 的值放回去。</p>
 <div id="view" class="fresh" style="width:1000px"></div>
 <script type="module">
-import { atest, eq, ok, report } from "./harness.js";
+import { atest, eq, ok, skip, report } from "./harness.js";
 
 const KEYS = ["piggy.seen", "life.ages", "motion", "fugle.key", "fugleKey"];
 const saved = KEYS.map((k) => [k, localStorage.getItem(k)]);
@@ -331,6 +331,19 @@ await atest("小豬撲滿的動態：換頁進場才長高；重新讀取、動�
   setMotion(false);
   await draw();
   eq([grows(), $$(".coin").length], [false, 0]);
+});
+
+await atest("裝滿一隻撲滿的煙火：16 顆粒子的 --dx／--dy 真的設上去（el() 的 style 物件處理自訂屬性）", async () => {
+  setMotion(true);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) skip("系統設了減少動態，煙火不會出現");
+  localStorage.setItem("piggy.seen", JSON.stringify({ trades: 1, bucket: 0 }));
+  await draw();
+  const bits = [...$$(".fw i")];
+  eq(bits.length, 16, "粒子數");
+  const dx = bits.map((b) => b.style.getPropertyValue("--dx")), dy = bits.map((b) => b.style.getPropertyValue("--dy"));
+  ok([...dx, ...dy].every((v) => /^-?\d+(\.\d+)?(e-?\d+)?px$/.test(v)), `沒有設上去或格式不對：${dx[0]}／${dy[0]}`);
+  eq(new Set(dx).size > 8 && new Set(dy).size > 8, true, "每顆的方向應該不同");
+  eq(bits[0].style.animationDelay, "0s", "一般的 style 屬性照舊（animationDelay）");
 });
 
 await atest("四捨五入後是 0 的差額寫「其中獲利 NT$0」", async () => {

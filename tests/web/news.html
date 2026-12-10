@@ -278,6 +278,10 @@ await atest("有 token：列出持股變化；畫面只有末四碼，token 只�
   ok(requests.every((r) => !r.url.includes(FAKE)), "token 放進網址了");
   const moves = $$("#inside .fund ul.moves b").slice(0, 3);
   ok(moves.length > 0, "沒有持股變化");
+  const tables = $$("#inside table");
+  ok(tables.length > 0, "沒有表格（前十大要在）");
+  eq(tables.filter((t) => !t.querySelector(":scope > caption")).length, 0, "有表格沒有 caption");
+  ok([...$$("#inside table caption")].some((c) => c.textContent.startsWith("前十大")), "前十大表的 caption");
   for (const b of moves) {
     ok(!b.classList.contains("up") && !b.classList.contains("down"), `${b.textContent} 上了紅綠`);
     eq(b.classList.contains("mv-new"), b.textContent.startsWith("新買"), b.textContent);

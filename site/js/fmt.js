@@ -107,7 +107,10 @@ export function el(tag, attrs = {}, ...children) {
     else if (k === "href") {
       const u = v.startsWith("#") ? v : safeUrl(v);
       if (u) node.setAttribute("href", u);
-    } else if (k === "style" && typeof v === "object") Object.assign(node.style, v);
+    } else if (k === "style" && typeof v === "object") {
+      // 「--xx」自訂屬性不能用 node.style["--xx"] = …（沒有效果），要走 setProperty；其他照舊
+      for (const [name, val] of Object.entries(v)) name.startsWith("--") ? node.style.setProperty(name, val) : (node.style[name] = val);
+    }
     else node.setAttribute(k, v === true ? "" : v);
   }
   append(node, children);

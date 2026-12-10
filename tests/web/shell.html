@@ -164,6 +164,8 @@ for (const [route, title] of Object.entries(PAGES)) {
     eq($$("h1").filter((h) => !h.closest(".md")).map((h) => h.id), ["page-title"]);
     if (changed) eq([doc().activeElement.id, win().scrollY], ["page-title", 0], "換頁焦點與捲回頂端");
     eq($$("#view > *").length, 1, "只留一個頁面容器");
+    // 每張 <table> 都要有 caption（讀屏軟體才念得出這張表是什麼）；報告全文 Markdown 裡的表由 md.js 的外框 aria-label 負責，K 線函式庫自己排版用的表不算
+    eq($$("#view table").filter((t) => !t.closest(".md, .tv-lightweight-charts") && !t.querySelector(":scope > caption")).map((t) => `${t.closest("section, .card, .route")?.querySelector("h2, h3")?.textContent ?? "?"}：${t.textContent.trim().slice(0, 20)}`), [], "沒有 caption 的表");
     const inSheet = !!$(`#more-sheet a[data-route="${route}"]`);
     eq([$("#more-btn").classList.contains("has-current"), $(".more-cur").textContent], [inSheet, inSheet ? title : ""], "「更多」");
   });

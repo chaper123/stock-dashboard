@@ -120,10 +120,10 @@ export async function usMacroCard() {
   const last = ds["macro/SPX"]?.last;
   return card("隔夜美股與總經",
     el("div", { class: "small muted" }, last ? `美國 ${shortDate(last)} 收盤` : ""),
-    el("div", { class: "table-wrap" }, el("table", {},
+    el("div", { class: "table-wrap" }, el("table", {}, el("caption", { class: "sr-only" }, "指數、殖利率與匯率"),
       el("tbody", {}, MACRO.map(([k, name]) => line(name, ds[k], k === "macro/TNX")), fxRow))),
     el("h3", {}, "美股持股與追蹤"),
-    el("div", { class: "table-wrap" }, el("table", {},
+    el("div", { class: "table-wrap" }, el("table", {}, el("caption", { class: "sr-only" }, "美股持股與追蹤"),
       el("tbody", {}, TRACK.us.map((c) => line(`${c}${held.has(c) ? "（持有）" : ""}`, ds[`us/${c}`]))))),
     el("p", { class: "tiny" }, "殖利率的漲跌是百分點差；其他是漲跌幅。"));
 }

@@ -782,7 +782,7 @@
   .alloc-big { font-size: 28px; }
   .gauge-box { width: 150px; }
   .dev { margin: 4px 0 0; }
-  .hold-head { display: grid; grid-template-columns: .8fr 1.1fr 1.1fr; gap: 8px; padding: 0 10px 2px; font-size: 11px; color: var(--ink-2); }
+  .hold-head { display: grid; grid-template-columns: .8fr 1.1fr 1.1fr; gap: 8px; padding: 0 10px 2px; font-size: 12px; color: var(--ink-2); }
   .hold-head span:first-child, .hold-head span:last-child { display: none; }
   .hold-row .c:not(:last-child) .k { display: none; }
   .v2 a.hold-row { grid-template-columns: .8fr 1.1fr 1.1fr; gap: 0 8px; padding: 5px 10px; margin-bottom: 5px; }
@@ -858,7 +858,7 @@
 .v2 .page-head { margin: 0 0 14px; }
 .v2 .page-head .sub { margin-top: 0; }
 /* 白字放在實心品牌色上（舊版用 --accent 當底，深色主題下白字對比不夠） */
-.v2 .btn.primary { background: var(--brand-solid); border-color: var(--brand-solid); color: var(--on-solid); }
+.v2 .btn.primary { background: var(--brand-solid); border-color: var(--brand-solid); color: var(--on-solid); min-height: var(--touch-min); } /* app.css 的 40px 在這裡蓋掉 */
 @media (hover: hover) { .v2 .btn.primary:hover { background: color-mix(in srgb, var(--brand-solid) 85%, #000); } }
 .v2 .station:not(.pending)::before { background: var(--brand-solid); color: var(--on-solid); }
 /* 短標籤（4～5 個字）不要被右邊的長數值擠成一個字一行 */
