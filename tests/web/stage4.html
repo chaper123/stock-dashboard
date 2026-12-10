@@ -619,7 +619,17 @@ function instrument() {
     nodes: doc().querySelectorAll("*").length });
 }
 const grown = (before, after) => Object.keys(before).filter((k) => after[k] > before[k]).map((k) => `${k} ${before[k]}→${after[k]}`);
-// 量基準前固定等 2 秒：要讓提示、指示器這些短計時器全部跑完，沒有單一條件可等（量完的比較改成等到成立）
+// 量基準前先等「安靜」：計時器、監聽、節點的數量連續 1 秒都沒變，提示、指示器這些短計時器就跑完了；最多等 6 秒
+// （以前固定 sleep(2000)，慢機器上不夠、快機器上白等；量完的比較另外用 eventually 等到成立）
+const quiet = async (count, still = 1000, cap = 6000) => {
+  const end = performance.now() + cap;
+  let last = JSON.stringify(count()), since = performance.now();
+  while (performance.now() < end && performance.now() - since < still) {
+    await sleep(100);
+    const now = JSON.stringify(count());
+    if (now !== last) [last, since] = [now, performance.now()];
+  }
+};
 const reloadOnce = async () => {
   doc().dispatchEvent(new (win().Event)("refresh-request")); // 收到的當下就掛 aria-busy
   await waitFor(() => !$("#view").hasAttribute("aria-busy"), "重讀完成");
@@ -630,7 +640,7 @@ await atest("資產：直接重讀 8 次，節點、監聽、計時器、ResizeO
   await load("#/assets", 1280);
   const count = instrument();
   for (let i = 0; i < 2; i++) await reloadOnce();
-  await sleep(2000);
+  await quiet(count);
   const before = count();
   for (let i = 0; i < 8; i++) await reloadOnce();
   await eventually(() => eq(grown(before, count()), [], "增加的項目"));
@@ -645,7 +655,7 @@ await atest("資產 ↔ 總覽來回 8 次，監聽、計時器、ResizeObserver
   };
   await round();
   await round();
-  await sleep(2000);
+  await quiet(count);
   const before = count();
   for (let i = 0; i < 8; i++) await round();
   await eventually(() => eq(grown(before, count()), [], "增加的項目"));
@@ -928,11 +938,10 @@ await atest("K 線：直接重讀 8 次，節點、監聽、計時器、ResizeOb
     await waitFor(chartDrawn, "重讀後畫好");
   };
   for (let i = 0; i < 2; i++) await once();
-  await sleep(2000);
+  await quiet(count);
   const before = count();
   for (let i = 0; i < 8; i++) await once();
-  await sleep(2000);
-  eq(grown(before, count()), [], "增加的項目");
+  await eventually(() => eq(grown(before, count()), [], "增加的項目"));
   eq($$("#view .k-chart").length, 1, "圖只有一張");
 });
 
@@ -949,11 +958,10 @@ await atest("K 線 ↔ 總覽來回 8 次，監聽、計時器、ResizeObserver�
   };
   await round();
   await round();
-  await sleep(2000);
+  await quiet(count);
   const before = count();
   for (let i = 0; i < 8; i++) await round();
-  await sleep(2000);
-  eq(grown(before, count()), [], "增加的項目");
+  await eventually(() => eq(grown(before, count()), [], "增加的項目"));
   eq(errors, [], "主控台錯誤");
 });
 
