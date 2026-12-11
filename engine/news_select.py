@@ -18,7 +18,7 @@ data 目錄裡要有（缺的會記在 missing，相關項目略過）：
   us_extra.json（TSM ADR 除息，market-data data/dividends/us_extra.json，格式同 us.json）、tw_2330_norm.csv（2330 日線，只在 2330 有除息事件時用）
   v4.2b 新增（2026-12-11）：ANT（Anthropic 已在那斯達克上市，輸出的 target 是 ANTHROPIC）進大幅變動；除息日的標的
   （TSM、2330、009816、00981A）的漲跌改用扣息後計算（輸出 ex_dividend，大幅變動用扣息後的數字）；台指期夜盤
-  tw_night（|漲跌| ≥ 2% 是必寫）；outlook（14 天內：ETF 除息日與最後買進日、台灣央行理監事會、FOMC；開會當天附下次日期）。
+  tw_night（|漲跌| ≥ 2% 是必寫；最後一列的 session_date 不是資料日前一個開盤日就當缺資料：missing 記「futures_tx_night.csv（夜盤過舊）」，tw_night 是 null）；outlook（14 天內：ETF 除息日與最後買進日、台灣央行理監事會、FOMC；開會當天附下次日期）。
 --holdings：帳本「持倉」分頁 get_values 的回傳（{"values": [[表頭…], [列…]]}），用「代號」與「股數（券商確認）」
   判斷持有（股數 > 0）。沒給時當作 009816、00981A 持有、美股都沒有持有。
 --since：時間窗起點（台北 ISO）；不給就是「前一個平日 08:40」。11:30 那次給當天 08:40，只看早上之後的新消息。
@@ -64,7 +64,6 @@ STOCK_MOVE = {"VOO": 2.0, "GOOGL": 5.0, "NVDA": 5.0, "TSLA": 5.0, "SPCX": 5.0, "
 MOVE_TARGET = {"ANT": "ANTHROPIC"}
 # 台指期夜盤漲跌門檻（%）；大幅變動歸 009816，其他相關 00981A
 TW_NIGHT_MOVE = 2.0
-TW_NIGHT_STALE_DAYS = 4   # 最後一場夜盤超過這麼多天就算舊資料（週五夜盤要到週一早上，差 3 天）
 # 除息日扣息：標的 → 價格檔；除息資料來自 tw_etf.json（009816、00981A）、tw_stock.json（2330）、TSM_DIV_FILE（TSM ADR）
 EX_DIV_PRICE = {"TSM": "macro_TSM.csv", "2330": "tw_2330_norm.csv", "009816": "tw_009816_norm.csv",
                 "00981A": "tw_00981A_norm.csv"}
@@ -315,9 +314,11 @@ def ex_dividend_info(data, divs, optional, missing):
     return out
 
 
-def tx_night(path, now, missing):
+def tx_night(path, now, missing, cal=None):
     """台指期夜盤最後一列（futures_tx_night.csv：date,session_date,contract,open,high,low,close,change,change_pct；
-    有表頭就照表頭名稱讀，沒有就照這個順序）。檔案沒有或讀不出來記進 missing。"""
+    有表頭就照表頭名稱讀，沒有就照這個順序）。檔案沒有或讀不出來記進 missing。
+    最後一列的 session_date 必須是資料日（now 的日期）前一個台股開盤日的夜盤（週一早上＝上週五晚上；休市日看
+    calendar.json 的 tw_market）；不是就當成缺資料：記進 missing「（夜盤過舊）」、回傳 None，不當成最新的寫。"""
     cols = ["date", "session_date", "contract", "open", "high", "low", "close", "change", "change_pct"]
     try:
         rows = [r for r in csv.reader(path.read_text(encoding="utf-8").splitlines()) if r]
@@ -330,7 +331,9 @@ def tx_night(path, now, missing):
     except (OSError, ValueError, KeyError, IndexError):
         missing.append(path.name)
         return None
-    out["stale"] = (now.date() - sd).days > TW_NIGHT_STALE_DAYS
+    if sd != prev_tw_trading_day(now.date(), cal or {}):
+        missing.append(path.name + "（夜盤過舊）")
+        return None
     return out
 
 
@@ -527,7 +530,7 @@ def select(data, now, per_target=8, holdings=None, since=None):
             + dividend_events(load_json(data / TSM_DIV_FILE, optional)))
     exdiv = ex_dividend_info(data, divs, optional, missing)
     adjusted = {e["symbol"]: e for e in exdiv if e["adjusted_change"] is not None}
-    night = tx_night(data / "futures_tx_night.csv", now, missing)
+    night = tx_night(data / "futures_tx_night.csv", now, missing, cal)
     if cal and "cbc" not in cal:
         missing.append("calendar.json（沒有 cbc）")
     focus = load_focus(holdings, missing)
@@ -590,7 +593,7 @@ def select(data, now, per_target=8, holdings=None, since=None):
                 must.append({"type": "big_move", "target": MOVE_TARGET.get(s, s), "symbol": s, "date": d,
                              "change": round(chg, 3), "unit": "%", "threshold": th}
                             | ({"ex_dividend": True, "raw_change": ex["raw_change"]} if ex else {}))
-    if night and not night["stale"] and abs(night["change_pct"]) >= TW_NIGHT_MOVE:
+    if night and abs(night["change_pct"]) >= TW_NIGHT_MOVE:
         must.append({"type": "big_move", "target": "009816", "symbol": "TX_NIGHT", "date": night["session_date"],
                      "change": round(night["change_pct"], 3), "unit": "%", "threshold": TW_NIGHT_MOVE,
                      "points": night["change"], "close": night["close"], "other_targets": ["00981A"]})
@@ -630,7 +633,7 @@ def select(data, now, per_target=8, holdings=None, since=None):
                                     "session": (intra or {}).get("session")} if intra else None,
                        "topics_generated": (tp or {}).get("generated_at_taipei"),
                        "ex_dividend_events": len(divs),
-                       "tw_night": {"session_date": night["session_date"], "stale": night["stale"]} if night else None},
+                       "tw_night": {"session_date": night["session_date"]} if night else None},
             "missing": sorted(set(missing)), "optional_missing": sorted(set(optional)), "focus": focus,
             "counts": counts, "filtered": filtered, "candidates": candidates, "must_cover": must, "agenda": ag,
             "highlight_slots": highlight_slots(must, ag, candidates, focus), "closure_hints": hints[:8],
@@ -661,7 +664,7 @@ def brief(out, n=5):
     L += ["", "【台指期夜盤】"]
     nt = out["tw_night"]
     L += ([f"- 夜盤 {nt['session_date']}（{nt['contract']}，交易日 {nt['date']}）收 {nt['close']:,.0f} 點（{nt['change']:+,.0f} 點、"
-           f"{nt['change_pct']:+.2f}%）" + ("｜資料過舊，不寫" if nt["stale"] else "")] if nt else ["- 未取得"])
+           f"{nt['change_pct']:+.2f}%）"]  if nt else ["- 未取得（沒有檔案或夜盤過舊）"])
     L += ["", "【除息日扣息後漲跌】（資料日是除息日的標的；大幅變動用扣息後的數字）"]
     L += [f"- {e['symbol']}｜資料日 {e['date']}｜配息 {e['cash'] if e['cash'] is not None else '未取得'}"
           + (f"｜參考價 {e['reference_price']}" if e["reference_price"] is not None else "")

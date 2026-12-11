@@ -443,7 +443,7 @@ def test_tw_night_big_move_and_files(data):
     write(data, "futures_tx_night.csv", night_row())
     out = ns.select(data, now)
     n = out["tw_night"]
-    assert (n["session_date"], n["close"], n["change"], n["stale"]) == ("2026-12-10", 37695.0, -1273.0, False)
+    assert (n["session_date"], n["close"], n["change"]) == ("2026-12-10", 37695.0, -1273.0)
     m = big_moves(out)["TX_NIGHT"]
     assert m["target"] == "009816" and m["other_targets"] == ["00981A"] and m["change"] == -3.27 and m["points"] == -1273.0
     slot = next(s for s in out["highlight_slots"] if s.get("ref", {}).get("symbol") == "TX_NIGHT")
@@ -458,12 +458,30 @@ def test_tw_night_big_move_and_files(data):
 
 
 def test_tw_night_stale_and_missing(data):
-    now = dt.datetime(2026, 12, 14, 8, 40, tzinfo=TPE)                           # 週一：週五夜盤（差 3 天）還算新
+    now = dt.datetime(2026, 12, 14, 8, 40, tzinfo=TPE)                           # 週一：要看到上週五（12/11）晚上那場
     write(data, "futures_tx_night.csv", night_row(session="2026-12-11", date="2026-12-12"))
-    assert not ns.select(data, now)["tw_night"]["stale"] and "TX_NIGHT" in big_moves(ns.select(data, now))
-    write(data, "futures_tx_night.csv", night_row(session="2026-12-08", date="2026-12-09"))
     out = ns.select(data, now)
-    assert out["tw_night"]["stale"] and "TX_NIGHT" not in big_moves(out) and "資料過舊" in ns.brief(out)
+    assert out["tw_night"]["session_date"] == "2026-12-11" and "TX_NIGHT" in big_moves(out)
+    assert not any("夜盤過舊" in m for m in out["missing"])
+    # 最後一列是舊的（週四晚上那場）：當成缺資料，不輸出 tw_night、不產生 big_move，missing 記「夜盤過舊」
+    write(data, "futures_tx_night.csv", night_row(session="2026-12-10", date="2026-12-11"))
+    out = ns.select(data, now)
+    assert out["tw_night"] is None and "TX_NIGHT" not in big_moves(out)
+    assert "futures_tx_night.csv（夜盤過舊）" in out["missing"]
+    assert "未取得" in ns.brief(out) and all(s.get("ref", {}).get("symbol") != "TX_NIGHT" for s in out["highlight_slots"])
+    # 平日早上：前一天晚上的場次才算新（只差一天的舊檔也不行）
+    now = dt.datetime(2026, 12, 11, 8, 40, tzinfo=TPE)
+    write(data, "futures_tx_night.csv", night_row(session="2026-12-09", date="2026-12-10"))
+    out = ns.select(data, now)
+    assert out["tw_night"] is None and "futures_tx_night.csv（夜盤過舊）" in out["missing"]
+    write(data, "futures_tx_night.csv", night_row(session="2026-12-10", date="2026-12-11"))
+    assert ns.select(data, now)["tw_night"]["session_date"] == "2026-12-10"
+    # 休市日照 calendar.json 的 tw_market：12/10 休市，12/11 早上要看 12/09 晚上那場
+    write(data, "calendar.json", json.dumps({"tw_market": {"closed": ["2026-12-10"]}}))
+    assert ns.select(data, now)["tw_night"] is None
+    write(data, "futures_tx_night.csv", night_row(session="2026-12-09", date="2026-12-10"))
+    assert ns.select(data, now)["tw_night"]["session_date"] == "2026-12-09"
+    # 讀不出來
     write(data, "futures_tx_night.csv", "garbage\n")
     out = ns.select(data, now)
     assert out["tw_night"] is None and "futures_tx_night.csv" in out["missing"]
