@@ -90,6 +90,7 @@ def test_window_start_skips_weekend():
 def test_targets_without_00411a():
     assert "00411A" not in ns.TARGETS and "00411A" not in ns.STOCK_MOVE and "00411A" not in ns.INTRADAY_MOVE
     assert ns.TARGETS == ("VOO", "GOOGL", "NVDA", "TSLA", "SPCX", "AAPL", "ANTHROPIC", "OPENAI", "009816", "00981A", "總經")
+    assert "ANT" not in ns.TARGETS and "ANT" not in ns.US     # ANT 只是行情代號，標的名稱仍是 ANTHROPIC
 
 
 def test_mapping_rules(data):
@@ -137,7 +138,9 @@ def test_missing_and_optional_files(data):
     out = ns.select(data, NOW)
     assert "fed.json" in out["missing"]
     assert "macro_DXY.csv" in out["missing"]  # 沒放的檔案也列出
-    assert set(out["optional_missing"]) == {"intraday.json", "topics.json", "tw_etf.json"}
+    assert set(out["optional_missing"]) == {"intraday.json", "topics.json", "tw_etf.json", "tw_stock.json",
+                                            ns.TSM_DIV_FILE}
+    assert {"us_ANT.csv", "futures_tx_night.csv", "calendar.json（沒有 cbc）"} <= set(out["missing"])  # v4.2b 新檔
     assert "00411A.json" not in out["missing"]
     assert out["topics"] == {"generated_at_taipei": None, "top": [], "rising_terms": []}
 
@@ -317,7 +320,9 @@ def test_cli_brief_and_out(data, tmp_path):
     assert "【Anthropic】" in text and "【OpenAI】" in text and "00411A" not in text and "買區" not in text
     full = json.loads(out_file.read_text(encoding="utf-8"))
     assert set(full) == {"window", "inputs", "missing", "optional_missing", "focus", "counts", "filtered", "candidates",
-                         "must_cover", "agenda", "highlight_slots", "closure_hints", "topics"}
+                         "must_cover", "agenda", "highlight_slots", "closure_hints", "topics",
+                         "ex_dividend", "tw_night", "outlook"}
+    assert "【台指期夜盤】" in text and "【除息日扣息後漲跌】" in text and "【展望（14 天內）】" in text
 
 
 def test_cli_default_window_without_holdings(data):
@@ -327,3 +332,208 @@ def test_cli_default_window_without_holdings(data):
     text = p.stdout.decode("utf-8").replace(chr(13) + chr(10), chr(10))  # Windows 的 print 是 CRLF
     assert text.startswith("時間窗 2026-10-22T08:40+08:00 ～ 2026-10-23T08:40+08:00\n")
     assert "【必寫事項】" in text and "【NVDA】" in text and "big_move" in text and "預設（未提供帳本持倉" in text
+
+
+# ---------- v4.2b：ANT、除息日扣息、台指期夜盤、展望 ----------
+def write(data, name, text):
+    (data / name).write_text(text, encoding="utf-8")
+
+
+def big_moves(out):
+    return {m["symbol"]: m for m in out["must_cover"] if m["type"] == "big_move"}
+
+
+def test_ant_big_move_uses_anthropic_target(data):
+    write(data, "us_ANT.csv", bars([("2026-10-21", 100.0), ("2026-10-22", 93.0)]))      # −7%：超過 5% 門檻
+    out = ns.select(data, NOW)
+    m = big_moves(out)["ANT"]
+    assert m["target"] == "ANTHROPIC" and m["change"] == pytest.approx(-7.0, abs=0.01) and m["threshold"] == 5.0
+    assert "ANT" not in out["counts"] and "us_ANT.csv" not in out["missing"]
+    slot = next(s for s in out["highlight_slots"] if s.get("ref", {}).get("symbol") == "ANT")
+    assert slot["targets"] == ["ANTHROPIC"] and slot["weight"] == 1
+    write(data, "us_ANT.csv", bars([("2026-10-21", 100.0), ("2026-10-22", 96.0)]))      # −4%：不到門檻
+    assert "ANT" not in big_moves(ns.select(data, NOW))
+
+
+def test_ant_file_missing_goes_to_missing_not_error(data):
+    out = ns.select(data, NOW)
+    assert "us_ANT.csv" in out["missing"] and "ANT" not in big_moves(out)
+
+
+ETF_SHAPE = {"generated_at_taipei": "2026-10-23 06:15", "etfs": {
+    "009816": {"events": [], "last": None, "next": None},
+    "00981A": {"events": [{"ex_date": "2026-10-22", "pay_date": None, "cash": 0.5, "year": "115"}],
+               "last": {"ex_date": "2026-10-22", "pay_date": None, "cash": 0.5, "year": "115"}, "next": None}}}
+
+
+def test_dividend_events_reads_market_data_shape():
+    ev = ns.dividend_events(ETF_SHAPE)
+    assert {(c, d, a) for c, d, a, _, _ in ev} == {("00981A", "2026-10-22", 0.5)}      # cash 欄也認；events 與 last 重複
+    ref = {"stocks": {"2330": {"events": [{"ex_date": "2026-12-10", "cash": 7, "reference_price": 2112.99}]}}}
+    assert ns.dividend_events(ref) == [("2330", "2026-12-10", 7, None, 2112.99)]
+    assert ns.dividend_events({"symbols": {"TSM": {"events": [{"ex_date": "2026-12-10", "cash": 1.06}]}}}) == [
+        ("TSM", "2026-12-10", 1.06, None, None)]
+
+
+def test_ex_dividend_tsm_adr_adjusts_and_flags_big_move(data):
+    write(data, "macro_TSM.csv", bars([("2026-12-09", 341.43), ("2026-12-10", 324.26)]))
+    write(data, ns.TSM_DIV_FILE, json.dumps({"symbols": {"TSM": {"events": [{"ex_date": "2026-12-10", "cash": 1.06}]}}}))
+    out = ns.select(data, dt.datetime(2026, 12, 11, 8, 40, tzinfo=TPE))
+    e = {x["symbol"]: x for x in out["ex_dividend"]}["TSM"]
+    assert e["basis"] == "prev_close_minus_cash" and e["cash"] == 1.06 and e["reference_price"] is None
+    assert e["raw_change"] == pytest.approx(-5.029, abs=0.001) and e["adjusted_change"] == pytest.approx(-4.733, abs=0.001)
+    m = big_moves(out)["TSM"]
+    assert m["change"] == pytest.approx(-4.733, abs=0.001) and m["ex_dividend"] is True
+    assert m["raw_change"] == pytest.approx(-5.029, abs=0.001) and m["target"] == "009816"
+
+
+def test_ex_dividend_adjustment_can_remove_big_move(data):
+    write(data, "macro_TSM.csv", bars([("2026-10-21", 100.0), ("2026-10-22", 96.5)]))      # 原始 −3.5%（超過 3%）
+    write(data, ns.TSM_DIV_FILE, json.dumps({"symbols": {"TSM": {"events": [{"ex_date": "2026-10-22", "cash": 1.0}]}}}))
+    out = ns.select(data, NOW)
+    assert "TSM" not in big_moves(out)                          # 扣息後 −2.53%，不到門檻
+    assert out["ex_dividend"][0]["adjusted_change"] == pytest.approx(-2.525, abs=0.001)
+    write(data, ns.TSM_DIV_FILE, json.dumps({"symbols": {"TSM": {"events": [{"ex_date": "2026-10-21", "cash": 1.0}]}}}))
+    out = ns.select(data, NOW)
+    assert out["ex_dividend"] == [] and big_moves(out)["TSM"]["change"] == pytest.approx(-3.5, abs=0.001)  # 資料日不是除息日
+
+
+def test_ex_dividend_2330_reference_price_and_no_big_move(data):
+    write(data, "tw_2330_norm.csv", bars([("2026-12-09", 2120.0), ("2026-12-10", 2110.0)]))
+    write(data, "tw_stock.json", json.dumps({"stocks": {"2330": {"events": [
+        {"ex_date": "2026-12-10", "cash": 7, "reference_price": 2112.99}]}}}))
+    out = ns.select(data, dt.datetime(2026, 12, 11, 8, 40, tzinfo=TPE))
+    e = out["ex_dividend"][0]
+    assert (e["symbol"], e["basis"], e["adjusted_prev"]) == ("2330", "reference_price", 2112.99)
+    assert e["raw_change"] == pytest.approx(-0.472, abs=0.001) and e["adjusted_change"] == pytest.approx(-0.142, abs=0.001)
+    assert "2330" not in big_moves(out)
+    write(data, "tw_2330_norm.csv", bars([("2026-12-09", 2120.0), ("2026-12-10", 1900.0)]))   # 大跌也不進 big_move
+    out = ns.select(data, dt.datetime(2026, 12, 11, 8, 40, tzinfo=TPE))
+    assert out["ex_dividend"][0]["symbol"] == "2330" and "2330" not in big_moves(out)
+
+
+def test_ex_dividend_etf_without_amount_keeps_raw_change(data):
+    write(data, "tw_00981A_norm.csv", bars([("2026-10-21", 10.0), ("2026-10-22", 9.5)]))      # −5%
+    write(data, "tw_etf.json", json.dumps({"etfs": {"00981A": {"events": [
+        {"ex_date": "2026-10-22", "pay_date": None, "cash": None, "reference_price": None}]}}}))
+    out = ns.select(data, NOW)
+    e = out["ex_dividend"][0]
+    assert e["symbol"] == "00981A" and e["adjusted_change"] is None and e["basis"] is None and e["raw_change"] == -5.0
+    m = big_moves(out)["00981A"]
+    assert m["change"] == -5.0 and "ex_dividend" not in m       # 沒有金額就不能調整：照原始漲跌
+    assert "未取得" in ns.brief(out)
+
+
+def test_ex_dividend_etf_reference_price_preferred(data):
+    write(data, "tw_009816_norm.csv", bars([("2026-10-21", 14.0), ("2026-10-22", 13.0)]))     # 原始 −7.14%
+    write(data, "tw_etf.json", json.dumps({"etfs": {"009816": {"events": [
+        {"ex_date": "2026-10-22", "cash": 0.5, "reference_price": 13.4}]}}}))
+    out = ns.select(data, NOW)
+    e = out["ex_dividend"][0]
+    assert e["basis"] == "reference_price" and e["adjusted_change"] == pytest.approx(-2.985, abs=0.001)
+    assert "009816" not in big_moves(out)                       # 扣息後 −2.99%，不到 3%
+
+
+def night_row(session="2026-12-10", date="2026-12-11", close=37695.0, change=-1273.0, pct=-3.27):
+    return f"{date},{session},TX202612,38900,39000,37500,{close},{change},{pct}\n"
+
+
+def test_tw_night_big_move_and_files(data):
+    now = dt.datetime(2026, 12, 11, 8, 40, tzinfo=TPE)
+    write(data, "futures_tx_night.csv", night_row())
+    out = ns.select(data, now)
+    n = out["tw_night"]
+    assert (n["session_date"], n["close"], n["change"], n["stale"]) == ("2026-12-10", 37695.0, -1273.0, False)
+    m = big_moves(out)["TX_NIGHT"]
+    assert m["target"] == "009816" and m["other_targets"] == ["00981A"] and m["change"] == -3.27 and m["points"] == -1273.0
+    slot = next(s for s in out["highlight_slots"] if s.get("ref", {}).get("symbol") == "TX_NIGHT")
+    assert slot["targets"] == ["009816", "00981A"] and slot["priority"] == 1
+    assert "futures_tx_night.csv" not in out["missing"] and "收 37,695 點（-1,273 點、-3.27%）" in ns.brief(out)
+    # 有表頭也能讀；只看最後一列；剛好 2% 算
+    head = "date,session_date,contract,open,high,low,close,change,change_pct\n"
+    write(data, "futures_tx_night.csv", head + night_row(pct=-0.5, change=-190.0) + night_row(pct=2.0, change=700.0))
+    assert big_moves(ns.select(data, now))["TX_NIGHT"]["change"] == 2.0
+    write(data, "futures_tx_night.csv", head + night_row(pct=1.99, change=700.0))
+    assert "TX_NIGHT" not in big_moves(ns.select(data, now))
+
+
+def test_tw_night_stale_and_missing(data):
+    now = dt.datetime(2026, 12, 14, 8, 40, tzinfo=TPE)                           # 週一：週五夜盤（差 3 天）還算新
+    write(data, "futures_tx_night.csv", night_row(session="2026-12-11", date="2026-12-12"))
+    assert not ns.select(data, now)["tw_night"]["stale"] and "TX_NIGHT" in big_moves(ns.select(data, now))
+    write(data, "futures_tx_night.csv", night_row(session="2026-12-08", date="2026-12-09"))
+    out = ns.select(data, now)
+    assert out["tw_night"]["stale"] and "TX_NIGHT" not in big_moves(out) and "資料過舊" in ns.brief(out)
+    write(data, "futures_tx_night.csv", "garbage\n")
+    out = ns.select(data, now)
+    assert out["tw_night"] is None and "futures_tx_night.csv" in out["missing"]
+
+
+CAL = {"tw_market": {"closed": ["2026-12-15", "2026-12-25"]},
+       "cbc": {"dates": ["2026-12-17", "2027-03-18"], "url": "https://www.cbc.gov.tw/"},
+       "fomc": [{"start": "2026-12-08", "end": "2026-12-09"}, {"start": "2027-01-26", "end": "2027-01-27"}]}
+NOW_1211 = dt.datetime(2026, 12, 11, 8, 40, tzinfo=TPE)
+
+
+def test_outlook_etf_last_buy_cbc_and_fomc():
+    divs = ns.dividend_events({"etfs": {"00981A": {"events": [{"ex_date": "2026-12-16", "pay_date": None, "cash": None}],
+                                                   "next": {"ex_date": "2026-12-16", "cash": None}},
+                                        "009816": {"events": [{"ex_date": "2026-12-30", "cash": 0.2}]}}})
+    out = ns.outlook(CAL, NOW_1211, divs, ns.window_start(NOW_1211))
+    assert [(o["date"], o["type"], o["symbol"]) for o in out] == [
+        ("2026-12-14", "last_buy", "00981A"),                # 除息日 12/16 前一天 12/15 休市 → 往前到 12/14
+        ("2026-12-16", "ex_dividend", "00981A"), ("2026-12-17", "cbc", "央行理監事會")]   # 12/09 FOMC 決議（台北 12/10 03:00）在時間窗前
+    assert out[0]["ex_date"] == "2026-12-16" and out[0]["targets"] == ["00981A"] and out[0]["days_ahead"] == 3
+    assert out[2]["days_ahead"] == 6 and "next_meeting" not in out[2]                  # 不是開會當天：不附下次日期
+    assert not any(o["symbol"] == "009816" for o in out)                              # 12/30 超過 14 天
+
+
+def test_outlook_last_buy_skips_weekend_and_holiday():
+    cal = {"tw_market": {"closed": ["2026-12-25"]}}
+    friday = ns.dividend_events({"etfs": {"009816": {"events": [{"ex_date": "2026-12-14", "cash": 0.2}]}}})   # 週一除息
+    out = ns.outlook(cal, NOW_1211, friday, ns.window_start(NOW_1211))
+    assert [(o["date"], o["type"]) for o in out] == [("2026-12-11", "last_buy"), ("2026-12-14", "ex_dividend")]
+    xmas = ns.dividend_events({"etfs": {"009816": {"events": [{"ex_date": "2026-12-28", "cash": 0.2}]}}})     # 12/25 休市
+    out = ns.outlook(cal, dt.datetime(2026, 12, 20, 8, 40, tzinfo=TPE), xmas, ns.window_start(NOW_1211))
+    assert [o["date"] for o in out if o["type"] == "last_buy"] == ["2026-12-24"]
+
+
+def test_outlook_meeting_day_carries_next_meeting():
+    # FOMC：12/09 決議在台北 12/10 03:00。12/09 晚上還沒決議、12/10 早上已決議，兩次都附下一次（決議日）
+    for now, decided in ((dt.datetime(2026, 12, 9, 20, 0, tzinfo=TPE), False), (dt.datetime(2026, 12, 10, 8, 40, tzinfo=TPE), True)):
+        out = ns.outlook(CAL, now, [], ns.window_start(now))
+        f = next(o for o in out if o["type"] == "fomc")
+        assert f["decided"] is decided and f["next_meeting"] == "2027-01-27" and f["when_taipei"] == "2026-12-10 03:00"
+    # 央行：12/17 當天附下次（2027-03-18）；下次還沒公布時是 None
+    now = dt.datetime(2026, 12, 17, 8, 40, tzinfo=TPE)
+    c = next(o for o in ns.outlook(CAL, now, [], ns.window_start(now)) if o["type"] == "cbc")
+    assert c["days_ahead"] == 0 and c["next_meeting"] == "2027-03-18"
+    one = dict(CAL, cbc=["2026-12-17"])
+    c = next(o for o in ns.outlook(one, now, [], ns.window_start(now)) if o["type"] == "cbc")
+    assert "next_meeting" in c and c["next_meeting"] is None
+
+
+def test_cal_dates_accepts_common_shapes():
+    d = [dt.date(2026, 12, 17), dt.date(2027, 3, 18)]
+    assert ns.cal_dates({"dates": ["2027-03-18", "2026-12-17"]}) == d
+    assert ns.cal_dates(["2026-12-17", {"date": "2027-03-18"}, "bad", None]) == d
+    assert ns.cal_dates({"meetings": [{"date": "2026-12-17"}, {"end": "2027-03-18"}]}) == d
+    assert ns.cal_dates(None) == [] and ns.cal_dates({"status": "未取得"}) == []
+
+
+def test_agenda_fomc_carries_next_meeting(data):
+    cal = json.loads((data / "calendar.json").read_text(encoding="utf-8"))
+    cal["fomc"] = [{"start": "2026-10-22", "end": "2026-10-23"}, {"start": "2026-12-08", "end": "2026-12-09"}]
+    write(data, "calendar.json", json.dumps(cal))
+    ag = {a["symbol"]: a for a in ns.select(data, NOW)["agenda"]}
+    assert ag["FOMC"]["next_meeting"] == "2026-12-09" and "下次會議決議日 2026-12-09" in ag["FOMC"]["note"]
+
+
+def test_outlook_in_select_and_brief_when_new_files_missing(data):
+    out = ns.select(data, NOW)                                       # fixture 沒有 cbc、夜盤、新除息檔：不能失敗
+    assert out["outlook"] == [] and out["tw_night"] is None and out["ex_dividend"] == []
+    text = ns.brief(out)
+    assert "【台指期夜盤】\n- 未取得" in text and "【展望（14 天內）】\n- 無" in text
+    write(data, "calendar.json", json.dumps({"cbc": {"dates": ["2026-10-29"]}}))
+    out = ns.select(data, NOW)
+    assert [o["type"] for o in out["outlook"]] == ["cbc"] and "calendar.json（沒有 cbc）" not in out["missing"]

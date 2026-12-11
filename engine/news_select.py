@@ -9,10 +9,16 @@
   python3 engine/news_select.py --data data [--now 2026-10-26T08:40+08:00] [--per-target 8] > candidates.json
 data 目錄裡要有（缺的會記在 missing，相關項目略過）：
   headlines.json、fed.json、calendar.json、00981A.json、
-  macro_<SPX|IXIC|SOX|VIX|TNX|DXY|GOLD|WTI|TSM>.csv、us_<VOO|GOOGL|NVDA|TSLA|SPCX|AAPL>.csv、
-  tw_<009816|00981A>_norm.csv（日線：date,volume,open,high,low,close，無表頭）
+  macro_<SPX|IXIC|SOX|VIX|TNX|DXY|GOLD|WTI|TSM>.csv、us_<VOO|GOOGL|NVDA|TSLA|SPCX|AAPL|ANT>.csv、
+  tw_<009816|00981A>_norm.csv（日線：date,volume,open,high,low,close，無表頭）、
+  futures_tx_night.csv（台指期夜盤，market-data 的 data/futures/tx_night.csv：date,session_date,contract,open,high,
+  low,close,change,change_pct；有沒有表頭都接受）、calendar.json 裡的 cbc（台灣央行理監事會日期）
   可以沒有（沒有就略過，記在 optional_missing）：intraday.json（台股盤中快照）、topics.json（市場話題）、
-  tw_etf.json（ETF 除息日，market-data 的 data/dividends/tw_etf.json）
+  tw_etf.json（ETF 除息日，market-data 的 data/dividends/tw_etf.json）、tw_stock.json（2330 除息，data/dividends/tw_stock.json）、
+  adr_dividends.json（TSM ADR 除息，檔名是暫定的，見 TSM_DIV_FILE）、tw_2330_norm.csv（2330 日線，只在 2330 有除息事件時用）
+  v4.2b 新增（2026-12-11）：ANT（Anthropic 已在那斯達克上市，輸出的 target 是 ANTHROPIC）進大幅變動；除息日的標的
+  （TSM、2330、009816、00981A）的漲跌改用扣息後計算（輸出 ex_dividend，大幅變動用扣息後的數字）；台指期夜盤
+  tw_night（|漲跌| ≥ 2% 是必寫）；outlook（14 天內：ETF 除息日與最後買進日、台灣央行理監事會、FOMC；開會當天附下次日期）。
 --holdings：帳本「持倉」分頁 get_values 的回傳（{"values": [[表頭…], [列…]]}），用「代號」與「股數（券商確認）」
   判斷持有（股數 > 0）。沒給時當作 009816、00981A 持有、美股都沒有持有。
 --since：時間窗起點（台北 ISO）；不給就是「前一個平日 08:40」。11:30 那次給當天 08:40，只看早上之後的新消息。
@@ -22,7 +28,7 @@ data 目錄裡要有（缺的會記在 missing，相關項目略過）：
   總經＝1，但今晚的 FOMC、CPI 排程事件＝2。
   Anthropic、OpenAI 是虛擬標的：對應 headlines 的 symbols "ANTHROPIC"、"OPENAI"，沒有時用標題關鍵字。
 輸出（JSON）：window、inputs、missing、optional_missing、focus、counts、filtered、candidates、must_cover、agenda、
-  highlight_slots、closure_hints、topics。
+  highlight_slots、closure_hints、topics、ex_dividend、tw_night、outlook。
 """
 import argparse
 import csv
@@ -53,7 +59,18 @@ DEFAULT_HELD = TW
 MACRO_MOVE = {"SPX": 2.0, "IXIC": 2.0, "SOX": 3.0, "VIX": 15.0, "TNX": 0.15, "DXY": 1.0,
               "GOLD": 2.5, "WTI": 4.0, "TSM": 3.0}
 STOCK_MOVE = {"VOO": 2.0, "GOOGL": 5.0, "NVDA": 5.0, "TSLA": 5.0, "SPCX": 5.0, "AAPL": 5.0,
-              "009816": 3.0, "00981A": 3.0}
+              "ANT": 5.0, "009816": 3.0, "00981A": 3.0}
+# 行情代號 ≠ 標的名稱的：ANT（Anthropic 2026/11/19 上市）讀 us_ANT.csv，輸出的 target 用現有的虛擬標的 ANTHROPIC
+MOVE_TARGET = {"ANT": "ANTHROPIC"}
+# 台指期夜盤漲跌門檻（%）；大幅變動歸 009816，其他相關 00981A
+TW_NIGHT_MOVE = 2.0
+TW_NIGHT_STALE_DAYS = 4   # 最後一場夜盤超過這麼多天就算舊資料（週五夜盤要到週一早上，差 3 天）
+# 除息日扣息：標的 → 價格檔；除息資料來自 tw_etf.json（009816、00981A）、tw_stock.json（2330）、TSM_DIV_FILE（TSM ADR）
+EX_DIV_PRICE = {"TSM": "macro_TSM.csv", "2330": "tw_2330_norm.csv", "009816": "tw_009816_norm.csv",
+                "00981A": "tw_00981A_norm.csv"}
+DIV_CODES = TW + ("2330", "TSM")
+TSM_DIV_FILE = "adr_dividends.json"   # 暫定檔名：market-data 補 TSM ADR 配息時定案後只改這一行與提示詞的下載清單
+OUTLOOK_DAYS = 14    # 展望：14 天內已排定的事（ETF 除息日與最後買進日、台灣央行理監事會、FOMC）
 # 台股盤中相對昨收的變動門檻（%）：兩檔 ETF 沿用 STOCK_MOVE，加權指數 2%
 INTRADAY_MOVE = {"009816": STOCK_MOVE["009816"], "00981A": STOCK_MOVE["00981A"], "TAIEX": 2.0}
 EX_DIV_DAYS = 7      # 除息日在今天起 7 天內就列進 agenda
@@ -245,8 +262,10 @@ def first(d, *keys):
 
 
 def dividend_events(obj, code=None):
-    """從除息檔找出 (代號, 除息日, 每單位金額, 發放日)。格式以 market-data 為準，這裡接受常見的幾種：
-    清單裡每筆有 code／stock_id／symbol 與 ex_date／ex_dividend_date／date；或用代號當鍵（值是清單或一筆）。"""
+    """從除息檔找出 (代號, 除息日, 每單位金額, 發放日, 參考價)。格式以 market-data 為準，這裡接受常見的幾種：
+    清單裡每筆有 code／stock_id／symbol 與 ex_date／ex_dividend_date／date；或用代號當鍵（值是清單或一筆）。
+    金額欄接受 cash（market-data 的 tw_etf.json）、amount 等；參考價是 reference_price（證交所除息參考價，可能沒有）。
+    代號只認 TW 兩檔 ETF、2330、TSM（DIV_CODES）；同一筆事件可能在 events、last、next 重複出現，呼叫端自己去重。"""
     out = []
     if isinstance(obj, list):
         for x in obj:
@@ -257,12 +276,125 @@ def dividend_events(obj, code=None):
         if d is None and c is not None and first(obj, "amount", "cash_dividend", "dividend") is not None:
             d = first(obj, "date")
         if c is not None and isinstance(d, str) and re.match(r"\d{4}-\d{2}-\d{2}", d):
-            out.append((str(c), d[:10], first(obj, "amount", "cash_dividend", "dividend", "per_unit"),
-                        first(obj, "pay_date", "payment_date", "paid_date")))
+            out.append((str(c), d[:10], first(obj, "amount", "cash", "cash_dividend", "dividend", "per_unit"),
+                        first(obj, "pay_date", "payment_date", "paid_date"),
+                        first(obj, "reference_price", "ref_price")))
         for k, v in obj.items():
             if isinstance(v, (list, dict)):
-                out += dividend_events(v, k if k in TW else c)
+                out += dividend_events(v, k if k in DIV_CODES else c)
     return out
+
+
+def ex_dividend_info(data, divs, optional, missing):
+    """資料日（價格檔最後一列）剛好是除息日的標的：漲跌改用「前收 − 配息」（有證交所參考價就用參考價）重算。
+    只看 EX_DIV_PRICE 的四個標的。沒有配息金額也沒有參考價時不調整（adjusted_change 是 None），照樣列出來。"""
+    out = []
+    for s, f in EX_DIV_PRICE.items():
+        evs = [e for e in divs if e[0] == s]
+        if not evs:
+            continue
+        r = last_two(data / f, missing if s != "2330" else optional)
+        if not r:
+            continue
+        prev, d, last = r
+        hit = sorted((e for e in evs if e[1] == d), key=lambda e: (num(e[2]) is None, num(e[4]) is None))
+        if not hit:
+            continue
+        _, _, cash, _, ref = hit[0]
+        cash, ref = num(cash), num(ref)
+        if ref is not None and ref > 0:
+            base, basis = ref, "reference_price"
+        elif cash is not None and cash > 0 and prev - cash > 0:
+            base, basis = prev - cash, "prev_close_minus_cash"
+        else:
+            base, basis = None, None
+        out.append({"symbol": s, "date": d, "cash": cash, "reference_price": ref, "prev_close": round(prev, 4),
+                    "last_close": round(last, 4), "adjusted_prev": round(base, 4) if base is not None else None, "basis": basis,
+                    "raw_change": round(pct(prev, last), 3),
+                    "adjusted_change": round(pct(base, last), 3) if base is not None else None, "unit": "%"})
+    return out
+
+
+def tx_night(path, now, missing):
+    """台指期夜盤最後一列（futures_tx_night.csv：date,session_date,contract,open,high,low,close,change,change_pct；
+    有表頭就照表頭名稱讀，沒有就照這個順序）。檔案沒有或讀不出來記進 missing。"""
+    cols = ["date", "session_date", "contract", "open", "high", "low", "close", "change", "change_pct"]
+    try:
+        rows = [r for r in csv.reader(path.read_text(encoding="utf-8").splitlines()) if r]
+        if rows and not re.match(r"\d{4}-\d{2}-\d{2}", rows[0][0].strip()):
+            cols, rows = [c.strip() for c in rows[0]], rows[1:]
+        row = dict(zip(cols, rows[-1]))
+        sd = dt.date.fromisoformat(row["session_date"].strip()[:10])
+        out = {"date": row["date"].strip()[:10], "session_date": sd.isoformat(), "contract": row.get("contract", "").strip(),
+               **{k: float(row[k]) for k in ("open", "high", "low", "close", "change", "change_pct")}}
+    except (OSError, ValueError, KeyError, IndexError):
+        missing.append(path.name)
+        return None
+    out["stale"] = (now.date() - sd).days > TW_NIGHT_STALE_DAYS
+    return out
+
+
+def cal_dates(x):
+    """行事曆裡的日期清單（台灣央行 cbc 用）：接受 {"dates": [...]}、{"meetings": [...]}、直接是清單；
+    每筆是 "YYYY-MM-DD" 或有 date／end 的 dict。回傳排序後的 date 清單。"""
+    if isinstance(x, dict):
+        x = first(x, "dates", "meetings", "items") or []
+    out = []
+    for m in x if isinstance(x, list) else []:
+        d = first(m, "date", "end", "start") if isinstance(m, dict) else m
+        try:
+            out.append(dt.date.fromisoformat(str(d)[:10]))
+        except ValueError:
+            pass
+    return sorted(set(out))
+
+
+def prev_tw_trading_day(d, cal):
+    """d 前一個台股開盤日（平日且不在行事曆的休市日）。"""
+    closed = set((cal.get("tw_market") or {}).get("closed") or [])
+    d -= dt.timedelta(days=1)
+    while d.weekday() >= 5 or d.isoformat() in closed:
+        d -= dt.timedelta(days=1)
+    return d
+
+
+def outlook(cal, now, divs, start):
+    """展望（14 天內已排定的事）：ETF 除息日與最後買進日（除息日前一個開盤日）、台灣央行理監事會、FOMC 決議。
+    FOMC、央行開會當天（FOMC 是決議時間落在時間窗內到今晚）附 next_meeting＝下一次會議日期。"""
+    today = now.date()
+    last_day = today + dt.timedelta(days=OUTLOOK_DAYS)
+    out, seen = [], set()
+
+    def add(kind, symbol, day, targets, note, **kw):
+        out.append({"type": kind, "symbol": symbol, "date": day.isoformat(), "days_ahead": (day - today).days,
+                    "targets": targets, "note": note, **kw})
+    for code, d, amount, pay, ref in divs:
+        if code not in TW or (code, d) in seen:
+            continue
+        seen.add((code, d))
+        ex = dt.date.fromisoformat(d)
+        lb = prev_tw_trading_day(ex, cal)
+        extra = {k: v for k, v in (("cash", num(amount)), ("reference_price", num(ref)), ("pay_date", pay)) if v is not None}
+        if today <= ex <= last_day:
+            add("ex_dividend", code, ex, [code], f"除息日 {d}", **extra)
+        if today <= lb <= last_day:
+            add("last_buy", code, lb, [code], f"最後買進日（除息日 {d} 前一個開盤日）", ex_date=d)
+    cbc = cal_dates(cal.get("cbc"))
+    for m in cbc:
+        if today <= m <= last_day:
+            nxt = next((x for x in cbc if x > m), None)   # 開會當天才附下一次日期；還沒公布就是 None
+            add("cbc", "央行理監事會", m, list(TW), f"台灣央行理監事會議（{m:%m/%d}）",
+                **({"next_meeting": nxt.isoformat() if nxt else None} if m == today else {}))
+    horizon = dt.datetime.combine(today + dt.timedelta(days=1), dt.time(12, 0), TPE)
+    meetings = [m for m in cal.get("fomc") or [] if m.get("end")]
+    for i, m in enumerate(meetings):
+        when = dt.datetime.combine(dt.date.fromisoformat(m["end"]), dt.time(14, 0), NY).astimezone(TPE)
+        if start <= when <= now + dt.timedelta(days=OUTLOOK_DAYS):
+            nxt = meetings[i + 1]["end"] if i + 1 < len(meetings) else None
+            add("fomc", "FOMC", when.date(), ["總經"], f"FOMC 決議（台北 {when:%m/%d %H:%M}）",
+                when_taipei=when.strftime("%Y-%m-%d %H:%M"), decided=when <= now,
+                **({"next_meeting": nxt} if when <= horizon and nxt else {}))
+    return sorted(out, key=lambda o: (o["date"], o["type"]))
 
 
 def agenda(cal, now, focus, divs=None):
@@ -270,21 +402,23 @@ def agenda(cal, now, focus, divs=None):
     horizon = dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(12, 0), TPE)
     out = []
 
-    def add(kind, symbol, when, targets, note, w=None, after=now, until=horizon):
+    def add(kind, symbol, when, targets, note, w=None, after=now, until=horizon, **extra):
         if after < when <= until:
             w = weight(targets, focus) if w is None else w
             out.append({"type": kind, "symbol": symbol, "when_taipei": when.strftime("%Y-%m-%d %H:%M"),
                         "targets": targets, "weight": w, "focus": focus_note(targets, focus) or
-                        ("影響所有部位" if targets == ["總經"] else ""), "note": note})
+                        ("影響所有部位" if targets == ["總經"] else ""), "note": note, **extra})
     for s, e in ((cal.get("earnings") or {}).get("symbols") or {}).items():
         for d in e.get("dates") or []:
             when = dt.datetime.combine(dt.date.fromisoformat(d), dt.time(16, 0), NY).astimezone(TPE)
             add("earnings", s, when, [s], f"財報（美股盤後，約台北 {when:%m/%d} 清晨）"
                 f"{'，日期為估計' if e.get('is_estimate') else ''}")
-    for m in cal.get("fomc") or []:
-        if m.get("end"):
-            when = dt.datetime.combine(dt.date.fromisoformat(m["end"]), dt.time(14, 0), NY).astimezone(TPE)
-            add("fomc", "FOMC", when, ["總經"], f"FOMC 決議（台北 {when:%m/%d %H:%M}）", W_MACRO_EVENT)
+    meetings = [m for m in cal.get("fomc") or [] if m.get("end")]
+    for i, m in enumerate(meetings):
+        when = dt.datetime.combine(dt.date.fromisoformat(m["end"]), dt.time(14, 0), NY).astimezone(TPE)
+        nxt = meetings[i + 1]["end"] if i + 1 < len(meetings) else None   # 開會當天附下一次會議日期（決議日）
+        add("fomc", "FOMC", when, ["總經"], f"FOMC 決議（台北 {when:%m/%d %H:%M}）"
+            + (f"；下次會議決議日 {nxt}" if nxt else ""), W_MACRO_EVENT, next_meeting=nxt)
     cpi = cal.get("cpi")
     dates = cpi.get("dates") or [] if isinstance(cpi, dict) else [x.get("date") for x in cpi or [] if isinstance(x, dict)]
     for d in dates:
@@ -294,7 +428,7 @@ def agenda(cal, now, focus, divs=None):
     # 除息：今天（含今天，開盤就生效）起 7 天內
     seen = set()
     day0 = dt.datetime.combine(now.date(), dt.time(0, 0), TPE)
-    for code, d, amount, pay in divs or []:
+    for code, d, amount, pay, _ref in divs or []:
         if code not in TW or (code, d) in seen:
             continue
         seen.add((code, d))
@@ -350,7 +484,7 @@ def highlight_slots(must, agenda_items, candidates, focus, n=8):
         slots.append({"priority": p, "kind": "agenda", "type": a["type"], "targets": a["targets"],
                       "weight": a["weight"], "focus": a["focus"], "when_taipei": a["when_taipei"], "note": a["note"]})
     for m in must:
-        if m["type"] in ("tw_closed", "possible_closure") or m.get("symbol") in ("TSM", "TAIEX"):
+        if m["type"] in ("tw_closed", "possible_closure") or m.get("symbol") in ("TSM", "TAIEX", "TX_NIGHT"):
             tg = list(TW)
         else:
             tg = [m["target"]]
@@ -388,7 +522,14 @@ def select(data, now, per_target=8, holdings=None, since=None):
     top981 = holding_codes(load_json(data / "00981A.json", missing), 10)
     intra = load_json(data / "intraday.json", optional)
     tp = load_json(data / "topics.json", optional)
-    divs = dividend_events(load_json(data / "tw_etf.json", optional))
+    divs = (dividend_events(load_json(data / "tw_etf.json", optional))
+            + dividend_events(load_json(data / "tw_stock.json", optional))
+            + dividend_events(load_json(data / TSM_DIV_FILE, optional)))
+    exdiv = ex_dividend_info(data, divs, optional, missing)
+    adjusted = {e["symbol"]: e for e in exdiv if e["adjusted_change"] is not None}
+    night = tx_night(data / "futures_tx_night.csv", now, missing)
+    if cal and "cbc" not in cal:
+        missing.append("calendar.json（沒有 cbc）")
     focus = load_focus(holdings, missing)
 
     suspect = suspect_ids(h)
@@ -428,19 +569,31 @@ def select(data, now, per_target=8, holdings=None, since=None):
         if r:
             prev, d, last = r
             chg = last - prev if s == "TNX" else pct(prev, last)
+            ex = adjusted.get(s) if adjusted.get(s, {}).get("date") == d else None
+            if ex:                                    # 除息日：用扣息後的漲跌判斷
+                chg = ex["adjusted_change"]
             if abs(chg) >= th:
                 must.append({"type": "big_move", "target": "總經" if s != "TSM" else "009816",
                              "symbol": s, "date": d, "change": round(chg, 3),
-                             "unit": "百分點" if s == "TNX" else "%", "threshold": th})
+                             "unit": "百分點" if s == "TNX" else "%", "threshold": th}
+                            | ({"ex_dividend": True, "raw_change": ex["raw_change"]} if ex else {}))
     for s, th in STOCK_MOVE.items():
-        f = f"us_{s}.csv" if s in US else f"tw_{s}_norm.csv"
+        f = f"us_{s}.csv" if s in US or s in MOVE_TARGET else f"tw_{s}_norm.csv"
         r = last_two(data / f, missing)
         if r:
             prev, d, last = r
             chg = pct(prev, last)
+            ex = adjusted.get(s) if adjusted.get(s, {}).get("date") == d else None
+            if ex:
+                chg = ex["adjusted_change"]
             if abs(chg) >= th:
-                must.append({"type": "big_move", "target": s, "symbol": s, "date": d,
-                             "change": round(chg, 3), "unit": "%", "threshold": th})
+                must.append({"type": "big_move", "target": MOVE_TARGET.get(s, s), "symbol": s, "date": d,
+                             "change": round(chg, 3), "unit": "%", "threshold": th}
+                            | ({"ex_dividend": True, "raw_change": ex["raw_change"]} if ex else {}))
+    if night and not night["stale"] and abs(night["change_pct"]) >= TW_NIGHT_MOVE:
+        must.append({"type": "big_move", "target": "009816", "symbol": "TX_NIGHT", "date": night["session_date"],
+                     "change": round(night["change_pct"], 3), "unit": "%", "threshold": TW_NIGHT_MOVE,
+                     "points": night["change"], "close": night["close"], "other_targets": ["00981A"]})
     must += intraday_moves(intra, now)
     # 財報當作美股盤後（美東 16:00）公布：時間已過才是必寫，還沒到的放在 agenda。
     # 08:40 那次往前多看一天（週末、連假），11:30 那次（--since）只看時間窗內，避免重複 08:40 已寫的
@@ -476,11 +629,13 @@ def select(data, now, per_target=8, holdings=None, since=None):
                        "intraday": {"fetched_at_taipei": (intra or {}).get("fetched_at_taipei"),
                                     "session": (intra or {}).get("session")} if intra else None,
                        "topics_generated": (tp or {}).get("generated_at_taipei"),
-                       "ex_dividend_events": len(divs)},
+                       "ex_dividend_events": len(divs),
+                       "tw_night": {"session_date": night["session_date"], "stale": night["stale"]} if night else None},
             "missing": sorted(set(missing)), "optional_missing": sorted(set(optional)), "focus": focus,
             "counts": counts, "filtered": filtered, "candidates": candidates, "must_cover": must, "agenda": ag,
             "highlight_slots": highlight_slots(must, ag, candidates, focus), "closure_hints": hints[:8],
-            "topics": market_topics(tp, h)}
+            "topics": market_topics(tp, h), "ex_dividend": exdiv, "tw_night": night,
+            "outlook": outlook(cal, now, divs, start)}
 
 
 def name(t):
@@ -503,6 +658,22 @@ def brief(out, n=5):
          "", "【接下來】（今晚／明早的財報、FOMC、CPI；7 天內除息）"]
     L += [f"- {a['when_taipei']}｜{name(a['symbol'])}｜{a['note']}｜影響 {','.join(name(t) for t in a['targets'])}"
           + (f"｜{a['focus']}" if a["focus"] else "") for a in out["agenda"]] or ["- 無"]
+    L += ["", "【台指期夜盤】"]
+    nt = out["tw_night"]
+    L += ([f"- 夜盤 {nt['session_date']}（{nt['contract']}，交易日 {nt['date']}）收 {nt['close']:,.0f} 點（{nt['change']:+,.0f} 點、"
+           f"{nt['change_pct']:+.2f}%）" + ("｜資料過舊，不寫" if nt["stale"] else "")] if nt else ["- 未取得"])
+    L += ["", "【除息日扣息後漲跌】（資料日是除息日的標的；大幅變動用扣息後的數字）"]
+    L += [f"- {e['symbol']}｜資料日 {e['date']}｜配息 {e['cash'] if e['cash'] is not None else '未取得'}"
+          + (f"｜參考價 {e['reference_price']}" if e["reference_price"] is not None else "")
+          + f"｜收 {e['last_close']}（前收 {e['prev_close']}）｜原始漲跌 {e['raw_change']:+.2f}%"
+          + (f"｜扣息後 {e['adjusted_change']:+.2f}%（扣息基準 {e['adjusted_prev']}）" if e["adjusted_change"] is not None
+             else "｜扣息後 未取得（沒有配息金額與參考價）") for e in out["ex_dividend"]] or ["- 無"]
+    L += ["", f"【展望（{OUTLOOK_DAYS} 天內）】"]
+    L += [f"- {o['date']}（{o['days_ahead']} 天後）｜{o['symbol']}｜{o['note']}"
+          + (f"｜每單位 {o['cash']} 元" if o.get("cash") is not None else "")
+          + (f"｜參考價 {o['reference_price']}" if o.get("reference_price") is not None else "")
+          + (f"｜下次會議 {o['next_meeting'] or '未公布'}" if "next_meeting" in o else "")
+          for o in out["outlook"]] or ["- 無"]
     L += ["", "【重點順序建議】（照順序挑最多 3 條；同一件事合併）"]
     L += [f"- P{s['priority']} {s['kind']}｜{s.get('title') or s['type']}"
           + (f"｜{json.dumps(s['ref'], ensure_ascii=False)}" if s.get("ref") else "")
