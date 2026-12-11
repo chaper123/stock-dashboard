@@ -578,6 +578,11 @@
   - 2330 沒有除息列是對的。`tw/2330_norm.csv` 17:10 已加上 12/11 那一列，19:39 跑的時候資料日不是除息日。routine-ops 原本說漏寫，是拿截到 12/10 的本機資料推的。
   - 只記錄：重點 2（00981A 除息）的事件ID 和「台股照常開盤」撞號，時間寫 12/16，展望列寫 12/15。
   - 午間沒有重跑：改的三句和晨間相同，晨間已驗過。
+- **換正式排程**（12/11 晚，使用者在 routine-ops 同意）：晨間 `trig_01DYv6GPPtaUFigGbmArRnWk`、午間 `trig_01KHWmV89YTsDzpZCWdyufLk` 改用 `private/routines/v42b/B1_morning.json`、`B2_noon.json`。
+  - routine-ops 用 `verify_update.py` 讀回比對。主 session 另外用存下的回傳核對：提示詞和 B1／B2 完全一致（晨間 24,019 字、午間 17,394 字），釘選 `9b50827`、SHA 行都在，沒有「測試_新聞」。
+  - enabled、cron（08:40、11:30，週一到週五）和 11 個連線都沒變。第一次正式執行是 12/14（一）。兩個測試排程維持停用。
+  - 要退回 v4.2a 時，用 `private/routines/v42a/A1_morning_opus.json`、`A2_noon_opus.json`。
+- **上線後要看**：12/14 兩次執行（「要做什麼」固定說法、夜盤句、展望）。12/17 晨間是 00981A 除息後第一個資料日，要看除息列或併進大波動列的句型。
 - **待辦**：
   - 12/17 會後 `calendar/cbc` 會變 stale，央行公布 2027 年日期後補進 market-data 的 `config.json`。
   - `calendar.json` 的台股休市日要涵蓋 2027 年。
