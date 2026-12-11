@@ -15,7 +15,7 @@ data 目錄裡要有（缺的會記在 missing，相關項目略過）：
   low,close,change,change_pct；有沒有表頭都接受）、calendar.json 裡的 cbc（台灣央行理監事會日期）
   可以沒有（沒有就略過，記在 optional_missing）：intraday.json（台股盤中快照）、topics.json（市場話題）、
   tw_etf.json（ETF 除息日，market-data 的 data/dividends/tw_etf.json）、tw_stock.json（2330 除息，data/dividends/tw_stock.json）、
-  adr_dividends.json（TSM ADR 除息，檔名是暫定的，見 TSM_DIV_FILE）、tw_2330_norm.csv（2330 日線，只在 2330 有除息事件時用）
+  us_extra.json（TSM ADR 除息，market-data data/dividends/us_extra.json，格式同 us.json）、tw_2330_norm.csv（2330 日線，只在 2330 有除息事件時用）
   v4.2b 新增（2026-12-11）：ANT（Anthropic 已在那斯達克上市，輸出的 target 是 ANTHROPIC）進大幅變動；除息日的標的
   （TSM、2330、009816、00981A）的漲跌改用扣息後計算（輸出 ex_dividend，大幅變動用扣息後的數字）；台指期夜盤
   tw_night（|漲跌| ≥ 2% 是必寫）；outlook（14 天內：ETF 除息日與最後買進日、台灣央行理監事會、FOMC；開會當天附下次日期）。
@@ -69,7 +69,7 @@ TW_NIGHT_STALE_DAYS = 4   # 最後一場夜盤超過這麼多天就算舊資料�
 EX_DIV_PRICE = {"TSM": "macro_TSM.csv", "2330": "tw_2330_norm.csv", "009816": "tw_009816_norm.csv",
                 "00981A": "tw_00981A_norm.csv"}
 DIV_CODES = TW + ("2330", "TSM")
-TSM_DIV_FILE = "adr_dividends.json"   # 暫定檔名：market-data 補 TSM ADR 配息時定案後只改這一行與提示詞的下載清單
+TSM_DIV_FILE = "us_extra.json"   # market-data data/dividends/us_extra.json（2026-12-11 定案；格式同 us.json：symbols[代號].events[]）
 OUTLOOK_DAYS = 14    # 展望：14 天內已排定的事（ETF 除息日與最後買進日、台灣央行理監事會、FOMC）
 # 台股盤中相對昨收的變動門檻（%）：兩檔 ETF 沿用 STOCK_MOVE，加權指數 2%
 INTRADAY_MOVE = {"009816": STOCK_MOVE["009816"], "00981A": STOCK_MOVE["00981A"], "TAIEX": 2.0}
