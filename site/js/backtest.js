@@ -94,8 +94,9 @@ export function blockPath(returns, months, rng, block = BLOCK_MONTHS) {
 // 抽樣推估（區塊抽樣）：paths 條路徑各自模擬，回傳
 // final：期末值的第 10、50、90 百分位；yearly：每一年年底的這三個百分位（畫圖用）；
 // principal：投入本金合計（pv ＋ pmt × months）；below：期末值低於投入本金的路徑比例
-export function blockSample(returns, months, pv, pmt, { paths = SAMPLE_PATHS, block = BLOCK_MONTHS, seed = SAMPLE_SEED } = {}) {
+export function blockSample(returns, months, pv, pmt, { paths = SAMPLE_PATHS, block = BLOCK_MONTHS, seed = SAMPLE_SEED, floor = null } = {}) {
   const principal = pv + pmt * months;
+  const limit = floor ?? principal; // below 的門檻；預設就是投入本金，今天的購買力模式由呼叫端換算成名目後傳進來
   if (!returns.length || months <= 0) return { paths: 0, principal, final: null, yearly: [], below: null };
   const rng = mulberry32(seed);
   const years = Math.floor(months / 12);
@@ -110,7 +111,7 @@ export function blockSample(returns, months, pv, pmt, { paths = SAMPLE_PATHS, bl
       if ((m + 1) % 12 === 0) atYear[(m + 1) / 12 - 1][k] = v;
     }
     finals[k] = v;
-    if (v < principal) below++;
+    if (v < limit) below++;
   }
   const [p10, p50, p90] = percentiles(finals, PERCENTILES);
   return {

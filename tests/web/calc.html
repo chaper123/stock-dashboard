@@ -8,7 +8,7 @@
 <p>頁面直接畫在下面，fetch 換成固定的假資料（不連網）。跑完把 localStorage 的值放回去。</p>
 <div id="view" class="fresh" style="width:1000px"></div>
 <script type="module">
-import { atest, eq, ok, skip, report } from "./harness.js";
+import { atest, eq, ok, near, skip, report } from "./harness.js";
 
 const KEYS = ["piggy.seen", "life.ages", "motion", "fugle.key", "fugleKey"];
 const saved = KEYS.map((k) => [k, localStorage.getItem(k)]);
@@ -174,6 +174,43 @@ await atest("20 年後：拉滑桿只改字，卡片和滑桿不重建；結果�
   await sleep(50);
   ok(!future().textContent.includes("超過歷史長度"), "提醒沒收掉");
   ok(!future().textContent.includes("湊不出"), "10 年湊得出區間");
+});
+
+await atest("D4 20 年後：預設「今天的購買力」，切到「名目金額」後各情境金額是 1.02^20 倍；重畫後停在選的那一個；樣本偏樂觀的句子在卡片本文", async () => {
+  calc.forgetCalc(); // 前面的測試把年數拉到 10 年，這裡要預設的 20 年
+  await draw();
+  const card = future();
+  const btn = (name) => [...card.querySelectorAll(".calc-modes .seg button")].find((b) => b.textContent === name);
+  eq([btn("今天的購買力").getAttribute("aria-pressed"), btn("名目金額").getAttribute("aria-pressed")], ["true", "false"]);
+  ok(card.textContent.includes("下面的金額是今天的購買力（年通膨假設 2.0%"), "沒有寫明是今天的購買力");
+  const num = (t) => Number(t.match(/[\d,.]+/)[0].replace(/,/g, "")); // 數字節點的文字會連給讀屏的那一份一起出現，只取第一個數字
+  const vals = () => [...card.querySelectorAll(".scen-v")].map((n) => num(n.textContent));
+  const prin = () => card.querySelector(".scen-item .scen-v").textContent;
+  const real = vals(), realPrin = prin();
+  const settle = async (pred, what) => {
+    for (let i = 0; i < 100 && !pred(); i++) await sleep(30);
+    ok(pred(), `等不到：${what}`);
+  };
+  btn("名目金額").click();
+  await settle(() => card.textContent.includes("沒有扣通膨：未來"), "切到名目金額");
+  eq([btn("今天的購買力").getAttribute("aria-pressed"), btn("名目金額").getAttribute("aria-pressed")], ["false", "true"]);
+  ok(card.textContent.includes("下面的金額是 20 年後的名目金額，沒有扣通膨"), "名目金額沒有寫明");
+  const nominal = vals();
+  eq(nominal.length, real.length);
+  nominal.slice(1).forEach((v, i) => near(v / real[i + 1], Math.pow(1.02, 20), 0.06, `情境 ${i}：${v} / ${real[i + 1]}`));
+  ok(num(prin()) > num(realPrin), `名目的投入本金要比實質多：${prin()} vs ${realPrin}`);
+  // 重畫（重新讀取）後停在名目；再切回去
+  await draw();
+  const card2 = future();
+  eq([...card2.querySelectorAll(".calc-modes .seg button")].map((b) => b.getAttribute("aria-pressed")), ["false", "true"]);
+  [...card2.querySelectorAll(".calc-modes .seg button")][0].click();
+  await settle(() => card2.textContent.includes("下面的金額是今天的購買力"), "切回今天的購買力");
+  eq(card2.querySelector(".scen-v").textContent, realPrin);
+  // 「偏樂觀」寫在卡片本文（不在收起來的註腳裡），註腳不再重複
+  const line = [...card2.querySelectorAll("p.small")].find((n) => n.textContent.startsWith("樣本只有台股"));
+  ok(line && /^樣本只有台股 \d{4} 年後約 \d+ 年，這段期間表現很好，推算偏樂觀；過去不代表未來。$/.test(line.textContent), line?.textContent);
+  ok(!inFold(card2, "樣本只有台股") && !inFold(card2, "用它推算偏樂觀"), "偏樂觀的說明還在註腳裡");
+  ok(inFold(card2, "金額可以切換成今天的購買力或名目金額"), "註腳沒有講金額表示方式");
 });
 
 await atest("財富自由：改五個滑桿和表示方式後，跟整頁重畫逐字相同", async () => {
