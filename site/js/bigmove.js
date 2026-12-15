@@ -2,12 +2,21 @@
 // 內容是你定投的兩檔實際漲跌與市值變動。只用已經發生的收盤資料：不用富果、美股、SOX、ADR、夜盤估計。
 // 單檔漲跌：該檔自己的日線最後一筆，日期要等於加權指數的資料日；那天是除息日就用參考價當基準（沒有參考價用前一日收盤減現金股利），
 // 其他日子用前一日收盤。市值變動＝持股 × (收盤 − 基準)＝最新市值 − 最新市值 ÷ (1 + 漲跌)，每檔四捨五入到 10 元再相加，所以寫「約」。
-import { loadIndex, loadDaily, loadDividends, loadHoldings } from "./data.js";
+// 持股用波動日收盤時的股數：目前持股減掉波動日之後的淨買進（買加、賣減）。不然波動日後才買的股數會被算進那天的漲跌，金額變大。
+import { loadIndex, loadDaily, loadDividends, loadHoldings, loadTrades } from "./data.js";
 import { BIG_MOVE, DISCIPLINE as D } from "./config.js";
 import { el, twd, sfix } from "./fmt.js";
 
 const ymd = (d) => d.slice(5).replace("-", "/");
 const pp = (x) => `${sfix(x, 2)}%`;
+
+// 波動日收盤時的持股：now 目前股數，trades 是有效的成交（loadTrades 已排除沖銷列）。算出來 ≤ 0 當沒有持股（null）
+export function sharesAtClose({ now, trades = [], code, date }) {
+  if (!Number.isFinite(now)) return null;
+  const after = (trades || []).filter((t) => t.market === "tw" && t.code === code && t.date > date && Number.isFinite(t.shares));
+  const net = after.reduce((sum, t) => sum + (t.side === "買進" ? t.shares : t.side === "賣出" ? -t.shares : 0), 0);
+  return now - net > 0 ? now - net : null;
+}
 
 // 單檔：bars 日線（時間由小到大）、events 該檔除息事件、date 加權的資料日。資料日對不上或不夠兩筆回傳 null
 export function stockMove({ code, shares, bars, events = [], date }) {
@@ -51,13 +60,15 @@ export function moveText(m) {
 }
 
 export async function loadBigMove() {
-  const [index, holdings, divs] = await Promise.all([loadIndex("TAIEX"), loadHoldings().catch(() => []), loadDividends().catch(() => null)]);
+  const [index, holdings, divs, trades] = await Promise.all([loadIndex("TAIEX"), loadHoldings().catch(() => []), loadDividends().catch(() => null),
+    loadTrades().catch(() => [])]);
   const [p, q] = [index.at(-2), index.at(-1)];
   if (!p || !q || Math.abs((q.value / p.value - 1) * 100) < BIG_MOVE.pct) return null; // 平常日不用再讀個股
   const codes = [D.core, D.satellite];
   const stocks = await Promise.all(codes.map(async (code) => {
     const bars = await loadDaily("tw", code).catch(() => null);
-    const shares = holdings.find((h) => h.market === "tw" && h.code === code)?.shares;
+    const now = holdings.find((h) => h.market === "tw" && h.code === code)?.shares;
+    const shares = sharesAtClose({ now, trades, code, date: q.date });
     return stockMove({ code, shares, bars, events: divs?.etfs?.[code]?.events, date: q.date });
   }));
   return bigMove({ index, stocks });
