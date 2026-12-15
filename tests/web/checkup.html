@@ -29,6 +29,18 @@ await test("比較基準讀不到：不丟例外，這盞燈灰色寫「讀不�
   ok(lamp(risks, "tsmc"), "別的燈號還在");
 });
 
+await test("U05：200 日線下不到一年時，寫成「近 N 個交易日有 X% 在 200 日線下」；滿一年只寫百分比；兩處共用同一份", async () => {
+  const { underText, underClause } = await import("/site/js/checkup.js");
+  eq(underText({ ...base, under: 0.16, underDays: 179 }), "近 179 個交易日有 16% 在 200 日線下");
+  eq(underText({ ...base, under: 0.16, underDays: 240 }), "16%");
+  eq(underClause({ ...base, under: 0.16, underDays: 179 }), "近 179 個交易日有 16% 在 200 日線下");
+  eq(underClause({ ...base, under: 0.16, underDays: 250 }), "200 日線下 16%");
+  eq(underText({ ...base, under: null, n: 150 }), "上市才 150 個交易日");
+  eq(underText({ ...base, under: null, n: 250, underDays: 40 }), "資料不足（40 天）");
+  const r = lamp(await loadRisks([{ ...base, under: 0.16, underDays: 179, benches: [bench] }]), "00981A");
+  ok(r.text.includes("近 179 個交易日有 16% 在 200 日線下") && !r.text.includes("200 日線下 近"), r.text);
+});
+
 await test("整組體檢讀不到、或沒有 00981A：維持原本的「讀不到」", async () => {
   eq(lamp(await loadRisks([{ code: "00981A", error: "連不上" }]), "00981A").text, "讀不到：連不上。");
   eq(lamp(await loadRisks([]), "00981A").text, "讀不到：未知原因。");
