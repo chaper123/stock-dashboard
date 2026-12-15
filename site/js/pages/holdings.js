@@ -3,7 +3,7 @@
 // 手機沒有橫向捲動：已實現與交易紀錄都是一筆一張卡，不用表格；「怎麼算」的口徑收在摺疊裡，但「實際台幣成本尚缺」的提示留在外面。
 import { loadTrades, loadHoldings } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { el, twd, usd, price, pct, shares, shortDate, signed, tone, int, slashDates } from "../fmt.js";
+import { el, twd, usd, price, pct, shares, shortDate, signed, tone, int, slashDates, dateVs, taipeiToday } from "../fmt.js";
 import { pageHeader, notice } from "../ui.js";
 import { MARKET_LABEL, NAMES } from "../config.js";
 import { loadStatus, marketItem, statusLine, twLagLine } from "../status.js";
@@ -135,14 +135,19 @@ function positionCard(p) {
 // ── 已實現損益：每一筆賣出一張卡（平均成本法、台幣）。沒有賣出時整張卡只寫「還沒有賣出過。」 ──
 async function realizedCard() {
   const [rz, holdings] = await Promise.all([loadRealized(), loadHoldings().catch(() => [])]);
+  return realizedView(rz, holdings);
+}
+// 純畫面（tests/web/stage4.html 用假的賣出紀錄直接驗格式）
+export function realizedView(rz, holdings) {
   if (!rz.rows.length && !rz.errors.length) return el("section", { class: "card" }, el("h2", {}, "已實現損益"), el("p", { class: "muted" }, "還沒有賣出過。"));
   const name = (r) => NAMES[r.code] || holdings.find((h) => h.market === r.market && h.code === r.code)?.name || "";
   const rec = (r) => {
     const tag = (r.est ? "（估）" : "") + (r.ref ? "（參考匯率）" : "");
     return stockCard({ code: r.code, name: name(r), level: 3,
-      lead: el("span", { class: tone(r.pnl, 0) }, `${signed(r.pnl, int)}（${r.pct == null ? "—" : pct(r.pct, 2)}）`),
-      facts: [["賣出日", slashDates(r.date)], ["股數", shares(r.shares)], ["首次買進", `${shortDate(r.since)}・${r.days} 天`],
-        ["成本", int(r.cost) + tag], ["賣出拿回", int(r.proceeds) + tag]] });
+      // 金額、百分比、日期都用全站的格式（NT$、百分比一位小數、不是今年的日期寫年份）：Duet 檢查 U10
+      lead: el("span", { class: tone(r.pnl, 0) }, `${signed(r.pnl, twd)}（${r.pct == null ? "—" : pct(r.pct)}）`),
+      facts: [["賣出日", slashDates(r.date)], ["股數", shares(r.shares)], ["首次買進", `${dateVs(r.since, taipeiToday())}・${r.days} 天`],
+        ["成本", twd(r.cost) + tag], ["賣出拿回", twd(r.proceeds) + tag]] });
   };
   return el("section", { class: "card" }, el("h2", {}, "已實現損益"),
     rz.rows.length > 0 && el("p", {}, "合計 ", el("strong", { class: tone(rz.total, 0) }, `${signed(rz.total, twd)}（${pct(rz.pct)}）`), `，共 ${rz.rows.length} 筆賣出`),

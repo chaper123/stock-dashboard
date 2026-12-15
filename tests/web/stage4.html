@@ -1453,6 +1453,25 @@ await atest("U09：K 線同一天同方向的成交合成一個箭頭，寫總�
   eq(markText({ side: "買", shares: 5, avg: null }), "買 5 股");
 });
 
+await atest("U10：已實現卡每筆賣出——損益、成本、賣出拿回有 NT$，百分比一位小數，首次買進不是今年的寫年份", async () => {
+  const { realizedView } = await mod("pages/holdings.js");
+  const F = await mod("fmt.js");
+  const thisYear = F.taipeiToday().slice(0, 4), lastYear = String(Number(thisYear) - 1);
+  const rows = [
+    { code: "00679B", market: "tw", date: `${thisYear}-03-05`, since: `${lastYear}-12-30`, days: 65, shares: 100, cost: 3000, proceeds: 2985, pnl: -15, pct: -0.5, est: false, ref: false },
+    { code: "00735", market: "tw", date: `${thisYear}-03-06`, since: `${thisYear}-01-15`, days: 50, shares: 40, cost: 4000.4, proceeds: 4190.9, pnl: 190.5, pct: 4.7625, est: true, ref: false }];
+  const node = realizedView({ rows, errors: [], total: 175.5, pct: 4.8 }, []);
+  const cards = [...node.querySelectorAll(".scard")];
+  eq(cards.length, 2);
+  const t0 = cards[0].textContent, t1 = cards[1].textContent;
+  ok(t0.includes("−NT$15（−0.5%）") || t0.includes(`${F.signed(-15, F.twd)}（${F.pct(-0.5)}）`), `損益：${t0}`);
+  ok(t0.includes("NT$3,000") && t0.includes("NT$2,985"), `成本與賣出拿回：${t0}`);
+  ok(t0.includes(`${lastYear}/12/30・65 天`), `去年買進要寫年份：${t0}`);
+  ok(t1.includes("01/15・50 天") && !t1.includes(`${thisYear}/01/15`), `今年買進不寫年份：${t1}`);
+  ok(t1.includes(`${F.signed(190.5, F.twd)}（${F.pct(4.7625)}）`) && !t1.includes("4.76"), `百分比一位小數：${t1}`);
+  ok(t1.includes("NT$4,000（估）") && t1.includes("NT$4,191（估）"), `（估）接在 NT$ 金額後面：${t1}`);
+});
+
 await atest("XIRR：投資未滿 1 年時，總覽、資產頁的 XIRR（試算頁在 calc.html） 數字旁都寫「未滿 1 年，僅供參考」；滿 1 年就不寫", async () => {
   const { perf } = await money();
   const P = await mod("perf.js");
