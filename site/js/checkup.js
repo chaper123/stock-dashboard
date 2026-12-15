@@ -136,7 +136,7 @@ export async function loadRisks(checkup) {
 
   // 1. 台積電集中度（ETF 市值 × 成分股權重）
   if (!hasPrivate()) {
-    out.push({ key: "tsmc", light: "gray", label: "台積電集中度", text: "要在新聞頁「你的 ETF 裡面在變什麼」設定 GitHub token 才算得出來。" });
+    out.push({ key: "tsmc", light: "gray", label: "台積電集中度", needsToken: true, text: "要先設定 GitHub token（能讀私人持股資料的那一個）才算得出來。" });
   } else if (pR.status === "fulfilled" && aR.status === "fulfilled" && bR.status === "fulfilled") {
     const lt = lookThrough(pR.value.positions, { "00981A": aR.value.doc, "009816": bR.value.doc }, ["00981A", "009816"]);
     const t = lt.items?.find((x) => x.code === "2330");
@@ -199,7 +199,9 @@ export const LIGHT_NOTE = "燈號只代表這幾條自訂條件有沒有觸發�
 
 export function riskList(risks) {
   return el("ul", { class: "risk-list" }, risks.map((r) => el("li", {}, dot(r.light),
-    el("div", {}, el("strong", {}, r.label), el("div", { class: "small" }, r.text)))));
+    el("div", {}, el("strong", {}, r.label), el("div", { class: "small" }, r.text),
+      // 資料不足的原因是還沒填 token：旁邊直接給入口，跟新聞頁一樣（Duet 檢查 U06）
+      r.needsToken && el("button", { type: "button", class: "btn small", "data-open": "settings", "data-field": "github", "aria-haspopup": "dialog" }, "到設定填 GitHub token")))));
 }
 
 // 首頁的風險燈號卡（摘要；細節在分析頁，連結由首頁的收合區放）
