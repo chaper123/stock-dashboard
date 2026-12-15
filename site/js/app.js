@@ -37,8 +37,11 @@ function dispose() {
   }
 }
 
+// 網址的 ? 後面是頁面自己的參數（目前只有記帳頁的 ?code=代號，定投預填用）；只放代號之類公開的短字串，不放金額或任何帳本內容
 function parse() {
-  const [raw, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+  const [path, qs = ""] = location.hash.replace(/^#\/?/, "").split("?");
+  const query = new URLSearchParams(qs);
+  const [raw, ...rest] = path.split("/");
   const name = ALIASES[raw] || raw;
   const key = ROUTES[name] ? name : "overview";
   let arg = rest.join("/");
@@ -47,7 +50,7 @@ function parse() {
   } catch {
     // 壞掉的 % 編碼（例如被截斷的網址）：照原字串交給頁面
   }
-  return { raw, key, navKey: ROUTES[key].nav || key, arg };
+  return { raw, key, navKey: ROUTES[key].nav || key, arg, query };
 }
 
 // 上一頁／下一頁要回到原本捲到的地方：每個瀏覽紀錄記一個編號，離開時存位置（瀏覽器自己的還原關掉，內容是非同步長出來的）
@@ -79,7 +82,7 @@ const settled = (root) => new Promise((resolve) => {
   setTimeout(check, 0);
 });
 
-// render(root, { arg, alive, first, reload })：first＝這次載入網站直接進這一頁、reload＝整頁重畫。回傳的函式在換頁前呼叫
+// render(root, { arg, query, alive, first, reload })：query＝網址 ? 後面的參數（URLSearchParams）；first＝這次載入網站直接進這一頁、reload＝整頁重畫。回傳的函式在換頁前呼叫
 // 畫一頁到自己的容器裡：被後來的換頁取代時，舊的結果只會寫進已經拿掉的容器，蓋不到新頁
 async function draw(box, mod, ctx, token) {
   const alive = () => token === seq;
@@ -96,7 +99,7 @@ const failed = (box, e) => {
 };
 
 async function route({ first = false, reload = false } = {}) {
-  const { raw, key, navKey, arg } = parse();
+  const { raw, key, navKey, arg, query } = parse();
   const token = ++seq;
   superseded?.();
   superseded = null;
@@ -142,7 +145,7 @@ async function route({ first = false, reload = false } = {}) {
   if (token !== seq) return;
   try {
     if (error) throw error;
-    await draw(box, mod, { arg, first, reload }, token);
+    await draw(box, mod, { arg, query, first, reload }, token);
   } catch (e) {
     if (token === seq) failed(box, e);
   }

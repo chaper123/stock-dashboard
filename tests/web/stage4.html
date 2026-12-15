@@ -1457,6 +1457,20 @@ await atest("D3 大波動日一句話：總覽今日結論上方出現（加權�
   eq($$(".move-day").length, 0);
 });
 
+await atest("D4 定投預填：總覽定投卡（本月未達標）有「記 009816」「記 00981A」，連到 #/record?code=…，路由認得 ? 參數、記帳頁選好那一檔", async () => {
+  await load("#/overview", 1280);
+  await ovReady();
+  await waitFor(() => $$("#dca .dca-rec a").length === 2, "定投卡的兩顆記帳連結", 20000);
+  const links = $$("#dca .dca-rec a");
+  eq(links.map((a) => [a.textContent, a.getAttribute("href")]), [["記 009816", "#/record?code=009816"], ["記 00981A", "#/record?code=00981A"]]);
+  ok(links.every((a) => new URL(a.href).hash.split("?")[1].split("&").length === 1), "網址只帶代號一個參數");
+  links[1].click();
+  await waitFor(() => win().location.hash === "#/record?code=00981A" && $$("#view select").some((s) => s.value === "00981A"), "記帳頁預填 00981A", 30000);
+  ok($$("#view h2").some((h) => h.textContent === "記一筆成交"), "記帳頁沒畫出來");
+  eq($$("#view input[type=radio]").find((r) => r.value === "買進")?.checked, true);
+  eq($$("#view form input[type=number]").map((i) => i.value).filter(Boolean), []); // 股數、價格、價金、手續費都空
+});
+
 await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列、今日結論、持倉頁都寫「台股收盤價到 MM/DD，今天收盤明早更新」；燈號不變", async () => {
   const note = `台股收盤價到 ${LAST.slice(5).replace("-", "/")}，今天收盤明早更新`;
   await load("#/calc", 1280);

@@ -454,7 +454,10 @@ async function dcaTile() {
     // 達成後門檻不用再看（規則說明裡有），這一行改列本月買了什麼，卡片不變高
     el("div", { class: "sub" }, d.done ? `本月已買：${bought}`
       : `連續投入 ${d.streak} 個月・9 成門檻 ${twd(d.investedMin)}${running ? `・月底前剩 ${d.daysLeft} 天` : ""}`),
-    !dca && el("div", { class: "sub" }, stat("fail", "定投金額讀不到"), ` 先用計畫的 ${twd(D.deposit)}`));
+    !dca && el("div", { class: "sub" }, stat("fail", "定投金額讀不到"), ` 先用計畫的 ${twd(D.deposit)}`),
+    // 本月還沒達標：兩檔各一顆，連到記帳頁並帶入代號（只帶代號，不帶金額；填好、按「檢查這筆」才會寫入）
+    !d.done && el("div", { class: "dca-rec" }, [D.core, D.satellite].map((c) =>
+      el("a", { class: "btn small", href: `#/record?code=${c}`, "aria-label": `記 ${c}（到記帳頁，已帶入代號）` }, `記 ${c}`))));
 }
 
 // ── 短卡：可用資金 ──

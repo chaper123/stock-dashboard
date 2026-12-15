@@ -177,12 +177,13 @@ async function main() {
       if (pending) savePending(pending.id, pending.data, pending.url ?? FAKE_URL, pending.at ?? NOW, pending.action);
       await draw();
     }
+    let nextQuery = null; // 測試要模擬從 #/record?code=… 進來時設成 URLSearchParams
     async function draw() {
       stop?.();
       stop = null;
       clearCache();
       view.replaceChildren();
-      const r = render(view, { first: false });
+      const r = render(view, { first: false, query: nextQuery });
       if (typeof r === "function") stop = r;
       await until(() => btn("檢查這筆"), "記帳表單畫出來");
       await sleep(30);
@@ -462,6 +463,47 @@ async function main() {
     await atest("有設定連線：這些按鈕都能按（沒有未確認的紀錄時）", async () => {
       await mount();
       eq([btn("檢查這筆").disabled, btn("對帳").disabled, btn("從 12 月起改成這個金額").disabled], [false, false, false]);
+    });
+    await atest("D4 定投預填：#/record?code=009816 → 代號、買進、今天日期已填，寫明本月計畫金額；股數、價格、手續費空白；不送出任何請求", async () => {
+      const real = window.fetch;
+      const leaf = () => $$("div", view).find((d) => d.children.length === 0 && d.textContent.startsWith("本月計畫金額"));
+      // 計畫金額要看兩檔市值，記帳頁會讀行情日線：假的兩筆收盤（假帳本之外只放行這個）
+      window.fetch = (url, init) => (String(url).includes("/market-data/main/data/tw/")
+        ? Promise.resolve(new Response("2026-11-05,1,10,10,10,10\n2026-11-06,1,10,10,10,10\n", { status: 200 })) : real(url, init));
+      nextQuery = new URLSearchParams("code=00981A");
+      try {
+        await mount();
+        await until(() => has("本月計畫金額"), "計畫金額那一行");
+        eq([fieldBy("代號").value, radio("買進").checked, fieldBy("成交日期").value], ["00981A", true, "2026-11-07"]);
+        eq([fieldBy("股數").value, fieldBy("成交價").value, fieldBy("手續費（必填）").value], ["", "", ""]);
+        const line = leaf();
+        ok(/^本月計畫金額 NT\$[\d,]+（定投 [\d,]+ × 20%）$/.test(line.textContent), line.textContent);
+        eq(requests.length, 0, "預填不該送出任何請求");
+        // 改選另一檔：計畫金額跟著換成那一檔的比例
+        set(fieldBy("代號"), "009816");
+        await sleep(50);
+        ok(/× 80%/.test(leaf().textContent), "換成核心 80%");
+      } finally {
+        window.fetch = real;
+        nextQuery = null;
+      }
+    });
+    await atest("D4 定投預填：亂寫的代號參數當沒有（不預填、沒有計畫金額那一行）；沒帶參數時一樣", async () => {
+      for (const q of ["code=%3Cscript%3E", "code=9999", "", "code="]) {
+        nextQuery = new URLSearchParams(q);
+        await mount();
+        eq([has("本月計畫金額"), fieldBy("代號").value === "" || $$("option", fieldBy("代號").closest("label")).some((o) => o.value === fieldBy("代號").value)], [false, true], q);
+      }
+      nextQuery = null;
+    });
+    await atest("D4 planLine：目標比例月份寫「定投 × 比例」；補回月份整筆補一檔；不在計畫裡的那一檔金額 0", async () => {
+      const { planLine } = await import("/site/js/pages/record.js");
+      const d = { deposit: 3000, plan: { mode: "target", items: [["009816", 2400], ["00981A", 600]] } };
+      eq([planLine(d, "009816"), planLine(d, "00981A")],
+        ["本月計畫金額 NT$2,400（定投 3,000 × 80%）", "本月計畫金額 NT$600（定投 3,000 × 20%）"]);
+      const r = { deposit: 3000, plan: { mode: "rebalance", items: [["00981A", 3000]] } };
+      eq([planLine(r, "00981A"), planLine(r, "009816")],
+        ["本月計畫金額 NT$3,000（本月入金整筆補這一檔，定投 3,000）", "本月計畫金額 NT$0（本月入金整筆補 00981A，定投 3,000）"]);
     });
     await atest("U13：交易紀錄讀不到：記帳卡最上面有錯誤框（寫明讀不到什麼、有重試鈕），不是安靜地缺；讀得到時沒有", async () => {
       await mount();

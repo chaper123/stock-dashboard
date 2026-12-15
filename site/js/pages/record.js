@@ -6,6 +6,7 @@
 // docs/LEDGER_CONSISTENCY.md）。網站讀帳本用「發布到網路」的 CSV，寫入後約 5 分鐘才看得到，這段時間先用剛寫入的數字。
 // 自主加碼＝當月台股買進（含手續費與稅）超過當月定投金額的部分，不影響下個月的定投。美股不在網站輸入。
 import { loadTradeRows, loadHoldings, loadDca } from "../data.js";
+import { loadPortfolio } from "../portfolio.js";
 import { dcaFor, minFor, monthlyInvested, addMonth, discipline } from "../discipline.js";
 import { el, twd, int, price, shares, taipeiToday, daysBetween } from "../fmt.js";
 import { card, pageHeader, kv, notice, loading, openDialog, errorBox } from "../ui.js";
@@ -30,7 +31,8 @@ export function render(root, ctx = {}) {
   page.append(pageHeader("記帳", "記一筆台股成交：寫進共用帳本的「交易紀錄」，並更新「持倉」的股數與總成本。記錯可以沖銷，也可以對帳。"));
   page.append(connectionRow());
   const add = (build, label, lines) => boxes.push(section(page, build, { signal: view.signal, label, lines }));
-  add(tradeCard, "讀取記帳表單…", 8);
+  // 首頁定投卡的「記 009816」連到 #/record?code=009816：只帶代號，日期、買進、本月計畫金額由這一頁自己填
+  add(() => tradeCard({ code: ctx.query?.get("code") || "" }), "讀取記帳表單…", 8);
   add(monthlyCard, "讀取每月定投金額…", 3);
   add(checkCard, "讀取對帳…", 3);
   return () => {
@@ -91,7 +93,19 @@ function connectionRow() {
 }
 
 // ── 記一筆成交 ──
-async function tradeCard() {
+// 本月計畫金額那一行（定投預填用）：金額與口徑照 discipline 的本月計畫（d.plan），不另外算；這一檔不在本月計畫裡就說明本月補哪一檔
+export function planLine(d, code) {
+  const item = d.plan.items.find(([c]) => c === code);
+  if (item) {
+    const w = D.target[code];
+    return d.plan.mode === "target" && w != null
+      ? `本月計畫金額 ${twd(item[1])}（定投 ${int(d.deposit)} × ${Math.round(w * 100)}%）`
+      : `本月計畫金額 ${twd(item[1])}（本月入金整筆補這一檔，定投 ${int(d.deposit)}）`;
+  }
+  return `本月計畫金額 ${twd(0)}（本月入金整筆補 ${d.plan.items[0][0]}，定投 ${int(d.deposit)}）`;
+}
+
+async function tradeCard({ code: wanted = "" } = {}) {
   let tradesError = null;
   const [csvTrades, holds, dca] = await Promise.all([
     loadTradeRows().catch((e) => { tradesError = e; return null; }), loadHoldings().catch(() => []), loadDca().catch(() => null)]);
@@ -104,6 +118,10 @@ async function tradeCard() {
   saveSync(waiting);
   for (const x of waiting) applyLocal(x);
   const codes = [...new Set([...TRACK.tw, ...held.keys()])];
+  // 從定投卡連來：選好代號（只認清單裡有的代號，亂寫的參數當沒有）、買進、日期預設今天；股數、價格、手續費留空，不自動送出
+  const viaLink = codes.includes(wanted) ? wanted : "";
+  const pf = viaLink && trades ? await loadPortfolio().catch(() => null) : null;
+  const planOf = pf ? discipline({ trades, positions: pf.positions, today, dca }) : null;
 
   const f = {
     date: el("input", { type: "date", value: today, max: today, required: true }),
@@ -119,6 +137,7 @@ async function tradeCard() {
     tax: el("input", { type: "number", inputmode: "numeric", min: 0, step: 1, placeholder: "0" }),
     note: el("input", { type: "text", maxlength: 200, placeholder: "選填，例如：跌破年線加碼" }),
   };
+  if (viaLink) f.code.value = viaLink;
   const sideIn = ["買進", "賣出"].map((s, i) => el("input", { type: "radio", name: "side", value: s, checked: i === 0 }));
   const otherBox = field("其他代號", f.other, "wide");
   otherBox.hidden = true;
@@ -182,6 +201,7 @@ async function tradeCard() {
     const lines = [settle == null ? "填好成交價金與手續費後，這裡會算交割金額。"
       : `交割金額 ${twd(settle)}（${sell ? "價金 − 手續費 − 交易稅" : "價金 ＋ 手續費 ＋ 交易稅"}）`];
     const month = (f.date.value || today).slice(0, 7);
+    if (!sell && planOf && D.target[code()] && f.date.value.slice(0, 7) === planOf.month) lines.unshift(planLine(planOf, code()));
     if (!sell && trades) {
       const before = monthlyInvested(trades).get(month)?.total || 0;
       const dep = dcaFor(dca, month);

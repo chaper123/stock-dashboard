@@ -252,6 +252,8 @@
 .lead .stat { white-space: normal; padding: 4px 12px; font-size: 14px; }
 /* 大波動日一句話：放在今日結論上面，細一條、靠左邊框帶提醒色，不是警報 */
 .v2 .move-day { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid var(--warn, var(--line)); border-radius: var(--r-3); background: var(--card); font-size: 14px; line-height: 1.6; color: var(--ink); }
+.v2 .dca-rec { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.v2 .dca-rec .btn { text-decoration: none; margin-left: 0; }
 .sk-lead { min-height: 32px; }
 .sk-lead i { display: none; }
 
