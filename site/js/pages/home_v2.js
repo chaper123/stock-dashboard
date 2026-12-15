@@ -22,6 +22,7 @@ import { catVar, sw, byCat, compbarEl, head, more, stat } from "./v2_parts.js";
 import { highlightsCard } from "./highlights.js";
 import { updateBanner, registerReload, reload, latestStatus } from "../shell.js";
 import { tally } from "../todo.js";
+import { bigMoveNote } from "../bigmove.js";
 
 // 每次掛上才有的狀態：render() 建、leave() 清。使用者選的期間、分頁留在模組層，換頁回來停在原本的選擇
 let home = null; // 這次的版面（.bento）
@@ -180,12 +181,14 @@ async function leadRow() {
     target.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
     target.focus({ preventScroll: true });
   } });
-  return el("section", { class: "lead", "aria-label": "今日結論" },
+  // 大波動日才有的一句話放在最上面（加權收盤漲跌 3% 以上）；平常日、讀不到都是 null，不影響下面的結論
+  const move = await bigMoveNote();
+  return [move, el("section", { class: "lead", "aria-label": "今日結論" },
     el("h2", { class: "sr-only" }, "今日結論"),
     el("ul", { class: "lead-list" },
       item("button", { type: "button", "data-open": "data-status", "aria-haspopup": "dialog" }, [k, dataLead(k, lag)]),
       item("a", jump("dca"), dca),
-      item("a", jump("news"), events)));
+      item("a", jump("news"), events)))];
 }
 
 // ── 主角卡：投資帳戶、最近交易日變動、三種損益、總資產走勢 ──

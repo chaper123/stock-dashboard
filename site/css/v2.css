@@ -250,6 +250,8 @@
 .lead-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .v2 .lead-btn { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--r-pill); }
 .lead .stat { white-space: normal; padding: 4px 12px; font-size: 14px; }
+/* 大波動日一句話：放在今日結論上面，細一條、靠左邊框帶提醒色，不是警報 */
+.v2 .move-day { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid var(--warn, var(--line)); border-radius: var(--r-3); background: var(--card); font-size: 14px; line-height: 1.6; color: var(--ink); }
 .sk-lead { min-height: 32px; }
 .sk-lead i { display: none; }
 

@@ -1398,6 +1398,65 @@ await atest("總覽：期間切換鈕 13px（跟資產頁一致）；320、360�
   }
 });
 
+await atest("D3 大波動日一句話：加權 ±3% 才出現；單檔漲跌與市值變動照規則算（除息日用參考價、資料日對不上不算）", async () => {
+  await load("#/calc", 1280);
+  const { stockMove, bigMove, moveText } = await mod("bigmove.js");
+  const bars = (code, a, b) => [{ time: "2026-12-10", close: a }, { time: "2026-12-11", close: b }];
+  // 12/11 的實際數字：加權 38880.12 → 36814.39；009816 13.42 → 12.71；00981A 21.58 → 19.65
+  const index = [{ date: "2026-12-10", value: 38880.12 }, { date: "2026-12-11", value: 36814.39 }];
+  const a = stockMove({ code: "009816", shares: 1239, bars: bars("009816", 13.42, 12.71), date: "2026-12-11" });
+  const b = stockMove({ code: "00981A", shares: 130, bars: bars("00981A", 21.58, 19.65), date: "2026-12-11" });
+  near(a.chg, -5.29, 0.01);
+  near(b.chg, -8.94, 0.01);
+  eq([a.amount, b.amount], [-880, -250]);
+  const m = bigMove({ index, stocks: [a, b] });
+  eq([m.total, m.date], [-1130, "2026-12-11"]);
+  near(m.chg, -5.31, 0.01);
+  eq(moveText(m).join(""),
+    "加權 12/11 收盤 −5.31%。你定投的兩檔：009816 −5.29%、00981A −8.94%，市值合計約少 NT$1,130（009816 約 NT$880、00981A 約 NT$250）。資料到 12/11 收盤。");
+  // 門檻：2.99% 不出現、3.00% 出現（漲也算）；讀不到兩筆就沒有
+  const idx = (pct) => [{ date: "2026-12-10", value: 10000 }, { date: "2026-12-11", value: 10000 * (1 + pct / 100) }];
+  eq([bigMove({ index: idx(2.99), stocks: [] }), bigMove({ index: idx(-2.99), stocks: [] }), bigMove({ index: [], stocks: [] })], [null, null, null]);
+  ok(bigMove({ index: idx(3), stocks: [] }) && bigMove({ index: idx(-3), stocks: [] }), "剛好 3% 要出現");
+  const up = bigMove({ index: idx(3.5), stocks: [stockMove({ code: "009816", shares: 100, bars: bars("009816", 10, 10.4), date: "2026-12-11" })] });
+  ok(moveText(up).join("").includes("市值合計約多 NT$40"), moveText(up).join(""));
+  // 資料日對不上：不算那一檔，句子寫明
+  eq(stockMove({ code: "009816", shares: 100, bars: bars("009816", 10, 9), date: "2026-12-12" }), null);
+  const miss = bigMove({ index, stocks: [a, null] });
+  ok(moveText(miss).join("").includes("另有 1 檔還沒有同一天的收盤資料"), moveText(miss).join(""));
+  eq(moveText(bigMove({ index, stocks: [null, null] })).join(""), "加權 12/11 收盤 −5.31%。你定投的兩檔還沒有 12/11 的收盤資料。");
+  // 除息日：基準用參考價（沒有參考價用前一日收盤減現金股利）；其他日子用前一日收盤
+  const ex = stockMove({ code: "00981A", shares: 100, bars: bars("00981A", 30, 28.3), events: [{ ex_date: "2026-12-11", cash: 0.63, reference_price: 29.37 }], date: "2026-12-11" });
+  near(ex.chg, (28.3 / 29.37 - 1) * 100, 1e-9);
+  eq([ex.exDay, ex.amount], [true, -110]);
+  const ex2 = stockMove({ code: "00981A", shares: 100, bars: bars("00981A", 30, 28.3), events: [{ ex_date: "2026-12-11", cash: 0.63 }], date: "2026-12-11" });
+  near(ex2.chg, (28.3 / 29.37 - 1) * 100, 1e-9);
+  const other = stockMove({ code: "00981A", shares: 100, bars: bars("00981A", 30, 28.3), events: [{ ex_date: "2026-09-16", cash: 0.63, reference_price: 20 }], date: "2026-12-11" });
+  near(other.chg, (28.3 / 30 - 1) * 100, 1e-9);
+});
+
+await atest("D3 大波動日一句話：總覽今日結論上方出現（加權收盤 −5%），平常日不出現", async () => {
+  await load("#/calc", 1280);
+  const base = fixtureFetch(win());
+  const rows = (await (await base("https://raw.githubusercontent.com/chaper123/market-data/main/data/index/TAIEX.csv")).text()).trim().split("\n");
+  const last = rows.at(-1).split(","), prev = rows.at(-2).split(",");
+  const hit = [...rows.slice(0, -1), [last[0], ...[1, 2, 3, 4].map(() => (Number(prev[4]) * 0.95).toFixed(2)), last[5], last[6]].join(",")].join("\n");
+  win().fetch = async (url) => (String(url).endsWith("/index/TAIEX.csv") ? new (win().Response)(hit, { status: 200 }) : base(url));
+  (await mod("data.js")).clearCache();
+  await go("#/overview");
+  await ovReady();
+  await waitFor(() => $(".move-day"), "大波動日一句話", 20000);
+  const t = $(".move-day").textContent;
+  ok(t.startsWith(`加權 ${slash(LAST).slice(5)} 收盤 −5.00%。你定投的兩檔：009816 `) && t.includes("市值合計約") && t.endsWith(`資料到 ${slash(LAST).slice(5)} 收盤。`), t);
+  ok($(".move-day").compareDocumentPosition($(".lead")) & Node.DOCUMENT_POSITION_FOLLOWING, "要在今日結論上方");
+  noHScroll();
+  // 平常日（假資料的加權漲跌不到 3%）：沒有這一句
+  await load("#/overview", 1280);
+  await ovReady();
+  await idle();
+  eq($$(".move-day").length, 0);
+});
+
 await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列、今日結論、持倉頁都寫「台股收盤價到 MM/DD，今天收盤明早更新」；燈號不變", async () => {
   const note = `台股收盤價到 ${LAST.slice(5).replace("-", "/")}，今天收盤明早更新`;
   await load("#/calc", 1280);
