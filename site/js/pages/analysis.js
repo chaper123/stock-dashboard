@@ -43,7 +43,7 @@ export function riskPills(risks) {
   return [
     hit > 0
       ? { kind: red ? "crit" : "stale", text: `風險燈號：${hit} 項觸發（${[red && `紅燈 ${red}`, yellow && `黃燈 ${yellow}`].filter(Boolean).join("、")}）` }
-      : judged > 0 && { kind: "ok", text: `風險燈號：沒有條件觸發（評估 ${judged} 項）` },
+      : judged > 0 && { kind: "ok", text: `風險燈號：沒有條件觸發（評估 ${judged} 項，持股體檢另計）` },
     n("partial") > 0 && { kind: "partial", text: `${n("partial")} 項部分評估` },
     n("gray") > 0 && { kind: "gray", text: `${n("gray")} 項資料不足` },
     n("info") > 0 && { kind: "info", text: `${n("info")} 項提醒` },

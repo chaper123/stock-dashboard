@@ -677,8 +677,8 @@ async function riskSummary() {
   const gray = n("gray"), partial = n("partial"), lit = n("red") + n("yellow");
   riskGap = [gray && `${gray} 項資料不足`, partial && `${partial} 項部分評估`].filter(Boolean).join("、");
   if (lit) return ["stale", `${lit} 項觸發`];
-  if (!riskGap) return ["ok", "沒有條件觸發"];
-  return ["disabled", gray === risks.length ? riskGap : `沒有條件觸發，${riskGap}`];
+  if (!riskGap) return ["ok", "沒有條件觸發（持股體檢另計）"];
+  return ["disabled", gray === risks.length ? riskGap : `沒有條件觸發（持股體檢另計），${riskGap}`];
 }
 async function backgroundSummary() {
   const meta = await loadMeta();
