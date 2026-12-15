@@ -994,7 +994,6 @@
 .reading > *, .day-body > * { min-width: 0; } /* 格線的子項預設不會比內容窄：寬表格會把整欄撐出螢幕 */
 .reading .page-head, .reading .notice { margin: 0; }
 .reading .page-head { margin-bottom: 2px; }
-.stop-note > strong::before { content: "▲ "; }
 .stop-note p { margin: 6px 0; }
 .stop-note .notes { margin: 4px 0; }
 .seg-links { display: inline-flex; max-width: 100%; padding: 3px; border-radius: var(--r-pill); border: 1px solid var(--control-line); background: color-mix(in srgb, var(--ink) 7%, transparent); justify-self: start; }

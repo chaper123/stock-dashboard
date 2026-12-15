@@ -101,6 +101,9 @@ await atest("報告：停用說明置頂且原因收合；原因文字還在 DOM
   for (const s of ["這兩種晨報已經停止產生", "不是排程故障", "最後一份：", "2026/10/29", "11/03 為什麼沒有報告", "新聞晨報", "舊策略的歷史紀錄"]) ok(t.includes(s), `缺：${s}`);
   const text = $(".reading").textContent;
   ok(text.indexOf("這兩種晨報已經停止產生") < text.indexOf("全部"), "停用說明要在篩選之前");
+  // U08：圖示只有 notice.warn 的 ⚠ 一個；標題不能再有自己的 ▲
+  const w = win();
+  eq([/^"⚠ "/.test(w.getComputedStyle(n, "::before").content), w.getComputedStyle(n.querySelector(":scope > strong"), "::before").content], [true, "none"], "警告圖示重複");
 });
 
 await atest("報告：市場篩選是連結（不是 role=button）、目前的用 aria-current；路由 #/reports/tw 只列台股", async () => {
