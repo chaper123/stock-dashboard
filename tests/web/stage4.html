@@ -1443,6 +1443,16 @@ await atest("U04：還差多少寫成「還差 NT$2,700 達標（定投 3,000 �
   if (l.includes("還差")) ok(/月還差 NT\$[\d,]+ 達標（定投 [\d,]+ 的 9 成）/.test(l), `今日結論：${l}`);
 });
 
+await atest("U09：K 線同一天同方向的成交合成一個箭頭，寫總股數與加權平均價；買賣、不同日不合併", async () => {
+  const { mergeTrades, markText } = await mod("pages/charts_draw.js");
+  const t = (date, side, shares, price) => ({ date, side, shares, price });
+  const m = mergeTrades([t("2026-11-10", "買進", 100, 10), t("2026-11-10", "買進", 300, 12), t("2026-11-10", "賣出", 50, 13), t("2026-11-11", "買進", 20, 9), t("2026-11-10", "買進", 100, null)]);
+  eq(m.map((x) => [x.date, x.side, x.shares, x.avg]), [["2026-11-10", "買", 500, 11.5], ["2026-11-10", "賣", 50, 13], ["2026-11-11", "買", 20, 9]], "合併結果（沒有價格的那筆只算股數、不拉低均價）");
+  eq(m.map(markText), ["買 500 股 @11.5", "賣 50 股 @13", "買 20 股 @9"]);
+  eq(markText({ side: "買", shares: 1000, avg: 10.123456 }), "買 1,000 股 @10.12");
+  eq(markText({ side: "買", shares: 5, avg: null }), "買 5 股");
+});
+
 await atest("XIRR：投資未滿 1 年時，總覽、資產頁的 XIRR（試算頁在 calc.html） 數字旁都寫「未滿 1 年，僅供參考」；滿 1 年就不寫", async () => {
   const { perf } = await money();
   const P = await mod("perf.js");
