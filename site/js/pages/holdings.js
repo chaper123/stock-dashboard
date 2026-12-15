@@ -6,7 +6,7 @@ import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
 import { el, twd, usd, price, pct, shares, shortDate, signed, tone, int, slashDates } from "../fmt.js";
 import { pageHeader, notice } from "../ui.js";
 import { MARKET_LABEL, NAMES } from "../config.js";
-import { loadStatus, marketItem, statusLine } from "../status.js";
+import { loadStatus, marketItem, statusLine, twLagLine } from "../status.js";
 import { beginPage, number } from "../motion.js";
 import { fold, stockCard, section, endPage, compbarEl, compTable, byCat, sw } from "./v2_parts.js";
 
@@ -58,7 +58,7 @@ async function totalCard() {
     el("div", { class: "hero-value", "data-check": "mv" }, number("hold.mv", [t.mvTwd], ([x]) => twd(x))),
     el("div", { class: "hero-day" }, hasUs ? "成本（美股用現在的匯率換算）" : "成本", " ", el("b", {}, twd(t.costTwd))),
     !pf.complete && notice("warn", `合計只算讀得到的部分，缺：${pf.missing.join("、")}。`),
-    facts, status,
+    facts, status, twLagLine(S, pf.positions),
     pf.warnings.map((x) => notice("warn", x)),
     hasUs && fxNote(pf),
     fold("怎麼算：損益與匯差", [

@@ -10,7 +10,7 @@ import { periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js
 import { periodGroup, loadAssetTrend, trendView, axisTwd, sTwd, withNote } from "./trend.js";
 import { twCard, usMacroCard, calendarCard, dividendEventsCard, backgroundCard, healthCard } from "./market_cards.js";
 import { loadNewsView, newsWhen, laterNsf } from "../news.js";
-import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst } from "../status.js";
+import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst, oldestTwDate, twLagLine } from "../status.js";
 import { marketCard } from "../market.js";
 import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
 import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed } from "../fmt.js";
@@ -154,10 +154,15 @@ function eventsLead(v, S) {
   return ["done", `${when}沒有要做的事`];
 }
 
+// 資料沒問題、只是今天的收盤還沒進來時，標籤後面寫明台股收盤價到哪一天；有資料沿用、缺失、讀不到時不加（免得像是台股的問題）
+export const dataLead = (kind, lag) => (lag && ["ok", "closed", "disabled"].includes(kind) ? `${DATA_LEAD[kind]}（${lag}）` : DATA_LEAD[kind]);
 async function leadRow() {
-  const [k, S, v, d] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
+  const [k, S, v, d, pf0] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
     Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null)])
-      .then(([trades, pf, dca]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca })).catch(() => null)]);
+      .then(([trades, pf, dca]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca })).catch(() => null),
+    loadPortfolio().catch(() => null)]);
+  // 燈號與顏色不變；資料沒問題、只是今天的收盤還沒進來時，在標籤後面寫明台股收盤價到哪一天（U03）
+  const lag = pf0 ? S.twLag(oldestTwDate(pf0.positions)) : null;
   const month = d ? Number(d.month.slice(5)) : null;
   const dca = !d ? ["fail", "定投進度讀不到"]
     : d.done ? ["done", `${month} 月定投已完成`]
@@ -176,7 +181,7 @@ async function leadRow() {
   return el("section", { class: "lead", "aria-label": "今日結論" },
     el("h2", { class: "sr-only" }, "今日結論"),
     el("ul", { class: "lead-list" },
-      item("button", { type: "button", "data-open": "data-status", "aria-haspopup": "dialog" }, [k, DATA_LEAD[k]]),
+      item("button", { type: "button", "data-open": "data-status", "aria-haspopup": "dialog" }, [k, dataLead(k, lag)]),
       item("a", jump("dca"), dca),
       item("a", jump("news"), events)));
 }
@@ -638,11 +643,13 @@ async function macroCard() {
 }
 
 // ── 其他資訊：預設收合，內容打開才讀；標題旁固定顯示摘要膠囊，不是正常的預設展開 ──
-const dataPill = (kind) => [kind, { ok: "資料已更新", closed: "資料已更新", disabled: "資料已更新", stale: "資料沿用", missing: "資料缺失", fail: "讀不到" }[kind]];
+// 正常時寫「收盤到 MM/DD」，不寫「資料已更新」（今天的收盤還沒進來時，「已更新」會讓人以為是今天的）
+const dataPill = (kind, closeDate = null) => [kind, { ok: "資料已更新", closed: "資料已更新", disabled: "資料已更新", stale: "資料沿用", missing: "資料缺失", fail: "讀不到" }[kind]
+  .replace(/^資料已更新$/, closeDate ? `收盤到 ${shortDate(closeDate)}` : "資料已更新")];
 // 台股收盤檔停在哪一天
 async function twSummary() {
   const [S, ix] = await Promise.all([loadStatus(), loadIndex("TAIEX")]);
-  return dataPill(S.tw(ix.at(-1).date));
+  return dataPill(S.tw(ix.at(-1).date), ix.at(-1).date);
 }
 // 風險燈號卡：這頁不用綠色（綠色在台股代表跌），圓點只靠顏色會分不出來，改成圖示（CSS）＋文字（分析頁照舊）
 const LIGHT_WORD = { green: "沒觸發", partial: "部分評估", gray: "資料不足", info: "提醒", yellow: "黃燈", red: "紅燈" };

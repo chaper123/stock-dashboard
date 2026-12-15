@@ -8,7 +8,7 @@ import { ledgerSettings } from "./ledger_settings.js";
 import { clearPerformance } from "./perf.js";
 import { loadPortfolio } from "./portfolio.js";
 import { loadNewsView, newsWhen } from "./news.js";
-import { loadStatus, marketItem, newsKind, worst } from "./status.js";
+import { loadStatus, marketItem, newsKind, worst, oldestTwDate } from "./status.js";
 import { IS_DEV } from "./config.js";
 import { el, shortDate, taipeiTime } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
@@ -308,6 +308,8 @@ async function topStatus() {
     const day = (m) => uniq(pfR.x.positions.filter((p) => p.market === m && !p.error).map((p) => shortDate(p.priceDate))).join("、") || "—";
     items.push(el("span", { class: "tb-item", title: [tw && `台股 ${tw.when}`, us && `美股 ${us.when}`].filter(Boolean).join("；") },
       el("b", {}, [tw && `台股 ${day("tw")}`, us && `美股 ${day("us")}（美國）`].filter(Boolean).join("・")), " 收盤"));
+    const lag = S.twLag(oldestTwDate(pfR.x.positions));
+    if (lag) items.push(el("span", { class: "tb-item opt tb-lag" }, lag));
   } else {
     kinds.push("fail");
     items.push(el("span", { class: "tb-item" }, "行情 ", el("b", {}, "讀不到")));

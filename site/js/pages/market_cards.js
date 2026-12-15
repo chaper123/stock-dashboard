@@ -91,6 +91,7 @@ export async function twCard() {
       el("span", { class: "small muted" }, used.length ? `${FUGLE_NOTE}` : why),
       getKey() && refreshBtn),
     status,
+    S.twLag(minClose) && el("p", { class: "tiny tw-lag" }, S.twLag(minClose)),
     rows,
     prem && el("p", { class: "tiny" }, `收盤折溢價（${shortDate(latestNav)}）：${prem}`),
     // 晨報的盤中摘要只在今天的晨報顯示；舊的盤中快照（例如週六看到週五的「今早盤中」）放在新聞頁

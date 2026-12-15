@@ -1398,6 +1398,37 @@ await atest("總覽：期間切換鈕 13px（跟資產頁一致）；320、360�
   }
 });
 
+await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列、今日結論、持倉頁都寫「台股收盤價到 MM/DD，今天收盤明早更新」；燈號不變", async () => {
+  const note = `台股收盤價到 ${LAST.slice(5).replace("-", "/")}，今天收盤明早更新`;
+  await load("#/calc", 1280);
+  fakeToday("2026-12-01T07:00:00Z"); // 台北週二 15:00：LAST（週一）的收盤是最新的，今天的還沒進來
+  await go("#/overview");
+  await ovReady();
+  await waitFor(() => $(".tb-lag"), "頂列的說明", 20000);
+  eq($(".tb-lag").textContent, note);
+  // 今日結論的標籤：資料正常才加；固定資料的其他項目（晨報）是沿用，不加（免得像是台股的問題）
+  const { dataLead } = await mod("pages/home_v2.js");
+  eq([dataLead("ok", note), dataLead("closed", note), dataLead("stale", note), dataLead("fail", note), dataLead("ok", null)],
+    [`資料正常（${note}）`, `資料正常（${note}）`, "部分資料沿用", "部分資料讀不到", "資料正常"]);
+  await waitFor(() => $(".lead .lead-list li"), "今日結論", 20000);
+  await go("#/holdings");
+  await waitFor(() => $("#view .tw-lag"), "持倉頁的說明", 20000);
+  eq($("#view .tw-lag").textContent, note);
+  // 盤中（週二 10:30）、沒有富果：價格是前一天的收盤
+  await load("#/calc", 1280);
+  fakeToday("2026-12-01T02:30:00Z");
+  await go("#/holdings");
+  await waitFor(() => $("#view .tw-lag"), "盤中的說明", 20000);
+  eq($("#view .tw-lag").textContent, `盤中，價格為 ${LAST.slice(5).replace("-", "/")} 收盤`);
+  // 9 點前：不寫
+  await load("#/calc", 1280);
+  fakeToday("2026-12-01T00:30:00Z");
+  await go("#/holdings");
+  await waitFor(() => $("#view .hero-label"), "持倉頁", 20000);
+  await idle();
+  eq($$(".tw-lag").length, 0, "早上 8:30 不該寫");
+});
+
 await atest("XIRR：投資未滿 1 年時，總覽、資產頁的 XIRR（試算頁在 calc.html） 數字旁都寫「未滿 1 年，僅供參考」；滿 1 年就不寫", async () => {
   const { perf } = await money();
   const P = await mod("perf.js");
