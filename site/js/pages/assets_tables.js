@@ -2,7 +2,7 @@
 import { loadHoldings, loadDaily, loadIndex, loadCalendar } from "../data.js";
 import { loadPerformance } from "../perf.js";
 import { periodStart, daysFrom, performanceRows, dailyPnl, monthsBetween, calendarMonth } from "../assets.js";
-import { el, pct, tone, shortDate, twd, int, signed, taipeiToday, roundYuan } from "../fmt.js";
+import { el, pct, tone, shortDate, twd, signed, taipeiToday, roundYuan, amt } from "../fmt.js";
 import { notice } from "../ui.js";
 import { NAMES } from "../config.js";
 import { swap } from "../motion.js";
@@ -87,7 +87,7 @@ export async function stocksCard({ periods, signal }) {
 // 一個月一頁：週一到週五五欄加「週損益」；每格寫日期、當天損益與當天報酬率（時間加權指數的單日變化），賺的淡紅底、賠的淡綠底。
 // 休市或還沒到的日子只留淡淡的日期。有自己的月份切換（從第一筆買進的月份到這個月），不跟整頁的期間；預設顯示有資料的最後一個月
 const WEEKDAYS = ["一", "二", "三", "四", "五"];
-const money = (x) => (x == null ? "—" : signed(x, int));
+const money = (x) => (x == null ? "—" : signed(x, amt));
 const rate = (r) => (r == null ? "" : pct(r * 100, 2));
 const rateTone = (r) => tone(r * 100, 2);
 const kind = (x) => (roundYuan(x ?? 0) > 0 ? "gain" : roundYuan(x ?? 0) < 0 ? "loss" : ""); // 顯示是 0 的那天不鋪底色

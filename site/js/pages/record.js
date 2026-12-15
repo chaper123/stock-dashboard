@@ -8,7 +8,7 @@
 import { loadTradeRows, loadHoldings, loadDca } from "../data.js";
 import { loadPortfolio } from "../portfolio.js";
 import { dcaFor, minFor, monthlyInvested, addMonth, discipline } from "../discipline.js";
-import { el, twd, int, price, shares, taipeiToday, daysBetween } from "../fmt.js";
+import { el, twd, int, price, shares, taipeiToday, daysBetween, amt } from "../fmt.js";
 import { card, pageHeader, kv, notice, loading, openDialog, errorBox } from "../ui.js";
 import { beginPage } from "../motion.js";
 import { section, endPage } from "./v2_parts.js";
@@ -99,10 +99,10 @@ export function planLine(d, code) {
   if (item) {
     const w = D.target[code];
     return d.plan.mode === "target" && w != null
-      ? `本月計畫金額 ${twd(item[1])}（定投 ${int(d.deposit)} × ${Math.round(w * 100)}%）`
-      : `本月計畫金額 ${twd(item[1])}（本月入金整筆補這一檔，定投 ${int(d.deposit)}）`;
+      ? `本月計畫金額 ${twd(item[1])}（定投 ${amt(d.deposit)} × ${Math.round(w * 100)}%）`
+      : `本月計畫金額 ${twd(item[1])}（本月入金整筆補這一檔，定投 ${amt(d.deposit)}）`;
   }
-  return `本月計畫金額 ${twd(0)}（本月入金整筆補 ${d.plan.items[0][0]}，定投 ${int(d.deposit)}）`;
+  return `本月計畫金額 ${twd(0)}（本月入金整筆補 ${d.plan.items[0][0]}，定投 ${amt(d.deposit)}）`;
 }
 
 async function tradeCard({ code: wanted = "" } = {}) {
@@ -195,7 +195,7 @@ async function tradeCard({ code: wanted = "" } = {}) {
     const sell = side() === "賣出";
     const estTax = Math.floor((amount || 0) * SELL_TAX);
     taxHint.hidden = !(sell && amount > 0);
-    taxHint.replaceChildren(`台股 ETF 賣出要繳 0.1% 證交稅：約 ${int(estTax)} 元（股票是 0.3%），以券商成交單為準 `,
+    taxHint.replaceChildren(`台股 ETF 賣出要繳 0.1% 證交稅：約 ${amt(estTax)} 元（股票是 0.3%），以券商成交單為準 `,
       el("button", { class: "btn small", type: "button", onclick: () => { f.tax.value = String(estTax); update(); } }, "帶入"));
     const settle = amount == null || fee == null ? null : sell ? amount - fee - tax : amount + fee + tax;
     const lines = [settle == null ? "填好成交價金與手續費後，這裡會算交割金額。"
@@ -372,7 +372,7 @@ async function tradeCard({ code: wanted = "" } = {}) {
     const d = p.data;
     const what = p.action === "reverse"
       ? `沖銷第 ${d.row} 列（${d.date} ${d.side} ${d.code} ${shares(d.shares)} 股）`
-      : `${d.date} ${d.side} ${d.code} ${shares(d.shares)} 股 × ${price(d.price)}，成交價金 ${int(d.amount)}`;
+      : `${d.date} ${d.side} ${d.code} ${shares(d.shares)} 股 × ${price(d.price)}，成交價金 ${amt(d.amount)}`;
     const st = el("div", { role: "status" }, errMsg && notice("err", errMsg));
     const drop = el("button", { class: "btn", type: "button" }, "放棄");
     drop.addEventListener("click", () => {
@@ -561,8 +561,8 @@ function previewView(out, sold) {
   const t = out.trade, h = out.holding, m = out.month;
   const rows = [
     ["日期", `${t.date}${t.time ? ` ${t.time}` : ""}`], ["代號", `${t.code} ${NAMES[t.code] || ""}`], ["買賣", t.side],
-    ["股數", shares(t.shares)], ["成交價", price(t.price)], ["成交價金", int(t.amount)], ["手續費", int(t.fee)],
-    ["交易稅", int(t.tax)], ["交割金額", twd(t.settle)], t.note && ["備註", t.note]].filter(Boolean);
+    ["股數", shares(t.shares)], ["成交價", price(t.price)], ["成交價金", amt(t.amount)], ["手續費", amt(t.fee)],
+    ["交易稅", amt(t.tax)], ["交割金額", twd(t.settle)], t.note && ["備註", t.note]].filter(Boolean);
   return el("div", { class: "preview" },
     el("h3", {}, "確認要寫進帳本的內容"),
     el("table", { class: "kvt" }, el("tbody", {}, rows.map(([k, v]) => el("tr", {}, el("th", {}, k), el("td", {}, v))))),

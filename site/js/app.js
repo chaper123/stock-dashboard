@@ -1,5 +1,6 @@
 // 路由：分頁切換（#/overview…）、換頁轉場與捲動位置、service worker。外框在 shell.js。
 import { initShell, setPage, transition, focusTitle, updateBanner, openDataStatus, registerReload } from "./shell.js";
+import { markReloaded } from "./motion.js";
 import { el } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
 
@@ -179,6 +180,11 @@ async function rerender() {
 }
 
 initShell({ rerender });
+// 隱藏／顯示金額：資料不用重讀，只把目前這頁重畫一次（數字不重播進場）
+document.addEventListener("amounts-visibility", () => {
+  markReloaded();
+  rerender();
+});
 window.addEventListener("hashchange", () => route());
 
 if ("serviceWorker" in navigator && !new URLSearchParams(location.search).has("nosw")) {

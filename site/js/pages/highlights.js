@@ -2,7 +2,7 @@
 // 網路來的文字一律經 el() 以文字節點放進畫面，不解析 HTML。
 import { newsWhen, firstSentence } from "../news.js";
 import { newsKind, statusLine } from "../status.js";
-import { el, shortDate } from "../fmt.js";
+import { el, shortDate, maskYuan } from "../fmt.js";
 import { noAction, actionable, tally } from "../todo.js";
 import { CAT, sw, head, more, stat } from "./v2_parts.js";
 
@@ -26,7 +26,7 @@ export function highlightsCard(v, { S, later = null, limit = Infinity, link = fa
   const quiet = all.length > 0 && all.every((h) => h.parts?.todo && !actionable(h)) && !(v.flagged?.length);
   const old = !!w && !w.fresh; // 還沒有今天的晨報：卡片標題寫是哪一天的，下面各行不再重複
   const codes = (list) => list.map((c) => el("span", { class: "ev-code" }, held.has(c) && sw(c), c, held.has(c) && el("small", {}, "持有")));
-  const line = (name, textValue, cls = "") => el("span", { class: `ev-for ${cls}` }, el("b", {}, name), el("span", {}, textValue));
+  const line = (name, textValue, cls = "") => el("span", { class: `ev-for ${cls}` }, el("b", {}, name), el("span", {}, maskYuan(textValue))); // 晨報寫的「N 元」是你的金額，隱藏金額時遮掉
   // 舊格式（v3）的理由混著事件 ID、Tier、查證來源，收進「查證細節」（docs/INSIGHTS.md 3.1）
   const reason = (h) => {
     if (h.parts) return h.parts.why ? line("為什麼", h.parts.why, "full") : el("span", { class: "ev-for full" }, "晨報沒有另外寫原因。");
@@ -40,7 +40,7 @@ export function highlightsCard(v, { S, later = null, limit = Infinity, link = fa
     const after = later && later.re.test(`${h.text} ${h.why || ""}`) ? later.text : null;
     return el("li", { class: "ev-item" }, el("details", { class: "ev-d", open: act },
       el("summary", {},
-        act && el("span", { class: "ev-act" }, stat("stale", todo && !noAction(todo) ? todo : `建議旗標 ${h.flag}`)),
+        act && el("span", { class: "ev-act" }, stat("stale", todo && !noAction(todo) ? maskYuan(todo) : `建議旗標 ${h.flag}`)),
         // 三行的第一行：代號標籤＋標題一起做兩行截斷
         el("span", { class: "ev-title" },
           el("span", { class: "ev-codes" }, codes(h.codes), h.flag !== "none" && stat("stale", h.flag)),

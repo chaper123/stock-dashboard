@@ -3,7 +3,7 @@
 // 手機沒有橫向捲動：已實現與交易紀錄都是一筆一張卡，不用表格；「怎麼算」的口徑收在摺疊裡，但「實際台幣成本尚缺」的提示留在外面。
 import { loadTrades, loadHoldings } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { el, twd, usd, price, pct, shares, shortDate, signed, tone, int, slashDates, dateVs, taipeiToday } from "../fmt.js";
+import { el, twd, usd, price, pct, shares, shortDate, signed, tone, slashDates, dateVs, taipeiToday, amt } from "../fmt.js";
 import { pageHeader, notice } from "../ui.js";
 import { MARKET_LABEL, NAMES } from "../config.js";
 import { loadStatus, marketItem, statusLine, twLagLine } from "../status.js";
@@ -164,7 +164,7 @@ export function realizedView(rz, holdings) {
 async function tradesCard() {
   const trades = (await loadTrades()).slice().sort((a, b) => b.date.localeCompare(a.date));
   const rec = (t) => stockCard({ code: t.code, name: `${MARKET_LABEL[t.market]}・${t.side}`, marker: false, level: 3, lead: slashDates(t.date),
-    facts: [["股數", shares(t.shares)], ["成交價", price(t.price)], ["台幣", t.twd != null ? int(t.twd) : "—"], ["計入資金池", t.inPool ? "是" : "否"]] });
+    facts: [["股數", shares(t.shares)], ["成交價", price(t.price)], ["台幣", t.twd != null ? amt(t.twd) : "—"], ["計入資金池", t.inPool ? "是" : "否"]] });
   const list = (xs) => el("div", { class: "scards three" }, xs.map(rec));
   return el("section", { class: "card" }, el("h2", {}, "交易紀錄"),
     list(trades.slice(0, 8)),

@@ -126,6 +126,12 @@
   padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top));
   background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line);
 }
+/* 隱藏金額鈕：最小觸控範圍 44px；按下去（aria-pressed）換成斜線的眼睛並加底色，不靠顏色單獨表示狀態 */
+.tb-eye { flex: none; display: grid; place-items: center; width: var(--touch-min); height: var(--touch-min); margin-left: auto; padding: 0; border: 0; border-radius: var(--r-pill); background: none; color: var(--ink-2); cursor: pointer; }
+.tb-eye .off, .tb-eye[aria-pressed="true"] .on { display: none; }
+.tb-eye[aria-pressed="true"] .off { display: block; }
+.tb-eye[aria-pressed="true"] { background: color-mix(in srgb, var(--brand-solid) 14%, transparent); color: var(--ink); }
+@media (hover: hover) { .tb-eye:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); } }
 .tb-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .tb-title h1 { margin: 0; font-size: 20px; line-height: 1.2; }
 .tb-hello { font-size: 13px; color: var(--muted-ink); display: none; }

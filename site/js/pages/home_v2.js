@@ -13,7 +13,7 @@ import { loadNewsView, newsWhen, laterNsf } from "../news.js";
 import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst, oldestTwDate, twLagLine } from "../status.js";
 import { marketCard } from "../market.js";
 import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
-import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed } from "../fmt.js";
+import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed, amt } from "../fmt.js";
 import { errorBox, notice, alignAlerts } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers, retireLife } from "../motion.js";
@@ -158,7 +158,7 @@ function eventsLead(v, S) {
 // 資料沒問題、只是今天的收盤還沒進來時，標籤後面寫明台股收盤價到哪一天；有資料沿用、缺失、讀不到時不加（免得像是台股的問題）
 export const dataLead = (kind, lag) => (lag && ["ok", "closed", "disabled"].includes(kind) ? `${DATA_LEAD[kind]}（${lag}）` : DATA_LEAD[kind]);
 // 「還差多少」：差的是門檻（定投金額的 9 成），不是整個定投金額，所以把門檻是什麼一起寫出來（Duet 檢查 U04）
-export const shortfallText = (d) => `還差 ${twd(d.investedMin - d.invested)} 達標（定投 ${d.deposit.toLocaleString("en-US")} 的 ${+((d.investedMin / d.deposit) * 10).toFixed(1)} 成）`;
+export const shortfallText = (d) => `還差 ${twd(d.investedMin - d.invested)} 達標（定投 ${amt(d.deposit)} 的 ${+((d.investedMin / d.deposit) * 10).toFixed(1)} 成）`;
 async function leadRow() {
   const [k, S, v, d, pf0] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
     Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null)])

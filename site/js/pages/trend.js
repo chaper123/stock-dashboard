@@ -3,13 +3,13 @@
 import { loadSettings, loadTrades, loadHoldings, loadDaily, loadDca, loadFx, loadIncome } from "../data.js";
 import { assetTrend } from "../cash.js";
 import { periodStart } from "../assets.js";
-import { el, shortDate, signed, twd } from "../fmt.js";
+import { el, shortDate, signed, twd, amountsHidden, MASK } from "../fmt.js";
 import { notice } from "../ui.js";
 import { segmented } from "../motion.js";
 import { lineChart } from "./home_v2_charts.js";
 
 // 圖的座標軸用短寫法；帶正負號的金額
-export const axisTwd = (v) => (v === 0 ? "0" : `${v < 0 ? "−" : ""}${Math.abs(v) >= 10000 ? `${+(Math.abs(v) / 10000).toFixed(2)} 萬` : Math.abs(v).toLocaleString("zh-TW")}`);
+export const axisTwd = (v) => (v === 0 ? "0" : amountsHidden() ? MASK : `${v < 0 ? "−" : ""}${Math.abs(v) >= 10000 ? `${+(Math.abs(v) / 10000).toFixed(2)} 萬` : Math.abs(v).toLocaleString("zh-TW")}`);
 export const sTwd = (v) => signed(v, twd);
 // 說明文字收進圖下面的「看數字與說明」
 export function withNote(table, note) {

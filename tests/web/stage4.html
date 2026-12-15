@@ -1471,6 +1471,69 @@ await atest("D4 定投預填：總覽定投卡（本月未達標）有「記 009
   eq($$("#view form input[type=number]").map((i) => i.value).filter(Boolean), []); // 股數、價格、價金、手續費都空
 });
 
+await atest("隱藏金額：頂列眼睛鈕與設定開關同步；開了以後總覽、持倉、資產、記帳、試算頁的金額與股數都是「＊＊＊＊」（百分比還在）；關掉恢復；重新載入維持", async () => {
+  const MASK = "＊＊＊＊";
+  const KEY = "amountsHidden";
+  const saved = localStorage.getItem(KEY);
+  // 看得到的字、讀屏的字與屬性（aria-label、title）裡還有沒有金額（NT$／US$ 接數字）或股數（數字接「股」）。
+  // 一個文字節點一個文字節點看（相鄰節點接起來會變成「…50」＋「股價」）；「每股 US$」是行情資料的配息，不是帳本的金額
+  const LEAK = /(?<!每股 )(?:NT|US)\$\s?-?\d[\d,.]*|\d[\d,]*(?:\.\d+)?\s*股(?!票|價)/g;
+  const leaks = () => {
+    const root = $("#view");
+    const texts = [...$$("*", root).flatMap((n) => [n.getAttribute("aria-label"), n.getAttribute("title")])];
+    const walker = doc().createTreeWalker(root, 4); // NodeFilter.SHOW_TEXT
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n.textContent);
+    return texts.filter(Boolean).flatMap((t) => t.match(LEAK) || []);
+  };
+  try {
+    localStorage.removeItem(KEY);
+    await load("#/overview", 1280);
+    await ovReady();
+    const btn = () => $("#hide-btn");
+    eq([btn().getAttribute("aria-pressed"), btn().getAttribute("aria-label"), doc().documentElement.hasAttribute("data-hide-amounts")], ["false", "隱藏金額", false]);
+    const box = btn().getBoundingClientRect();
+    ok(box.width >= 44 && box.height >= 44, `按鈕太小 ${box.width}×${box.height}`);
+    ok($("#hide-desc").textContent.includes("不是加密"), "按鈕要說明只遮住畫面");
+    ok(leaks().length > 0 && !$("#view").textContent.includes(MASK), "沒開的時候總覽應該看得到金額");
+    // 鍵盤可以操作：焦點在鈕上按 Enter／空白鍵＝點一下（button 的原生行為）；有焦點框
+    btn().focus();
+    ok(doc().activeElement === btn(), "按鈕要能拿到焦點");
+    btn().click();
+    await waitFor(() => btn().getAttribute("aria-pressed") === "true" && $("#view").textContent.includes(MASK), "開啟隱藏金額", 20000);
+    await ovReady();
+    await idle();
+    eq([btn().getAttribute("aria-label"), doc().documentElement.hasAttribute("data-hide-amounts"), localStorage.getItem(KEY)], ["顯示金額", true, "1"]);
+    eq([$("#set-hide").getAttribute("aria-checked"), $("#announce").textContent], ["true", "已隱藏畫面上的金額"]);
+    eq(leaks(), []);
+    ok(/\d%/.test($("#view").textContent), "百分比不遮");
+    noHScroll();
+    // 其他頁
+    for (const hash of ["#/holdings", "#/assets", "#/record", "#/calc"]) {
+      await go(hash);
+      await idle(300);
+      eq(leaks(), [], `${hash} 還看得到金額或股數`);
+      ok($("#view").textContent.includes(MASK) || hash === "#/record", `${hash} 沒有遮字`);
+    }
+    // 設定裡的開關跟頂列鈕同步：在設定關掉，頂列鈕跟著放開，畫面回來
+    await go("#/overview");
+    await ovReady();
+    $("#set-hide").click();
+    await waitFor(() => btn().getAttribute("aria-pressed") === "false" && leaks().length > 0, "從設定關掉隱藏金額", 20000);
+    eq([$("#set-hide").getAttribute("aria-checked"), localStorage.getItem(KEY) === "1", $("#announce").textContent], ["false", false, "已顯示金額"]);
+    // 開著重新載入：一進來就是遮住的
+    btn().click();
+    await waitFor(() => btn().getAttribute("aria-pressed") === "true", "再開一次", 20000);
+    await load("#/overview", 1280);
+    await ovReady();
+    eq([$("#hide-btn").getAttribute("aria-pressed"), doc().documentElement.hasAttribute("data-hide-amounts")], ["true", true]);
+    eq(leaks(), []);
+    ok($("#view").textContent.includes(MASK), "重新載入後沒有遮字");
+  } finally {
+    if (saved == null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, saved);
+  }
+});
+
 await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列、今日結論、持倉頁都寫「台股收盤價到 MM/DD，今天收盤明早更新」；燈號不變", async () => {
   const note = `台股收盤價到 ${LAST.slice(5).replace("-", "/")}，今天收盤明早更新`;
   await load("#/calc", 1280);

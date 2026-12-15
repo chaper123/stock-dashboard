@@ -3,7 +3,7 @@
 // 整頁共用一組期間，切換鈕在最上面的「資產走勢」主卡裡；其他卡寫出目前的期間。圖用總覽那套自畫 SVG（不載入 lightweight-charts）。
 import { loadSettings, loadTrades, loadDca, loadIncome } from "../data.js";
 import { cashTable, nextDeposit, depositNote } from "../cash.js";
-import { el, twd, int, isNum, shortDate, taipeiToday } from "../fmt.js";
+import { el, twd, int, isNum, shortDate, taipeiToday, amt, mask } from "../fmt.js";
 import { pageHeader, notice } from "../ui.js";
 import { NAMES } from "../config.js";
 import { beginPage } from "../motion.js";
@@ -46,7 +46,7 @@ const cashVal = (v, none = NOT_IN_LEDGER) => (isNum(v) ? twd(v) : el("span", { c
 const UNREADABLE = "有幾筆讀不到金額"; // 買進、賣出合計：交易紀錄有列，但金額欄讀不到
 const cashText = (v, none = NOT_IN_LEDGER) => (isNum(v) ? twd(v) : none);
 // 差額不到 1 元時多寫小數，免得「差 NT$0」其實不是 0
-const diffText = (v) => (Math.abs(v) >= 1 ? twd(Math.abs(v)) : `NT$${Math.abs(v).toFixed(2)}`);
+const diffText = (v) => (Math.abs(v) >= 1 ? twd(Math.abs(v)) : mask(v, `NT$${Math.abs(v).toFixed(2)}`));
 
 // 逐筆明細（買進、賣出、其他入帳）：日期、標的、金額；讀不到金額的列照實寫。其他入帳的「標的」寫類型（配息 VOO、手續費折抵）
 function legTable(rows, total, title, label = null) {
@@ -56,8 +56,8 @@ function legTable(rows, total, title, label = null) {
     el("caption", { class: "sr-only" }, `${title}逐筆`),
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "日期"), el("th", { scope: "col" }, "標的"), el("th", { scope: "col", class: "r" }, "金額"))),
     el("tbody", {}, rows.map((r) => el("tr", {}, el("td", keep, slashDate(r.date)), el("td", {}, code(r)),
-      el("td", { class: "r", ...keep }, isNum(r.amount) ? int(r.amount) : "讀不到金額")))),
-    el("tfoot", {}, el("tr", {}, el("th", { scope: "row" }, "合計"), el("td", {}), el("td", { class: "r sum" }, isNum(total) ? int(total) : "—")))), `${title}逐筆`);
+      el("td", { class: "r", ...keep }, isNum(r.amount) ? amt(r.amount) : "讀不到金額")))),
+    el("tfoot", {}, el("tr", {}, el("th", { scope: "row" }, "合計"), el("td", {}), el("td", { class: "r sum" }, isNum(total) ? amt(total) : "—")))), `${title}逐筆`);
 }
 
 async function cashCard({ signal }) {

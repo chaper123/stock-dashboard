@@ -11,7 +11,7 @@ import {
 } from "../backtest.js";
 import { loadPortfolio } from "../portfolio.js";
 import { loadPerformance, XIRR_SHORT } from "../perf.js";
-import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone, slashDates } from "../fmt.js";
+import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone, slashDates, amt, mask } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { beginPage, number, roll, reduced, lifetime, retireLife, segmented } from "../motion.js";
 import { section, endPage, fold, dlist } from "./v2_parts.js";
@@ -64,7 +64,7 @@ function monthsToReach(target, pv, pmt, r) {
 }
 // 年數只寫到整數（R11：不用 18.3 年這種精細數字營造確定感）
 const yearsText = (n) => (n == null ? "100 年以上" : n < 12 ? `${n} 個月` : `${Math.round(n / 12)} 年`);
-export const wan = (v) => (v >= 1e4 ? `${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)} 萬` : twd(v));
+export const wan = (v) => (v >= 1e4 ? mask(v, `${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)} 萬`) : twd(v));
 const percent = (v) => pct(v, 1, false);
 
 function store(k, v) {
@@ -226,11 +226,11 @@ async function piggyCard({ reload }) {
   }
   return hero(
     el("div", { class: "hero-value" }, twd(total)),
-    el("div", { class: "small" }, `第 ${full + 1} 隻撲滿：${twd(total - full * B)}／${int(B)}（${percent(fill * 100)}）${full ? `・已經裝滿 ${full} 隻` : ""}`),
+    el("div", { class: "small" }, `第 ${full + 1} 隻撲滿：${twd(total - full * B)}／${amt(B)}（${percent(fill * 100)}）${full ? `・已經裝滿 ${full} 隻` : ""}`),
     trade,
     crossed && note(`恭喜裝滿第 ${full} 隻！換下一隻。`),
     el("p", {}, "裝的是總資產（持倉市值＋可用資金），市場跌時撲滿也會變少。"),
-    el("p", { class: "small" }, `照每月 ${int(dep.amount)} 元${depositNote(dep)}裝滿這一隻，用固定年報酬試算：${eta.join("、")}。`));
+    el("p", { class: "small" }, `照每月 ${amt(dep.amount)} 元${depositNote(dep)}裝滿這一隻，用固定年報酬試算：${eta.join("、")}。`));
 }
 
 function pigSvg(fill) {
@@ -283,7 +283,7 @@ const PCT_ROWS = [["p10", "偏差的情況（第 10 百分位）"], ["p50", "中
 
 // 圖（DESIGN 10.4）：中間用品牌色實線，第 10、90 百分位石墨灰細線，本金中性灰虛線；不用紅綠
 const LOOKS = [{ color: "var(--ink-2)", thin: true }, { color: "var(--brand)" }, { color: "var(--ink-2)", thin: true }];
-const axisText = (v) => (v >= 1e8 ? `${+(v / 1e8).toFixed(1)} 億` : v >= 1e4 ? `${+(v / 1e4).toFixed(1)} 萬` : int(v));
+const axisText = (v) => mask(v, v >= 1e8 ? `${+(v / 1e8).toFixed(1)} 億` : v >= 1e4 ? `${+(v / 1e4).toFixed(1)} 萬` : int(v));
 const CHART_FMT = { axis: axisText, value: wan, end: wan };
 
 // 「N 年後」的圖資料（lineChart 的 get() 回傳值）。rows：[{ label, line, v }]（偏差、中間、偏好；line 是第 0 年到第 N 年）；
