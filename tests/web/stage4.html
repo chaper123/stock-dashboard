@@ -1472,6 +1472,22 @@ await atest("U10：已實現卡每筆賣出——損益、成本、賣出拿回�
   ok(t1.includes("NT$4,000（估）") && t1.includes("NT$4,191（估）"), `（估）接在 NT$ 金額後面：${t1}`);
 });
 
+await atest("U11：持倉頁叫「持股成本」、走勢圖叫「累計淨投入」，兩邊都說明差別；畫面上不再用舊名稱", async () => {
+  await load("#/holdings", 1280);
+  await waitFor(() => $("#view .hero-day"), "持倉合計", 20000);
+  ok($("#view .hero-day").textContent.startsWith("持股成本"), $("#view .hero-day").textContent);
+  const how = $$("#view details").find((d) => d.textContent.includes("怎麼算：損益與匯差"));
+  ok(how?.textContent.includes("累計淨投入") && how.textContent.includes("差約等於已實現損益"), "持倉頁沒有說明兩個數字的差別");
+  for (const hash of ["#/overview", "#/assets"]) {
+    await load(hash, 1280);
+    await waitFor(() => $$("#view table th").some((h) => h.textContent === "累計淨投入"), `${hash} 的走勢表`, 30000);
+    const old = "投入" + "成本";
+    ok(!$("#view").textContent.includes(old), `${hash} 還有舊名稱`);
+    ok($$("#view th").some((h) => h.textContent === "市值減累計淨投入"), `${hash} 差額欄名稱`);
+    ok($("#view").textContent.includes("持股成本"), `${hash} 沒有說明和「持股成本」的差別`);
+  }
+});
+
 await atest("XIRR：投資未滿 1 年時，總覽、資產頁的 XIRR（試算頁在 calc.html） 數字旁都寫「未滿 1 年，僅供參考」；滿 1 年就不寫", async () => {
   const { perf } = await money();
   const P = await mod("perf.js");

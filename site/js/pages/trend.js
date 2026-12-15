@@ -112,9 +112,9 @@ export function trendView({ perf, trend, periods, state, signal, needCash = true
   const data = () => {
     const total = shown() === "total";
     const two = !total || a.hasCash;
-    return { points: rows(), period: periods.name(), between: two, diffLabel: total ? "兩線差距" : "市值減投入成本",
+    return { points: rows(), period: periods.name(), between: two, diffLabel: total ? "兩線差距" : "市值減累計淨投入",
       series: [{ name: total && a.hasCash ? "總資產" : "持倉市值", color: "var(--hero-line)" },
-        ...(two ? [{ name: total ? anchorName(base) : "投入成本", color: "var(--ink-2)", dashed: true }] : [])] };
+        ...(two ? [{ name: total ? anchorName(base) : "累計淨投入", color: "var(--ink-2)", dashed: true }] : [])] };
   };
 
   // 金額顯示到元：差距欄用顯示的兩個數相減

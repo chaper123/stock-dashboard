@@ -31,6 +31,8 @@ export function render(root, ctx = {}) {
   return () => endPage(view, boxes);
 }
 
+// 兩個「成本」不同的說明（Duet 檢查 U11）：持倉頁的持股成本只算還持有的，走勢圖的累計淨投入把賣出拿回的錢也扣掉
+const COST_VS_NET = "持股成本是目前還持有的股票的成本（賣掉的部分已經扣掉）；總覽與資產頁走勢圖的「累計淨投入」是累計買進減掉賣出拿回的錢，兩個數字的差約等於已實現損益。";
 // ── 合計（台幣）：持倉市值是大數字，下面三格是損益 ──
 async function totalCard() {
   const [pf, S, rz] = await Promise.all([loadPortfolio(), loadStatus(), loadRealized().catch((e) => e)]);
@@ -56,13 +58,13 @@ async function totalCard() {
     el("h2", { class: "sr-only" }, "合計（台幣）"),
     el("div", { class: "hero-label" }, "持倉市值（合計，台幣）"),
     el("div", { class: "hero-value", "data-check": "mv" }, number("hold.mv", [t.mvTwd], ([x]) => twd(x))),
-    el("div", { class: "hero-day" }, hasUs ? "成本（美股用現在的匯率換算）" : "成本", " ", el("b", {}, twd(t.costTwd))),
+    el("div", { class: "hero-day" }, hasUs ? "持股成本（美股用現在的匯率換算）" : "持股成本", " ", el("b", {}, twd(t.costTwd))),
     !pf.complete && notice("warn", `合計只算讀得到的部分，缺：${pf.missing.join("、")}。`),
     facts, status, twLagLine(S, pf.positions),
     pf.warnings.map((x) => notice("warn", x)),
     hasUs && fxNote(pf),
     fold("怎麼算：損益與匯差", [
-      el("p", { class: "tiny" }, "損益未扣賣出手續費與稅。",
+      el("p", { class: "tiny" }, COST_VS_NET, "損益未扣賣出手續費與稅。",
         pf.fx ? `未實現損益的美股市值與成本都用 ${price(pf.fx.rate)}（${shortDate(pf.fx.date)} 美元兌台幣中間價）換算，所以不含匯差。` : ""),
       hasUs && fxHow(pf)]));
 }
