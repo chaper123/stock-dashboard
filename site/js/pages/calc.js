@@ -10,7 +10,7 @@ import {
   lifecycleSpan, lifecycleSpend, lifecycleRun,
 } from "../backtest.js";
 import { loadPortfolio } from "../portfolio.js";
-import { loadPerformance } from "../perf.js";
+import { loadPerformance, XIRR_SHORT } from "../perf.js";
 import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone, slashDates } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { beginPage, number, roll, reduced, lifetime, retireLife, segmented } from "../motion.js";
@@ -460,9 +460,9 @@ async function buffettCard() {
         : ["同期台股加權報酬指數（含股利，年化）", bench == null ? noBench : pct(annual(bench) * 100)],
       [`波克夏 ${B.period} 年化`, pct(B.brk * 100, 1, false)],
       [`S&P 500 ${B.period} 年化`, pct(B.spx * 100, 1, false)],
-      perf.xirr != null && ["照每筆錢投入時間與金額算的年化報酬（XIRR）", pct(perf.xirr * 100)],
+      perf.xirr != null && ["照每筆錢投入時間與金額算的年化報酬（XIRR）", under1 ? `${pct(perf.xirr * 100)}（${XIRR_SHORT}）` : pct(perf.xirr * 100)],
     ]),
-    under1 && el("p", {}, "投資未滿 1 年，只比累積報酬；滿 1 年後改比年化報酬。"),
+    under1 && el("p", {}, "投資未滿 1 年，上面主要比累積報酬；滿 1 年後改比年化報酬。XIRR 是年化數字，期間太短會被放大，只能參考。"),
     el("h3", {}, "如果每筆錢都有巴菲特的報酬"),
     dlist([
       ["你的持倉現值（台股收盤、美股換台幣，不含可用資金）", twd(perf.value)],

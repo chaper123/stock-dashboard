@@ -112,6 +112,15 @@ await atest("五張卡照順序、都用整列寬，沒有錯誤框；撲滿是�
   ok(cardOf("小豬撲滿").classList.contains("hero"), "撲滿不是主角卡");
 });
 
+await atest("和巴菲特的差距：投資未滿 1 年時，XIRR 數字旁寫「未滿 1 年，僅供參考」，不再前面說只比累積、後面單獨列年化", async () => {
+  await draw();
+  const t = textOf(cardOf("和巴菲特的差距"));
+  const i = t.indexOf("（XIRR）");
+  ok(i >= 0, "卡片沒有 XIRR");
+  ok(t.slice(i, i + 40).includes("未滿 1 年，僅供參考"), `XIRR 旁沒有註記：${t.slice(i, i + 40)}`);
+  ok(t.includes("XIRR 是年化數字，期間太短會被放大"), "沒有說明為什麼只供參考");
+});
+
 await atest("長說明預設收合；免責與「結果不保證」留在外面", async () => {
   eq($$("#view details").filter((d) => d.open).length, 0);
   ok(future().textContent.includes("結果不保證") && !inFold(future(), "結果不保證"), "結果不保證被收起來了");

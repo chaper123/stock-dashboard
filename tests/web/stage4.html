@@ -1398,6 +1398,20 @@ await atest("總覽：期間切換鈕 13px（跟資產頁一致）；320、360�
   }
 });
 
+await atest("XIRR：投資未滿 1 年時，總覽、資產頁的 XIRR（試算頁在 calc.html） 數字旁都寫「未滿 1 年，僅供參考」；滿 1 年就不寫", async () => {
+  const { perf } = await money();
+  const P = await mod("perf.js");
+  eq([P.xirrShort({ years: 0.99 }), P.xirrShort({ years: 1 }), P.XIRR_SHORT], [true, false, "未滿 1 年，僅供參考"]);
+  ok(Number.isFinite(perf.xirr), "固定資料沒有 XIRR，這題驗不到");
+  const under1 = perf.years < 1;
+  for (const [hash, label] of [["#/overview", "XIRR（首筆起、年化）"], ["#/assets", "XIRR（首筆起、年化）"]]) {
+    await load(hash, 1280);
+    const near = () => { const t = $("#view").textContent, i = t.indexOf(label); return i < 0 ? null : t.slice(i, i + label.length + 30); };
+    await waitFor(near, `${hash} 的 XIRR`, 30000);
+    eq(near().includes("未滿 1 年，僅供參考"), under1, `${hash}「${near()}」`);
+  }
+});
+
 await atest("CSP：整輪測試下來沒有任何違規（含載入中）", async () => {
   csp.flush?.();
   eq(csp, [], "CSP 違規");

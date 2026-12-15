@@ -1,7 +1,7 @@
 // 資產頁的走勢圖（自己畫的 SVG，跟總覽同一套，docs/DESIGN.md 5.3、10.1）：資產走勢、累計損益與每日損益、投資報酬率對比較標的。
 // 整頁共用一組期間（pages/assets.js 的 page.periods），換期間時各卡登記的函式會被呼叫；所有期間在建卡時就算好。
 import { loadDaily, loadIndex, loadDividends } from "../data.js";
-import { loadPerformance, attribution } from "../perf.js";
+import { loadPerformance, attribution, xirrShort, XIRR_SHORT } from "../perf.js";
 import { periodStart, periodPnl, daysFrom, valuesAt, etfIndex, rebase } from "../assets.js";
 import { el, twd, pct, signed, tone, shortDate, shares, isNum, zeroed, sfix, roundYuan } from "../fmt.js";
 import { notice } from "../ui.js";
@@ -310,7 +310,7 @@ export async function compareCard({ periods, signal }) {
     pick && row(benchName, benchNum),
     pick && row("差距", diffNum),
     lateRow,
-    perf.xirr != null && row("XIRR（首筆起、年化）", pct(perf.xirr * 100)));
+    perf.xirr != null && row("XIRR（首筆起、年化）", xirrShort(perf) ? `${pct(perf.xirr * 100)}（${XIRR_SHORT}）` : pct(perf.xirr * 100)));
 
   // 為什麼輸（贏）大盤：摺疊，跟著期間切換重算（docs/INSIGHTS.md 4.2），固定用加權報酬指數
   const why = el("details", { class: "more" });

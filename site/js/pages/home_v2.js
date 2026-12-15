@@ -4,7 +4,7 @@
 // 網路來的文字（新聞、帳本）一律經 el() 以文字節點放進畫面，不解析 HTML。
 import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, DataError } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { loadPerformance } from "../perf.js";
+import { loadPerformance, xirrShort, XIRR_SHORT } from "../perf.js";
 import { discipline, dcaFor } from "../discipline.js";
 import { periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js";
 import { periodGroup, loadAssetTrend, trendView, axisTwd, sTwd, withNote } from "./trend.js";
@@ -535,7 +535,7 @@ async function vsTile() {
   const seg = periods.seg(signal);
   periods.on(seg, apply);
 
-  const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}。` : "");
+  const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}${xirrShort(perf) ? `（${XIRR_SHORT}）` : ""}。` : "");
   return el("section", { class: "card kpi hov" },
     el("div", { class: "label" }, el("span", {}, "組合對大盤"), title),
     el("div", { class: "value" }, mineNum),
@@ -544,7 +544,7 @@ async function vsTile() {
     perfStatus(perf, S, [trOk && { kind: S.tw(tr.at(-1).date), what: "加權報酬指數", when: shortDate(tr.at(-1).date) }]),
     seg, chart.legend, chart.node,
     !perf.divsKnown && notice("warn", "讀不到配息資料：台股 ETF 的現金股利這次沒有算進來，報酬可能少算。"),
-    isNum(perf.xirr) && el("div", { class: "sub" }, `XIRR（首筆起、年化）${pct(perf.xirr * 100)}・已投入部位、不含現金`),
+    isNum(perf.xirr) && el("div", { class: "sub" }, `XIRR（首筆起、年化）${pct(perf.xirr * 100)}${xirrShort(perf) ? `（${XIRR_SHORT}）` : ""}・已投入部位、不含現金`),
     withNote(chart.table, xirr));
 }
 
