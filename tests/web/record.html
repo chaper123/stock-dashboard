@@ -463,6 +463,57 @@ async function main() {
       await mount();
       eq([btn("檢查這筆").disabled, btn("對帳").disabled, btn("從 12 月起改成這個金額").disabled], [false, false, false]);
     });
+    await atest("U13：交易紀錄讀不到：記帳卡最上面有錯誤框（寫明讀不到什麼、有重試鈕），不是安靜地缺；讀得到時沒有", async () => {
+      await mount();
+      eq($$(".notice.err", view).length, 0, "讀得到時不該有錯誤框");
+      const saved = Object.entries(CSV).find(([, v]) => v === "交易紀錄")[0];
+      delete CSV[saved];
+      try {
+        await mount();
+        await sleep(100);
+        const box = $$(".notice.err", view)[0];
+        ok(box, "讀不到交易紀錄卻沒有錯誤框");
+        ok(box.closest(".card")?.querySelector("h2")?.textContent === "記一筆成交", "錯誤框要在記帳卡裡");
+        ok(box.textContent.includes("讀不到") && [...box.querySelectorAll("button")].some((b) => text(b) === "重試"), box.textContent);
+      } finally {
+        CSV[saved] = "交易紀錄";
+        blocked.length = 0;
+      }
+    });
+    await atest("U13：openDialog 關閉後焦點回到打開它的按鈕；按鈕當下被停用就走 fallback", async () => {
+      const { openDialog } = await import("/site/js/ui.js");
+      const { el } = await import("/site/js/fmt.js");
+      const opener = el("button", { type: "button" }, "打開");
+      const other = el("button", { type: "button" }, "備用");
+      document.body.append(opener, other);
+      try {
+        opener.focus();
+        const p = openDialog((close) => el("button", { type: "button", onclick: () => close("好") }, "確定"));
+        const inner = $$("dialog[open] button").at(-1);
+        inner.focus();
+        inner.click();
+        eq(await p, "好");
+        await sleep(30);
+        ok(document.activeElement === opener, `焦點沒回到按鈕：${document.activeElement?.tagName}`);
+        // Esc（cancel）關閉也一樣
+        const p2 = openDialog(() => el("button", { type: "button" }, "x"));
+        $$("dialog[open]").at(-1).dispatchEvent(new Event("cancel", { cancelable: true }));
+        eq(await p2, null);
+        await sleep(30);
+        ok(document.activeElement === opener, "取消後焦點沒回到按鈕");
+        // 按鈕當下被停用：交給 fallback
+        opener.focus();
+        const p3 = openDialog((close) => el("button", { type: "button", onclick: () => close(1) }, "y"), { fallback: () => other });
+        opener.disabled = true;
+        $$("dialog[open] button").at(-1).click();
+        await p3;
+        await sleep(30);
+        ok(document.activeElement === other, "停用的按鈕沒有交給 fallback");
+      } finally {
+        opener.remove();
+        other.remove();
+      }
+    });
     await atest("有上次送出、沒確認結果的紀錄：不能記新的一筆、不能沖銷", async () => {
       const data = { date: "2026-11-07", time: "10:30", code: "009816", name: "凱基台灣TOP50", side: "買進", shares: 100, price: 15, amount: 1500, fee: 20, tax: 0, note: "" };
       await mount({ ledgerEnv: ledger(SRC_R02), pending: { id: "AAAAAAAAAAAAAAAAAAAAAAAA", data } });

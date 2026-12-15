@@ -8,7 +8,7 @@
 import { loadTradeRows, loadHoldings, loadDca } from "../data.js";
 import { dcaFor, minFor, monthlyInvested, addMonth, discipline } from "../discipline.js";
 import { el, twd, int, price, shares, taipeiToday, daysBetween } from "../fmt.js";
-import { card, pageHeader, kv, notice, loading, openDialog } from "../ui.js";
+import { card, pageHeader, kv, notice, loading, openDialog, errorBox } from "../ui.js";
 import { beginPage } from "../motion.js";
 import { section, endPage } from "./v2_parts.js";
 import { NAMES, TRACK, DISCIPLINE as D } from "../config.js";
@@ -92,8 +92,9 @@ function connectionRow() {
 
 // ── 記一筆成交 ──
 async function tradeCard() {
+  let tradesError = null;
   const [csvTrades, holds, dca] = await Promise.all([
-    loadTradeRows().catch(() => null), loadHoldings().catch(() => []), loadDca().catch(() => null)]);
+    loadTradeRows().catch((e) => { tradesError = e; return null; }), loadHoldings().catch(() => []), loadDca().catch(() => null)]);
   const cfg = writeConfig();
   const today = taipeiToday();
   // 這一頁剛寫入、發布版本還沒有的列先算在本機，讓連續記兩筆（例如券商分兩次成交）時本月合計與持倉是對的
@@ -520,6 +521,8 @@ async function tradeCard() {
   showSync();
   showRecover();
   return card("記一筆成交",
+    // 讀不到交易紀錄時，本月合計、沖銷清單與賣出提醒都沒有資料可用：明說，不是安靜地缺（Duet 檢查 U13）
+    tradesError && errorBox(tradesError, () => document.dispatchEvent(new Event("refresh-request"))),
     !cfg && notice("warn", "先到「設定 → 資料連線」貼上 Apps Script 網址與密鑰，才能寫入帳本。"),
     syncBox, recover, form, result,
     el("details", { class: "set-box fix-box" },

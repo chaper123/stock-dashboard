@@ -68,16 +68,24 @@ export function pageHeader(title, sub) {
 }
 
 // 對話框：build(close) 回傳內容；close(值) 關閉並把值交給 Promise。按 Esc 或點外面回傳 null
-export function openDialog(build) {
+// 關閉後焦點回到打開它的那顆按鈕（Duet 檢查 U13）；那顆按鈕當下被停用或已經換掉了，就交給 fallback() 找一個地方
+export function openDialog(build, { fallback = null } = {}) {
+  const from = document.activeElement;
   return new Promise((resolve) => {
     const dlg = el("dialog", { class: "modal" });
     let done = false;
+    const refocus = () => {
+      const ok = from && from !== document.body && from.isConnected && !from.disabled && from.getClientRects().length;
+      (ok ? from : fallback?.())?.focus?.();
+    };
     const close = (v = null) => {
       if (done) return;
       done = true;
       dlg.close();
       dlg.remove();
       resolve(v);
+      // 等呼叫端接到結果、把按鈕重新啟用之後再放焦點（resolve 之後的接續在微任務裡，這裡晚一個工作）
+      setTimeout(refocus, 0);
     };
     dlg.addEventListener("cancel", (e) => {
       e.preventDefault();
