@@ -86,7 +86,7 @@ const load = async (hash, width = 375, query = "&reduce") => {
   await go(hash);
 };
 
-const noHScroll = () => eq([doc().documentElement.scrollWidth <= doc().documentElement.clientWidth], [true], `橫向捲動 ${doc().documentElement.scrollWidth}／${doc().documentElement.clientWidth}`);
+const noHScroll = () => eq([doc().documentElement.scrollWidth <= doc().documentElement.clientWidth], [true], `橫向捲動 ${doc().documentElement.scrollWidth}／${doc().documentElement.clientWidth} ${[...doc().querySelectorAll('body *')].filter((n) => !n.classList.contains('glow') && n.getBoundingClientRect().right > doc().documentElement.clientWidth + 1 && n.getClientRects().length).slice(0, 4).map((n) => n.tagName + '.' + n.className + '「' + (n.textContent || '').slice(0, 30) + '」' + Math.round(n.getBoundingClientRect().right)).join(' | ')}`);
 const smallTargets = () => $$("#view :is(a[href], button, summary, input, select)")
   .filter((n) => n.getClientRects().length && !n.closest("[hidden], [inert]") && !n.closest("p, li, .tiny, .small, dd, td, th:not(:has(.sort-btn))"))
   .map((n) => [n, n.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5 || r.width < 43.5)
@@ -1427,6 +1427,20 @@ await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列�
   await waitFor(() => $("#view .hero-label"), "持倉頁", 20000);
   await idle();
   eq($$(".tw-lag").length, 0, "早上 8:30 不該寫");
+});
+
+await atest("U04：還差多少寫成「還差 NT$2,700 達標（定投 3,000 的 9 成）」，門檻數字不變", async () => {
+  await load("#/overview", 1280);
+  await ovReady();
+  const { shortfallText } = await mod("pages/home_v2.js");
+  eq(shortfallText({ investedMin: 2700, invested: 0, deposit: 3000 }), "還差 NT$2,700 達標（定投 3,000 的 9 成）");
+  eq(shortfallText({ investedMin: 4500, invested: 1000, deposit: 5000 }), "還差 NT$3,500 達標（定投 5,000 的 9 成）");
+  await waitFor(() => $("#dca .label"), "本月定投卡", 20000);
+  const t = $("#dca .label").textContent;
+  if (t.includes("還差")) ok(/還差 NT\$[\d,]+ 達標（定投 [\d,]+ 的 9 成）/.test(t), `本月定投卡：${t}`);
+  await waitFor(() => $(".lead .lead-list li:nth-child(2)"), "今日結論", 20000);
+  const l = $(".lead .lead-list li:nth-child(2)").textContent;
+  if (l.includes("還差")) ok(/月還差 NT\$[\d,]+ 達標（定投 [\d,]+ 的 9 成）/.test(l), `今日結論：${l}`);
 });
 
 await atest("XIRR：投資未滿 1 年時，總覽、資產頁的 XIRR（試算頁在 calc.html） 數字旁都寫「未滿 1 年，僅供參考」；滿 1 年就不寫", async () => {

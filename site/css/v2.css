@@ -470,7 +470,7 @@
 .v2 .card.kpi { display: flex; flex-direction: column; gap: 6px; }
 .kpi .value { font-size: var(--fs-stat); font-weight: 700; line-height: 1.25; }
 .kpi .sub { font-size: 13px; color: var(--ink-2); line-height: 1.55; }
-.kpi .stat { align-self: flex-start; }
+.kpi .stat { align-self: flex-start; white-space: normal; min-width: 0; }
 .kpi-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .mini-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
 .kpi .seg button { padding: 0 8px; font-size: var(--fs-sub); min-height: 32px; }

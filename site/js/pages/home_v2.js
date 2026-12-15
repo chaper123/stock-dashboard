@@ -156,6 +156,8 @@ function eventsLead(v, S) {
 
 // 資料沒問題、只是今天的收盤還沒進來時，標籤後面寫明台股收盤價到哪一天；有資料沿用、缺失、讀不到時不加（免得像是台股的問題）
 export const dataLead = (kind, lag) => (lag && ["ok", "closed", "disabled"].includes(kind) ? `${DATA_LEAD[kind]}（${lag}）` : DATA_LEAD[kind]);
+// 「還差多少」：差的是門檻（定投金額的 9 成），不是整個定投金額，所以把門檻是什麼一起寫出來（Duet 檢查 U04）
+export const shortfallText = (d) => `還差 ${twd(d.investedMin - d.invested)} 達標（定投 ${d.deposit.toLocaleString("en-US")} 的 ${+((d.investedMin / d.deposit) * 10).toFixed(1)} 成）`;
 async function leadRow() {
   const [k, S, v, d, pf0] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
     Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null)])
@@ -166,7 +168,7 @@ async function leadRow() {
   const month = d ? Number(d.month.slice(5)) : null;
   const dca = !d ? ["fail", "定投進度讀不到"]
     : d.done ? ["done", `${month} 月定投已完成`]
-      : ["todo", `${month} 月還差 ${twd(d.investedMin - d.invested)}${d.depositArrived ? "" : `（${shortDate(d.depositDate)} 入金）`}`];
+      : ["todo", `${month} 月${shortfallText(d)}${d.depositArrived ? "" : `（${shortDate(d.depositDate)} 入金）`}`];
   const events = eventsLead(v, S);
   const item = (tag, attrs, [kind, label]) => el("li", {}, el(tag, { class: "lead-btn", ...attrs }, stat(kind, label)));
   // 跳到頁內的卡片：網址的 # 給路由用，這裡自己捲過去、焦點跟著移
@@ -430,7 +432,7 @@ async function dcaTile() {
   const d = discipline({ trades, positions: pf.positions, today: taipeiToday(), dca });
   const chip = d.done ? stat("done", "已達成")
     : !d.depositArrived && !d.invested ? stat("todo", `${shortDate(d.depositDate)} 入金後開始`)
-      : stat("todo", `還差 ${twd(d.investedMin - d.invested)}`);
+      : stat("todo", shortfallText(d));
   const share = d.deposit ? Math.round((d.invested / d.deposit) * 100) : 0;
   const running = !d.done && (d.depositArrived || d.invested > 0); // 入金後還沒達成：提醒月底前還剩幾天
   const bought = Object.entries(d.byCode).sort((a, b) => b[1] - a[1]).map(([c, a]) => `${c} ${twd(a)}`).join("、");
