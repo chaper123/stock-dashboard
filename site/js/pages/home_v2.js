@@ -205,6 +205,16 @@ async function heroCard() {
   }).catch((e) => status.replaceChildren(stat("fail", `資料時間讀不到：${e.message}`)));
   const w = t.withFx;
 
+  // 最近交易日的損益：跟每日損益長條圖、資產頁、報酬日曆同一個算法（assets.js 的 dailyPnl：收盤市值差，每天用當天的匯率，含匯率變動與股利）。
+  // 以前用「股數 × 價差 × 最新匯率」，不含匯率變動，而且價差那一天用的是最新一天的匯率，同一頁會對不上（Duet 檢查 U01／D1）
+  const dayVal = el("b", {}, el("span", { class: "muted" }, "讀取中…"));
+  const dayDate = el("span", { class: "muted" });
+  const dayReady = loadPerformance().then((perf) => {
+    const d = dailyPnl(perf.days).at(-1);
+    dayVal.replaceChildren(delta("hero.day", d.pnl));
+    dayDate.textContent = `（${shortDate(d.date)}）`;
+  }).catch(() => dayVal.replaceChildren(el("span", { class: "muted" }, "算不出來（績效資料讀不到）")));
+
   // 已實現：跟總覽頁同樣的狀態（讀不到、算不出來、沒有賣出）。要另外算，先放「讀取中」
   const realized = el("span", { class: "v muted" }, "讀取中…");
   const realizedNote = el("p", { class: "tiny" }, "已實現只算已經賣出的部分。");
@@ -240,7 +250,7 @@ async function heroCard() {
       trendNode = next;
     }
   });
-  heroRest = Promise.all([statusReady, realizedReady, next.ready]);
+  heroRest = Promise.all([statusReady, realizedReady, dayReady, next.ready]);
 
   return el("section", { class: "card hero" },
     el("h2", { class: "sr-only" }, "投資帳戶"),
@@ -248,14 +258,14 @@ async function heroCard() {
       el("div", { class: "hero-main" },
         el("div", { class: "hero-label" }, partial ? "部分資產：有資料讀不到，這不是完整總額" : "投資帳戶（持倉市值＋可用資金）"),
         el("div", { class: `hero-value${partial ? " partial" : ""}`, "data-check": "total" }, money("hero.total", t.mvTwd + (pool || 0))),
-        el("div", { class: "hero-day" }, "最近交易日 ", el("b", {}, delta("hero.day", t.dayChgTwd)))),
+        el("div", { class: "hero-day" }, "最近交易日 ", dayDate, " ", dayVal)),
       el("a", { class: "pill-link", href: "#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " →"))),
     partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分（原因見持倉頁）。`),
     facts,
     status,
     el("details", { class: "fold-inline hero-split" }, el("summary", {}, "ⓘ 市值、匯率與口徑"),
       el("p", { class: "tiny" }, `持倉市值 ${twd(t.mvTwd)}（台股 ${twd(t.tw.mvTwd)}・美股 ${twd(t.us.mvTwd)}）・可用資金 ${pool == null ? "讀不到" : twd(pool)}${when ? `。${when}` : ""}。`),
-      el("p", { class: "tiny" }, "最近交易日＝各市場最近一個交易日對前一日，折台幣。未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差＝現在的台幣市值 − 當初的台幣成本。"),
+      el("p", { class: "tiny" }, "最近交易日＝最後一個台股交易日的資產變動，含匯率變動與股利；跟每日損益長條圖、資產頁、報酬日曆是同一個算法（收盤市值差）。未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差＝現在的台幣市值 − 當初的台幣成本。"),
       w?.complete && el("p", { class: "tiny" }, "含匯差裡，匯率的影響 ", delta("hero.fxEffect", w.fxEffect, { still: true }), "。"),
       realizedNote));
 }

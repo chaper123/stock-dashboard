@@ -1175,6 +1175,17 @@ await atest("總覽走勢：各期間的期間損益＝periodPnl，百分比＝�
   }
 });
 
+await atest("總覽：「最近交易日」的大字＝每日損益最後一天（跟長條圖、資產頁的報酬日曆同一個 dailyPnl，含匯率變動）", async () => {
+  await load("#/overview", 1280);
+  await ovReady();
+  await waitFor(() => !!$(".hero-day .n .sr-only"), "最近交易日的數字");
+  const { A, F, perf } = await money();
+  const last = A.dailyPnl(perf.days).at(-1);
+  eq($(".hero-day .n .sr-only").textContent, F.signed(last.pnl, F.twd), "大字");
+  ok($(".hero-day").textContent.includes(F.shortDate(last.date)), `沒寫是哪一天：${$(".hero-day").textContent}`);
+  ok($(".hero-split").textContent.includes("含匯率變動與股利"), "ⓘ 沒寫含匯率變動與股利");
+});
+
 await atest("總覽走勢：總資產模式停用起點早於基準日的期間、暫時改成 1 個月，切回還原", async () => {
   eq(ovBtn("3 個月").getAttribute("aria-pressed"), "true");
   eq(ovOff(), [], "持倉市值不停用");
