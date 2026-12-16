@@ -108,7 +108,8 @@ window.fetch = async (input, opt) => {
   if (u.hostname === "docs.google.com") {
     const gid = Number(u.searchParams.get("gid"));
     if (u.href.includes("2PACX-1vTkKjwqp4RAA2kJ6YPKCHVZCdv8fkUJOS8_S4elsyFQB6nnLs1_oA5S_CHJXbKNc7yJiYlmu0tRcAnH")) body = LEDGER[gid]?.() ?? null;
-    else if (gid === 5 && !failNews) body = NEWS();
+    else if (gid === 5 && failNews) return new Response("", { status: 500 }); // 故障用 500：404 在網站上代表「停止發布，需要帳本連線」
+    else if (gid === 5) body = NEWS();
   } else if (u.hostname === "raw.githubusercontent.com") {
     body = DATA[u.pathname.split("/market-data/main/data/")[1]]?.() ?? null;
   } else if (u.hostname === "api.github.com") {

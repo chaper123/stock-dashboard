@@ -3,7 +3,7 @@
 // 兩個買點晨報已在 2026-11-03 正式停用，這裡只當歷史紀錄保留查詢（舊報告內容不改寫）。
 import { loadArchive, oneLiner } from "../data.js";
 import { el, taipeiTime, shortDate } from "../fmt.js";
-import { pageHeader, notice } from "../ui.js";
+import { pageHeader, notice, needKey, NEED_KEY } from "../ui.js";
 import { MARKET_LABEL } from "../config.js";
 import { beginPage } from "../motion.js";
 import { renderMarkdown } from "../md.js";
@@ -41,12 +41,14 @@ export function render(root, { arg, first, reload } = {}) {
   return () => endPage(view, boxes);
 }
 
-const readRows = () => loadArchive().then((a) => a.filter((r) => r.report), () => null);
+// 讀不到是 null；沒設定帳本連線另外記，畫面不寫成失敗
+let noKey = false;
+const readRows = () => loadArchive().then((a) => a.filter((r) => r.report), (e) => ((noKey = needKey(e)), null));
 
 // 摘要列：一行講完「共幾份、最後一份是哪天、已停止產生」；停用日之後還有新報告時另外一顆警示
 async function summaryRow() {
   const rows = await readRows();
-  if (!rows) return pillRow([{ kind: "fail", text: `報告存檔讀不到；這兩種晨報已在 ${RETIRED.date.replaceAll("-", "/")} 停止產生` }], "報告摘要");
+  if (!rows) return pillRow([{ kind: noKey ? "disabled" : "fail", text: `${noKey ? NEED_KEY : "報告存檔讀不到"}；這兩種晨報已在 ${RETIRED.date.replaceAll("-", "/")} 停止產生` }], "報告摘要");
   const last = rows.at(-1);
   const after = rows.filter((r) => r.generatedAt.slice(0, 10) > RETIRED.date);
   return pillRow([
@@ -67,7 +69,7 @@ async function status() {
   return notice("warn stop-note",
     el("strong", {}, "這兩種晨報已經停止產生"),
     el("p", {}, "美股晨報、台股晨報（買點監測）在 2026/11/03 下午正式停用。這是計畫改變，不是排程故障，之後不會再有新的報告。"),
-    el("p", {}, "最後一份：", rows ? `${lastText("us")}、${lastText("tw")}。` : "這次讀不到存檔，無法顯示日期（停用日期不受影響）。"),
+    el("p", {}, "最後一份：", rows ? `${lastText("us")}、${lastText("tw")}。` : noKey ? `${NEED_KEY}才看得到日期（停用日期不受影響）。` : "這次讀不到存檔，無法顯示日期（停用日期不受影響）。"),
     fold("為什麼停、現在看哪裡", el("ul", { class: "notes" },
       el("li", {}, "為什麼停：2026/10/29 用 2008 年起的歷史資料回測，原本「等股價跌到買區才買」的規則，結果跟每月固定投入幾乎一樣（每年只差約 0.02 個百分點），加上止跌確認的版本反而更差。所以 10/30 改成現行計畫：每月定期投入，台股 009816 佔 80%、00981A 佔 20%，每年 4 月、10 月檢查比例；原本這兩個晨報用的額度改給新聞晨報。"),
       el("li", {}, "11/03 為什麼沒有報告：那天早上兩個排程還沒停用，但帳號當週的用量額度已經用完，兩次執行一開始就被拒絕，所以沒有產生；同一天下午正式停用。"),

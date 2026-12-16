@@ -693,6 +693,10 @@
 /* 「資料連線」：輸入欄吃滿一列，輸入欄與按鈕至少 44px；字 16px，手機點進去才不會自動放大 */
 .v2 .fugle-form { padding: 10px 0 12px; border-top: 1px solid var(--line-2); }
 .v2 .fugle-form .row { margin: 8px 0 0; }
+.v2 .fugle-form .set-check { display: flex; align-items: center; gap: 10px; min-height: var(--touch-min); margin-top: 4px; font-size: 13px; color: var(--ink-2); }
+.v2 .fugle-form .set-check input { flex: 0 0 auto; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; }
+.v2 .notice.need-key .btn, .v2 .notice .key-hint .btn { margin-left: 8px; min-height: var(--touch-min); }
+.v2 .notice .key-hint { display: block; margin-top: 6px; }
 .v2 .fugle-form input { flex: 1 1 200px; min-width: 0; min-height: var(--touch-min); padding: 6px 10px; border: 1px solid var(--control-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
 .v2 .fugle-form .btn { min-height: var(--touch-min); padding: 6px 16px; }
 /* 卡片上的「富果金鑰：…｜到設定填寫」 */

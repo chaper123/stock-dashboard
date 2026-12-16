@@ -63,6 +63,8 @@ async function main() {
       url = String(url);
       if (url === FAKE_URL) {
         const body = JSON.parse(init.body);
+        // 讀帳本的 read 請求不算在 requests 裡（那是數「記帳送了什麼」），一律回失敗讓網站退回假的發布 CSV；read 本身在 privacy.html 測
+        if (body.action === "read") return new Response(JSON.stringify({ ok: false, error: "這一頁不測讀取" }), { status: 200 });
         requests.push({ url, method: init.method, headers: init.headers, body: init.body, cache: init.cache, credentials: init.credentials, redirect: init.redirect });
         const isWrite = body.id && !body.data?.dryRun;
         const mode = isWrite ? writeMode : "normal";
@@ -458,7 +460,7 @@ async function main() {
       eq(btn("對帳").disabled, true);
       eq(btn("從 12 月起改成這個金額").disabled, true);
       ok($$("button", view).filter((b) => text(b) === "沖銷").every((b) => b.disabled), "沖銷鈕沒停用");
-      ok(has("先到「設定 → 資料連線」貼上 Apps Script 網址與密鑰") && has("對帳要先到「設定 → 資料連線」設定記帳連線"), "沒有先設定連線的提醒");
+      ok(has("先到「設定 → 資料連線」貼上 Apps Script 網址與密鑰") && has("對帳要先到「設定 → 資料連線」設定帳本連線"), "沒有先設定連線的提醒");
     });
     await atest("有設定連線：這些按鈕都能按（沒有未確認的紀錄時）", async () => {
       await mount();
@@ -834,22 +836,22 @@ async function main() {
       await untilText("Apps Script 還是舊版");
     });
 
-    // 記帳連線：記帳頁最上面只留狀態列（網址與密鑰在「設定 → 資料連線」，第 6 段第二個 commit 搬過去）
-    await atest("記帳連線：狀態列寫已設定與末四碼、按鈕是「到設定更換」；未設定寫未設定、按鈕是「到設定填寫」", async () => {
+    // 帳本連線：記帳頁最上面只留狀態列（網址與密鑰在「設定 → 資料連線」，第 6 段第二個 commit 搬過去）
+    await atest("帳本連線：狀態列寫已設定與末四碼、按鈕是「到設定更換」；未設定寫未設定、按鈕是「到設定填寫」", async () => {
       await mount();
-      ok(has("記帳連線：已設定（密鑰 …cdef）"), "沒顯示已設定與末四碼");
+      ok(has("帳本連線：已設定（密鑰 …cdef）"), "沒顯示已設定與末四碼");
       const go = btn("到設定更換");
-      ok(go && go.dataset.open === "settings" && go.dataset.field === "ledger", "沒有指到設定的記帳連線欄");
+      ok(go && go.dataset.open === "settings" && go.dataset.field === "ledger", "沒有指到設定的帳本連線欄");
       ok(!$$("input[type=password], input[type=url]", view).length, "記帳頁上不該再有網址與密鑰輸入框");
       await mount({ cfg: false });
-      ok(has("記帳連線：未設定"), "沒顯示未設定");
+      ok(has("帳本連線：未設定"), "沒顯示未設定");
       ok(btn("到設定填寫")?.dataset.field === "ledger", "未設定時沒有「到設定填寫」");
-      ok(has("先到「設定 → 資料連線」貼上 Apps Script 網址與密鑰") && !has("上面的「記帳連線」貼上"), "記帳卡片的未設定提示沒改");
+      ok(has("先到「設定 → 資料連線」貼上 Apps Script 網址與密鑰") && !has("上面的「帳本連線」貼上"), "記帳卡片的未設定提示沒改");
       await click("對帳");
-      ok(has("對帳要先到「設定 → 資料連線」設定記帳連線"), "對帳的未設定提示沒改");
+      ok(has("對帳要先到「設定 → 資料連線」設定帳本連線"), "對帳的未設定提示沒改");
     });
 
-    // ── 設定 → 資料連線 的記帳連線欄（ledger_settings.js）；用文字與角色找元件 ──
+    // ── 設定 → 資料連線 的帳本連線欄（ledger_settings.js）；用文字與角色找元件 ──
     {
       const { ledgerSettings } = await import("/site/js/ledger_settings.js");
       const KEY_MIN = 20;
@@ -890,9 +892,9 @@ async function main() {
         const f = setup(false);
         try {
           eq([f.url.type, f.url.form?.tagName, f.key.type, f.key.form?.tagName], ["url", "FORM", "password", "FORM"]);
-          eq(f.state(), "記帳連線：未設定");
+          eq(f.state(), "帳本連線（讀取與記帳）：未設定");
           ok(f.q("儲存並測試") && f.q("產生密鑰") && !f.q("測試連線") && !f.q("清除") && !f.q("更換並測試"), "未設定時的按鈕不對");
-          ok(f.box.textContent.includes("只送到 script.google.com") && f.box.querySelector("a[href*=LEDGER_WRITE]")?.textContent === "記帳連線設定說明 ↗", "說明文字或連結不對");
+          ok(f.box.textContent.includes("只送到 script.google.com") && f.box.querySelector("a[href*=LEDGER_WRITE]")?.textContent === "帳本連線設定說明 ↗", "說明文字或連結不對");
         } finally {
           f.done();
         }
@@ -984,7 +986,7 @@ async function main() {
           press(f);
           await untilMsg(f, "✓ 連線成功：「");
           await until(() => f.refreshed() === 1, "通知外框重讀");
-          eq([f.state(), f.url.value, f.key.value, f.key.type], ["記帳連線：已設定（密鑰 …cdef）", "", "", "password"]);
+          eq([f.state(), f.url.value, f.key.value, f.key.type], ["帳本連線（讀取與記帳）：已設定（密鑰 …cdef）", "", "", "password"]);
           ok(f.q("更換並測試") && f.q("測試連線") && f.q("清除"), "已設定時的按鈕不對");
           eq([localStorage.getItem("ledger.writeUrl"), localStorage.getItem("ledger.writeKey")], [FAKE_URL, TEST_KEY]);
           ok(!f.box.innerHTML.includes(TEST_KEY), "畫面上出現完整的密鑰");
@@ -997,7 +999,7 @@ async function main() {
       await atest("設定欄：已設定時留空就沿用原本的網址與密鑰（更換並測試）；測試連線不改設定；清除", async () => {
         const f = setup(true);
         try {
-          eq(f.state(), "記帳連線：已設定（密鑰 …cdef）");
+          eq(f.state(), "帳本連線（讀取與記帳）：已設定（密鑰 …cdef）");
           f.q("測試連線").click();
           await untilMsg(f, "✓ 連線成功：「");
           eq([f.refreshed(), requests.length], [0, 1]); // 單純測試不改設定、不通知外框
@@ -1006,8 +1008,8 @@ async function main() {
           eq([localStorage.getItem("ledger.writeUrl"), localStorage.getItem("ledger.writeKey")], [FAKE_URL, TEST_KEY]);
           f.key.focus();
           f.q("清除").click();
-          eq([f.state(), localStorage.getItem("ledger.writeUrl"), localStorage.getItem("ledger.writeKey"), f.refreshed(), document.activeElement === f.url], ["記帳連線：未設定", null, null, 2, true]);
-          ok(f.msg().includes("已清除這台裝置的記帳連線"), f.msg());
+          eq([f.state(), localStorage.getItem("ledger.writeUrl"), localStorage.getItem("ledger.writeKey"), f.refreshed(), document.activeElement === f.url], ["帳本連線（讀取與記帳）：未設定", null, null, 2, true]);
+          ok(f.msg().includes("已清除這台裝置的帳本連線"), f.msg());
           ok(!f.q("測試連線") && !f.q("清除"), "清除後按鈕還在");
         } finally {
           f.done();
@@ -1022,7 +1024,7 @@ async function main() {
           set(f.key, TEST_KEY);
           f.q("儲存並測試").click();
           await untilMsg(f, "已儲存，但測試失敗");
-          eq([f.state(), f.refreshed()], ["記帳連線：已設定（密鑰 …cdef）", 1]);
+          eq([f.state(), f.refreshed()], ["帳本連線（讀取與記帳）：已設定（密鑰 …cdef）", 1]);
         } finally {
           f.done();
         }
@@ -1058,7 +1060,7 @@ async function main() {
           localStorage.setItem("ledger.writeUrl", FAKE_URL);
           localStorage.setItem("ledger.writeKey", TEST_KEY);
           f.box.redraw();
-          eq([f.state(), f.msg(), f.url.value, !!f.q("清除")], ["記帳連線：已設定（密鑰 …cdef）", "", "", true]);
+          eq([f.state(), f.msg(), f.url.value, !!f.q("清除")], ["帳本連線（讀取與記帳）：已設定（密鑰 …cdef）", "", "", true]);
         } finally {
           f.done();
         }

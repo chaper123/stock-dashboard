@@ -4,7 +4,7 @@ import { loadHoldings, loadDividends, loadUsDividends, loadFx, loadTrades, loadI
 import { upcomingDividends, recentDividends, autoStatusLine, US_KEEP } from "../dividends.js";
 import { writeConfig, callLedger } from "../ledger_write.js";
 import { el, twd, shortDate, taipeiToday, isNum } from "../fmt.js";
-import { notice } from "../ui.js";
+import { notice, needKey, keyNotice } from "../ui.js";
 import { NAMES, NO_DIVIDEND } from "../config.js";
 import { dlist, tableRegion } from "./v2_parts.js";
 
@@ -52,9 +52,10 @@ function recentTable(rows) {
 
 export async function dividendCard({ signal }) {
   const today = taipeiToday();
+  let holdingsErr = null, incomeErr = null;
   const [holdings, tw, us, fxRows, trades, income] = await Promise.all([
-    loadHoldings().catch(() => null), loadDividends().catch(() => null), loadUsDividends().catch(() => null),
-    loadFx().catch(() => null), loadTrades().catch(() => null), loadIncome().catch(() => null)]);
+    loadHoldings().catch((e) => ((holdingsErr = e), null)), loadDividends().catch(() => null), loadUsDividends().catch(() => null),
+    loadFx().catch(() => null), loadTrades().catch(() => null), loadIncome().catch((e) => ((incomeErr = e), null))]);
   if (signal.aborted) return null;
 
   const up = holdings ? upcomingDividends({ holdings, tw, us, fxRows, trades, income: income ? income.rows : [], today, noDividend: NO_DIVIDEND }) : null;
@@ -76,13 +77,13 @@ export async function dividendCard({ signal }) {
   return el("section", { class: "card" },
     el("h2", {}, "配息"),
     el("h3", {}, "接下來"),
-    up === null ? notice("info", "讀不到持倉，沒辦法列出接下來的配息。")
+    up === null ? (needKey(holdingsErr) ? keyNotice("接下來的配息") : notice("info", "讀不到持倉，沒辦法列出接下來的配息。"))
       : up.items.length === 0 ? el("p", { class: "tiny" }, "目前沒有持有標的。")
         : dlist(up.items.map(upcomingRow), "div-next"),
     missing.length > 0 && el("p", { class: "tiny" }, `${missing.join("、")}讀不到，那幾檔先不列。`),
     up && up.skipped.length > 0 && el("p", { class: "tiny" }, `${up.skipped.join("、")} 不配息，不列。`),
     el("h3", {}, "最近入帳"),
-    income === null ? notice("info", "讀不到帳本的「其他入帳」分頁。")
+    income === null ? (needKey(incomeErr) ? keyNotice("最近入帳的配息") : notice("info", "讀不到帳本的「其他入帳」分頁。"))
       : recent === null ? el("p", { class: "tiny" }, "帳本的「其他入帳」分頁還沒接上。")
         : recent.length === 0 ? el("p", { class: "tiny" }, "還沒有配息紀錄。")
           : [recentTable(recent), recent.some((r) => r.estimated) && el("p", { class: "tiny" }, "標「估算」的是 Apps Script 每天自動記的；跟錢包實收不同可以改帳本的 G 欄（台幣金額），腳本不會蓋掉。")],

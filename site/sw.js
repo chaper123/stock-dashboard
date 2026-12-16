@@ -1,17 +1,17 @@
 // Service worker：離線也看得到上次成功讀取的資料。
 // - 網站本身：先連網，失敗才用快取（部署新版後立刻生效）
 // - CDN 函式庫（網址有固定版本）：先用快取
-// - 資料（market-data、Google Sheet）：先連網（8 秒逾時），成功就存一份並記下時間；失敗時回快取，
+// - 資料（只有 market-data；帳本與儀表板的資料不存）：先連網（8 秒逾時），成功就存一份並記下時間；失敗時回快取，
 //   加上 x-sw-offline 標頭，頁面據此顯示「顯示上次成功讀取的資料」
 const VERSION = "2026-12-16-1";
 const SHELL = `shell-${VERSION}`;
 const LIBS = "libs-v1";
-const DATA = "data-v1";
+const DATA = "data-v2"; // data-v1 存過帳本與儀表板的 CSV，activate 時整個刪掉
 const NET_TIMEOUT_MS = 8000;
 
 const SHELL_FILES = [
   "./", "index.html", "manifest.webmanifest", "css/app.css", "css/tokens.css", "css/v2.css", "js/shell.js", "js/motion.js",
-  "js/app.js", "js/backtest.js", "js/cash.js", "js/config.js", "js/csv.js", "js/data.js", "js/discipline.js", "js/fmt.js", "js/fugle.js", "js/gauge.js", "js/headlines.js", "js/inside.js", "js/ledger_write.js", "js/ledger_settings.js", "js/macro.js", "js/news.js", "js/outlook.js",
+  "js/app.js", "js/backtest.js", "js/cash.js", "js/config.js", "js/csv.js", "js/data.js", "js/discipline.js", "js/fmt.js", "js/fugle.js", "js/gauge.js", "js/headlines.js", "js/inside.js", "js/ledger_write.js", "js/ledger_read.js", "js/ledger_settings.js", "js/macro.js", "js/news.js", "js/outlook.js",
   "js/assets.js", "js/dividends.js", "js/lw.js", "js/perf.js", "js/portfolio.js", "js/realized.js", "js/private.js", "js/status.js", "js/ui.js", "js/ta.js", "js/market.js", "js/checkup.js", "js/opportunity.js",
   "js/pages/home_v2.js", "js/pages/home_v2_charts.js", "js/pages/trend.js", "js/pages/market_cards.js", "js/pages/holdings.js", "js/pages/record.js", "js/pages/assets.js", "js/pages/assets_charts.js", "js/pages/assets_tables.js", "js/pages/assets_dividends.js", "js/pages/calc.js", "js/pages/news.js", "js/pages/reports.js",
   "js/pages/charts.js", "js/pages/charts_draw.js", "js/pages/analysis.js", "js/pages/opportunity.js",
@@ -23,7 +23,7 @@ const LIB_FILES = [
   "https://cdn.jsdelivr.net/npm/marked@18.1.1/lib/marked.umd.js",
   "https://cdn.jsdelivr.net/npm/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js",
 ];
-const DATA_HOSTS = ["raw.githubusercontent.com", "docs.google.com"];
+const DATA_HOSTS = ["raw.githubusercontent.com"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -38,7 +38,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key.startsWith("shell-") && key !== SHELL) await caches.delete(key);
+      if ((key.startsWith("shell-") && key !== SHELL) || key === "data-v1") await caches.delete(key);
     }
     await self.clients.claim();
   })());
@@ -53,7 +53,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(shell(req));
   } else if (url.hostname === "cdn.jsdelivr.net") {
     event.respondWith(lib(req));
-  } else if (DATA_HOSTS.includes(url.hostname) || url.hostname.endsWith(".googleusercontent.com")) {
+  } else if (DATA_HOSTS.includes(url.hostname)) {
     event.respondWith(data(req));
   }
 });
