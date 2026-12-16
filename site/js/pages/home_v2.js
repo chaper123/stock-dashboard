@@ -2,10 +2,10 @@
 // 資料與口徑全部沿用現有模組（portfolio、discipline、perf、cash、assets、status、news，行事曆等沿用 market_cards.js 的卡片），
 // 這裡只管版型與呈現。保留的口徑：R01 晨報日期、R04 單一比例、R07 部分資產、R08 已投入部位、R09 含匯差分開寫、R10、R14 就地資料狀態。
 // 網路來的文字（新聞、帳本）一律經 el() 以文字節點放進畫面，不解析 HTML。
-import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, DataError } from "../data.js";
+import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, loadCalendar, DataError } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
 import { loadPerformance, xirrShort, XIRR_SHORT } from "../perf.js";
-import { discipline, dcaFor } from "../discipline.js";
+import { discipline, dcaFor, nextDepositDate } from "../discipline.js";
 import { periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js";
 import { periodGroup, loadAssetTrend, trendView, axisTwd, sTwd, withNote } from "./trend.js";
 import { twCard, usMacroCard, calendarCard, dividendEventsCard, backgroundCard, healthCard } from "./market_cards.js";
@@ -161,8 +161,8 @@ export const dataLead = (kind, lag) => (lag && ["ok", "closed", "disabled"].incl
 export const shortfallText = (d) => `還差 ${twd(d.investedMin - d.invested)} 達標（定投 ${amt(d.deposit)} 的 ${+((d.investedMin / d.deposit) * 10).toFixed(1)} 成）`;
 async function leadRow() {
   const [k, S, v, d, pf0] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
-    Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null)])
-      .then(([trades, pf, dca]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca })).catch(() => null),
+    Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null), loadCalendar().catch(() => null)])
+      .then(([trades, pf, dca, cal]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca, cal })).catch(() => null),
     loadPortfolio().catch(() => null)]);
   // 燈號與顏色不變；資料沒問題、只是今天的收盤還沒進來時，在標籤後面寫明台股收盤價到哪一天（U03）
   const lag = pf0 ? S.twLag(oldestTwDate(pf0.positions)) : null;
@@ -377,7 +377,7 @@ async function allocCard() {
     loadDaily("tw", D.core).catch(() => null), loadDaily("tw", D.satellite).catch(() => null)]);
   const today = taipeiToday();
   const bars = pairBars.every(Boolean) ? { [D.core]: pairBars[0], [D.satellite]: pairBars[1] } : null;
-  const d = discipline({ trades, positions: pf.positions, today, dca, bars });
+  const d = discipline({ trades, positions: pf.positions, today, dca, bars, cal: S.cal });
   const w = d.weights;
   const pair = pf.positions.filter((p) => p.code === D.core || p.code === D.satellite);
   const status = statusLine([marketItem(S, pair, "tw", "核心與衛星"),
@@ -431,8 +431,8 @@ async function allocCard() {
 
 // ── 短卡：本月定投 ──
 async function dcaTile() {
-  const [trades, pf, dca] = await Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null)]);
-  const d = discipline({ trades, positions: pf.positions, today: taipeiToday(), dca });
+  const [trades, pf, dca, cal] = await Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null), loadCalendar().catch(() => null)]);
+  const d = discipline({ trades, positions: pf.positions, today: taipeiToday(), dca, cal });
   const chip = d.done ? stat("done", "已達成")
     : !d.depositArrived && !d.invested ? stat("todo", `${shortDate(d.depositDate)} 入金後開始`)
       : stat("todo", shortfallText(d));
@@ -462,9 +462,10 @@ async function dcaTile() {
 
 // ── 短卡：可用資金 ──
 async function cashTile() {
-  const [st, dca] = await Promise.all([loadSettings(), loadDca().catch(() => null)]);
+  const [st, dca, cal] = await Promise.all([loadSettings(), loadDca().catch(() => null), loadCalendar().catch(() => null)]);
   const today = taipeiToday();
-  const nd = st.nextDeposit;
+  // 帳本的「下一次入金日」是 EDATE 公式、不會遇假日順延：有填才顯示，日期用和其他頁同一條規則算
+  const nd = st.nextDeposit ? nextDepositDate(today, cal) : null;
   return el("section", { class: "card kpi hov" },
     el("div", { class: "label" }, el("span", {}, "可用資金"), el("span", { class: "tiny" }, "帳本")),
     el("div", { class: "value", "data-check": "pool" }, money("cash.pool", st.pool)),

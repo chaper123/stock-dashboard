@@ -142,9 +142,9 @@ export async function calendarCard() {
   for (const f of cal.fomc || []) if (f.end >= today) add(f.start < today ? today : f.start, `FOMC 會議 ${shortDate(f.start)}～${shortDate(f.end)}${f.sep ? "（含經濟預測）" : ""}`);
   const names = new Map((cal.tw_market?.entries || []).map((x) => [x.date, x.name]));
   for (const d of cal.tw_market?.closed || []) add(d, `台股休市（${names.get(d) || "休市"}）`);
-  const nd = nextDepositDate(today);
+  const nd = nextDepositDate(today, cal);
   add(nd, `入金 ${twd(dcaFor(dca, nd.slice(0, 7)))}`);
-  add(nextCheckDate(today), "配置檢查（核心：衛星）");
+  add(nextCheckDate(today, cal), "配置檢查（核心：衛星）");
   ev.sort((a, b) => a[0].localeCompare(b[0]));
   return card("行事曆（60 天內）",
     ev.length ? el("ul", { class: "health" }, ev.slice(0, 10).map(([d, t]) =>

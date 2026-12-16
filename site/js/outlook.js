@@ -94,7 +94,7 @@ export async function outlookEvents(today, days = 75) {
   }
 
   // 下一次入金（今天以後）；檢查月照規則補偏低的一檔，其他月份照 80／20
-  const nd = nextDepositDate(addDays(today, 1));
+  const nd = nextDepositDate(addDays(today, 1), calR.value ?? null);
   const amount = dcaFor(dcaR.status === "fulfilled" ? dcaR.value : null, nd.slice(0, 7));
   const checkMonth = D.checkMonths.includes(Number(nd.slice(5, 7)));
   add(nd, { title: `入金 ${twd(amount)}（${Number(nd.slice(5, 7))} 月定投）`,
@@ -102,7 +102,7 @@ export async function outlookEvents(today, days = 75) {
       : `照 80／20：${D.core} ${twd(amount * D.target[D.core])}、${D.satellite} ${twd(amount * D.target[D.satellite])}。` });
 
   // 配置檢查不管多遠都列
-  const ck = nextCheckDate(today);
+  const ck = nextCheckDate(today, calR.value ?? null);
   if (ck) events.push({ date: ck, when: dayLabel(ck), title: "配置檢查（009816：00981A）",
     note: `偏離超過 ${D.bandPts} 個百分點才用新資金補回，其他時候不調整。` });
 

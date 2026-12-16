@@ -6,7 +6,7 @@
 <p>docs/PIVOT.md 第 12 節。和 tests/test_discipline.py 讀同一份資料（tests/fixtures/discipline_continue.json），所以網站與 engine/discipline.py 的結果要一樣：檢查月觸發後一直補、某月月底回到 ±5 內就停、停了之後到下次檢查月前不補、補過頭換另一檔偏低就停、檢查月沒觸發不補、缺收盤或股數照 80／20 並警告、現有的檢查月行為不變。</p>
 <script type="module">
 import { test, eq, near, ok, report } from "./harness.js";
-import { discipline, planDay, lastCheckBefore, sharesOn, closeOn } from "/site/js/discipline.js";
+import { discipline, planDay, lastCheckBefore, sharesOn, closeOn, depositDateFor, holidaysOf, nextDepositDate, nextCheckDate } from "/site/js/discipline.js";
 
 const { cases } = await (await fetch("/tests/fixtures/discipline_continue.json")).json();
 
@@ -35,6 +35,42 @@ test("計畫日：6 日、遇週末順延到下一個平日；最近一個在這
   eq([planDay("2026-12"), planDay("2026-11"), planDay("2029-10"), planDay("2027-02")], ["2026-12-07", "2026-11-06", "2029-10-08", "2027-02-08"]);
   eq(["2026-11", "2027-01", "2027-03", "2027-05", "2027-09", "2027-10", "2027-04"].map(lastCheckBefore),
     ["2026-10", "2026-10", "2026-10", "2027-04", "2027-04", "2027-04", "2026-10"]);
+});
+// 入金日遇假日順延（2026-12-16）。2026 年的休市日照 calendar.json；2027 年的是測試用的假休市日。和 tests/test_discipline.py 同一組案例
+const CAL = { tw_market: {
+  closed: ["2026-02-12", "2026-02-13", "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-04-03", "2026-04-06", "2026-10-09", "2026-12-25",
+    "2027-01-06", "2027-02-04", "2027-02-05", "2027-02-08", "2027-02-09", "2027-02-10"],
+  entries: [{ date: "2026-02-12", name: "市場無交易，僅辦理結算交割作業", trading: false }, { date: "2026-02-13", name: "市場無交易，僅辦理結算交割作業", trading: false },
+    { date: "2026-04-06", name: "兒童節及民族掃墓節", trading: false }],
+} };
+test("入金日：6 日是平日就是 6 日；週六、週日順延到下週一", () => {
+  eq(["2026-11", "2026-10", "2026-12", "2027-03", "2027-06"].map((m) => depositDateFor(m, CAL)),
+    ["2026-11-06", "2026-10-06", "2026-12-07", "2027-03-08", "2027-06-07"]);
+  eq(depositDateFor("2026-12"), "2026-12-07");
+});
+test("入金日：6 日是台股休市日就順延；「僅辦理結算交割」那種日子銀行有上班、不順延", () => {
+  eq([depositDateFor("2026-04", CAL), depositDateFor("2026-04", null)], ["2026-04-07", "2026-04-06"]);
+  const off = holidaysOf(CAL);
+  eq([off.has("2026-04-06"), off.has("2026-02-12"), off.has("2026-02-13"), off.has("2026-02-16")], [true, false, false, true]);
+  const settle = { tw_market: { closed: ["2026-11-06"], entries: [{ date: "2026-11-06", name: "市場無交易，僅辦理結算交割作業" }] } };
+  eq(depositDateFor("2026-11", settle), "2026-11-06");
+});
+test("入金日：2027/02 春節連假順延到節後第一個上班日；行事曆沒涵蓋 2027 或讀不到時只順延週末", () => {
+  eq(depositDateFor("2027-02", CAL), "2027-02-11");
+  const only2026 = { tw_market: { closed: CAL.tw_market.closed.filter((x) => x < "2027") } };
+  eq([depositDateFor("2027-02", only2026), depositDateFor("2027-02", null), depositDateFor("2027-02", {})], ["2027-02-08", "2027-02-08", "2027-02-08"]);
+});
+test("下一次入金日與檢查日都用同一條規則，跨年也是", () => {
+  eq(["2026-12-06", "2026-12-07", "2026-12-08"].map((t) => nextDepositDate(t, CAL)), ["2026-12-07", "2026-12-07", "2027-01-07"]);
+  eq(nextDepositDate("2026-12-08"), "2027-01-06");
+  eq([nextCheckDate("2026-04-06", CAL), nextCheckDate("2026-04-07", CAL), nextCheckDate("2026-04-08", CAL), nextCheckDate("2026-04-07")],
+    ["2026-04-07", "2026-04-07", "2026-10-06", "2026-10-06"]);
+  eq(nextCheckDate("2026-10-07", CAL), "2027-04-06");
+});
+test("本月紀律：12/06（週日）入金還沒到，12/07 才算到", () => {
+  const at = (today, cal = CAL) => discipline({ trades: [], positions: [], today, cal });
+  eq([at("2026-12-06").depositDate, at("2026-12-06").depositArrived, at("2026-12-07").depositArrived], ["2026-12-07", false, true]);
+  eq([at("2026-04-06").depositArrived, at("2026-04-06", null).depositArrived], [false, true]);
 });
 test("過去的股數：現在的股數減掉那天之後的買進、加回賣出；當天的買進算在當天；只看台股；讀不到股數回傳 null", () => {
   const trades = [
