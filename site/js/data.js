@@ -1,10 +1,13 @@
 // 讀資料：每個來源各自讀、各自失敗。同一次瀏覽只讀一次（重新整理時清掉）。
-import { SOURCES } from "./config.js";
+import { SOURCES, READ_CODES } from "./config.js";
 import { parseCSV, parseTable, num } from "./csv.js";
+import { readTab, clearReads, ReadError } from "./ledger_read.js";
+import { writeConfig } from "./ledger_write.js";
 
 const TIMEOUT_MS = 20000;
 const memo = new Map();
 const offline = new Map(); // 來源 → 離線時用的快取時間（service worker 給的）
+const live = new Set();    // 上一次是從 Apps Script read 讀到的試算表：ledger、dashboard
 
 export class DataError extends Error {
   constructor(source, message) {
@@ -25,10 +28,48 @@ function once(key, fn) {
 export function clearCache() {
   memo.clear();
   offline.clear();
+  clearReads();
+}
+// 帳本現在是直接讀（Apps Script read），還是讀約 5 分鐘延遲的發布版本
+export const ledgerLive = () => live.has("ledger");
+// 只丟掉帳本的快取，下次讀是最新的（記帳頁開啟時與寫入後用）
+export function invalidateLedger() {
+  for (const k of ["settings", "holdings", "dca", "income", "tradeRows", "trades"]) memo.delete(k);
+  clearReads("ledger:");
 }
 export const offlineSources = () => [...offline.entries()];
 
+// 帳本與儀表板的分頁：有帳本連線先走 Apps Script read，讀不到或沒設定退回發布的 CSV（docs/PRIVACY.md 2.2 的過渡期）
 async function fetchText(url, source, csv = false) {
+  const code = READ_CODES[url];
+  if (!code) return fetchDirect(url, source, csv);
+  const book = code.split(":")[0];
+  let readErr = null;
+  try {
+    const text = await readTab(code);
+    if (text != null) {
+      live.add(book);
+      return text;
+    }
+  } catch (e) {
+    if (!(e instanceof ReadError)) throw e;
+    readErr = e;
+  }
+  live.delete(book);
+  try {
+    return await fetchDirect(url, source, csv);
+  } catch (e) {
+    if (!(e instanceof DataError)) throw e;
+    if (readErr) throw new DataError(source, `帳本連線讀取失敗：${readErr.message}`);
+    if (writeConfig()) throw e;
+    if (e.unpublished) throw Object.assign(new DataError(source, "還沒設定帳本連線"), { needKey: true });
+    // 停止發布後 Google 可能轉去登入頁，fetch 看起來跟斷線一樣：原訊息不變，錯誤框多給一顆「到設定」
+    if (/^連不上/.test(e.message) && navigator.onLine !== false) e.maybeKey = true;
+    throw e;
+  }
+}
+
+async function fetchDirect(url, source, csv = false) {
   if (!url) throw new DataError(source, "尚未設定資料網址");
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
@@ -39,11 +80,11 @@ async function fetchText(url, source, csv = false) {
     } catch (e) {
       throw new DataError(source, e.name === "AbortError" ? "連線逾時" : "連不上（可能離線或網路被擋）");
     }
-    if (!res.ok) throw new DataError(source, `HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new DataError(source, `HTTP ${res.status}`), { unpublished: [400, 401, 403, 404, 410].includes(res.status) });
     if (res.headers.get("x-sw-offline")) offline.set(source, res.headers.get("x-sw-cached-at"));
     const text = await res.text();
     if (csv && /^\s*<(!doctype|html)/i.test(text)) {
-      throw new DataError(source, "回傳的是網頁不是 CSV（試算表可能還沒發布）");
+      throw Object.assign(new DataError(source, "回傳的是網頁不是 CSV（試算表可能還沒發布）"), { unpublished: true });
     }
     return text;
   } finally {

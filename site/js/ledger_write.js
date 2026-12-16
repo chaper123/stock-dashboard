@@ -1,23 +1,29 @@
-// 寫入共用帳本：透過使用者自己部署的 Apps Script 網頁應用程式（apps_script/ledger_write.gs，設定見 docs/LEDGER_WRITE.md）。
-// 網址與寫入密鑰只存在這台裝置的 localStorage，只送到 script.google.com（放在 POST 內文，不放網址）；
+// 帳本連線（讀取與記帳）：透過使用者自己部署的 Apps Script 網頁應用程式（apps_script/ledger_write.gs，設定見 docs/LEDGER_WRITE.md）。
+// 這裡管連線設定與寫入；讀取在 ledger_read.js。
+// 網址與密鑰只存在這台裝置的 localStorage（選了「只在這個分頁記住」就放 sessionStorage，關掉分頁就沒了），只送到 script.google.com（放在 POST 內文，不放網址）；
 // 不寫 console、不進 git、不放試算表。用 text/plain 的 POST（簡單請求，不會有 CORS 預檢）；
 // Apps Script 的回應會轉址到 script.googleusercontent.com，fetch 會自動跟過去。service worker 不處理 POST。
 const URL_KEY = "ledger.writeUrl";
 const SECRET_KEY = "ledger.writeKey";
+const READONLY_KEY = "ledger.readOnly"; // 上次測試連線時 Apps Script 說這把是唯讀密鑰
+const BLOCK_KEY = "ledger.readBlock";   // 讀取暫停（密鑰不對、舊版…）：{ msg, until }
 const URL_RX = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 export const MIN_SECRET = 20;
 
 function get(k) {
   try {
-    return localStorage.getItem(k) || null;
+    return sessionStorage.getItem(k) || localStorage.getItem(k) || null;
   } catch {
     return null;
   }
 }
-function put(k, v) {
+function put(k, v, session = false) {
   try {
-    if (v) localStorage.setItem(k, v);
-    else localStorage.removeItem(k);
+    if (v) (session ? sessionStorage : localStorage).setItem(k, v);
+    else {
+      sessionStorage.removeItem(k);
+      localStorage.removeItem(k);
+    }
     return true;
   } catch {
     return false;
@@ -29,11 +35,35 @@ export function writeConfig() {
   const url = get(URL_KEY), key = get(SECRET_KEY);
   return url && key && validUrl(url) ? { url, key } : null;
 }
-export const saveConfig = (url, key) => put(URL_KEY, url) && put(SECRET_KEY, key);
-export function clearConfig() {
-  put(URL_KEY, null);
-  put(SECRET_KEY, null);
+// session＝只在這個分頁記住。先把兩邊存的都清掉，才不會網址在一邊、密鑰在另一邊
+export function saveConfig(url, key, session = false) {
+  for (const k of [URL_KEY, SECRET_KEY, READONLY_KEY, BLOCK_KEY]) put(k, null);
+  return put(URL_KEY, url, session) && put(SECRET_KEY, key, session);
 }
+export function clearConfig() {
+  // ledger.awaitPublish 是記帳頁「剛寫入、還沒看到的列」，內容有金額，清除連線時一起清
+  for (const k of [URL_KEY, SECRET_KEY, READONLY_KEY, BLOCK_KEY, "ledger.awaitPublish"]) put(k, null);
+}
+export function sessionOnly() {
+  try {
+    return !!sessionStorage.getItem(SECRET_KEY);
+  } catch {
+    return false;
+  }
+}
+export const isReadOnly = () => get(READONLY_KEY) === "1";
+export const setReadOnly = (on) => put(READONLY_KEY, on ? "1" : null, sessionOnly());
+
+export function readBlock() {
+  try {
+    const b = JSON.parse(get(BLOCK_KEY) || "null");
+    return b && b.until > Date.now() ? String(b.msg) : null;
+  } catch {
+    return null;
+  }
+}
+export const blockReads = (msg, ms) => put(BLOCK_KEY, JSON.stringify({ msg, until: Date.now() + ms }), sessionOnly());
+export const unblockReads = () => put(BLOCK_KEY, null);
 
 // 隨機字串（base64url）：寫入密鑰 32 字、請求編號 24 字
 function random(n) {
@@ -90,7 +120,7 @@ const maybe = (id) => (id ? "：不確定有沒有寫入，用同一個請求編
 // action：ping／addTrade／setMonthly／reverse／status／reconcile。id 是請求編號：同一筆重送時 Apps Script 回傳上次結果，不會重複寫入
 export async function callLedger(action, data = {}, id = null) {
   const cfg = writeConfig();
-  if (!cfg) throw new WriteError("還沒設定記帳連線", "notSent");
+  if (!cfg) throw new WriteError("還沒設定帳本連線", "notSent");
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 30000);
   let res;

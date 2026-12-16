@@ -1,8 +1,14 @@
 // 資料來源設定。網址與分頁 gid 的說明見 docs/DATA_SOURCES.md。
 
-// Google Sheet「發布到網路」的 CSV
-const sheetCsv = (pub, gid) =>
-  `https://docs.google.com/spreadsheets/d/e/${pub}/pub?gid=${gid}&single=true&output=csv`;
+// Google Sheet「發布到網路」的 CSV，以及它在 Apps Script read 動作裡的分頁代號（種類:gid）。
+// data.js 有帳本連線就用代號走 read，讀不到或沒設定才退回發布的 CSV（過渡期，docs/PRIVACY.md 第 3 節第 6 步拿掉）
+// sheetCsv(LEDGER_PUB, gid) 這個寫法不要改：tools/backup_to_drive.py 會解析這個檔案找出要備份哪幾個分頁
+export const READ_CODES = {};
+const sheetCsv = (pub, gid) => {
+  const url = `https://docs.google.com/spreadsheets/d/e/${pub}/pub?gid=${gid}&single=true&output=csv`;
+  READ_CODES[url] = `${pub === LEDGER_PUB ? "ledger" : "dashboard"}:${gid}`;
+  return url;
+};
 
 // 共用帳本（2026-10-16 發布）
 const LEDGER_PUB = "2PACX-1vTkKjwqp4RAA2kJ6YPKCHVZCdv8fkUJOS8_S4elsyFQB6nnLs1_oA5S_CHJXbKNc7yJiYlmu0tRcAnH";

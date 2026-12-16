@@ -329,6 +329,8 @@ async function topStatus() {
       el("b", {}, [tw && `台股 ${day("tw")}`, us && `美股 ${day("us")}（美國）`].filter(Boolean).join("・")), " 收盤"));
     const lag = S.twLag(oldestTwDate(pfR.x.positions));
     if (lag) items.push(el("span", { class: "tb-item opt tb-lag" }, lag));
+  } else if (pfR.e?.needKey) {
+    kinds.push("disabled"); // 沒有帳本連線就沒有持倉的收盤日可列，下面會寫「帳本 未連線」
   } else {
     kinds.push("fail");
     items.push(el("span", { class: "tb-item" }, "行情 ", el("b", {}, "讀不到")));
@@ -337,9 +339,9 @@ async function topStatus() {
     const w = newsWhen(newsR.x);
     kinds.push(newsKind(S, newsR.x));
     items.push(el("span", { class: "tb-item opt" }, "晨報 ", el("b", {}, w.fresh ? `今天${w.edition} ${w.at.slice(6)}` : `${w.name} ${w.at}`)));
-  } else kinds.push(newsR.e ? "fail" : "missing");
-  kinds.push(setR.x ? "ok" : "fail");
-  if (!setR.x) items.push(el("span", { class: "tb-item" }, "帳本 ", el("b", {}, "讀不到")));
+  } else kinds.push(newsR.e ? (newsR.e.needKey ? "disabled" : "fail") : "missing");
+  kinds.push(setR.x ? "ok" : setR.e?.needKey ? "disabled" : "fail");
+  if (!setR.x) items.push(el("span", { class: "tb-item" }, "帳本 ", el("b", {}, setR.e?.needKey ? "未連線" : "讀不到")));
   const k = worst(kinds.filter(Boolean));
   if (token !== topSeq) return k; // 舊的一次晚回來
   const hadFocus = box.contains(document.activeElement);

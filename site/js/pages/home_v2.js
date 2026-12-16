@@ -2,7 +2,7 @@
 // 資料與口徑全部沿用現有模組（portfolio、discipline、perf、cash、assets、status、news，行事曆等沿用 market_cards.js 的卡片），
 // 這裡只管版型與呈現。保留的口徑：R01 晨報日期、R04 單一比例、R07 部分資產、R08 已投入部位、R09 含匯差分開寫、R10、R14 就地資料狀態。
 // 網路來的文字（新聞、帳本）一律經 el() 以文字節點放進畫面，不解析 HTML。
-import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, loadCalendar, DataError } from "../data.js";
+import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, loadCalendar, DataError, ledgerLive } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
 import { loadPerformance, xirrShort, XIRR_SHORT } from "../perf.js";
 import { discipline, dcaFor, nextDepositDate } from "../discipline.js";
@@ -593,7 +593,7 @@ async function holdCard() {
         el("span", { class: "t" }, el("span", { class: "act-side" }, t.side), `${t.code} ${fmtShares(t.shares)} 股`),
         el("span", { class: "a" }, amount(t))))
         : el("div", { class: "empty" }, "帳本還沒有成交紀錄。"),
-    el("p", { class: "tiny" }, "未實現損益不含匯差；比例是市值占持倉合計、不含可用資金。帳本發布版約 5 分鐘延遲。"));
+    el("p", { class: "tiny" }, "未實現損益不含匯差；比例是市值占持倉合計、不含可用資金。" + (ledgerLive() ? "" : "帳本發布版約 5 分鐘延遲。")));
 }
 
 // ── 今天的重點（最多三項＋「對你」，R01）：卡片在 highlights.js，新聞頁用同一份 ──

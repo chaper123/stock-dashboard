@@ -1,7 +1,7 @@
 // 總覽（home_v2.js）沿用的資訊卡：台股盤中、隔夜美股與總經、行事曆、近期除權息、市場背景、資料狀態。
 // 資料狀態卡外框的資料狀態面板（shell.js）也用。每張卡自己讀資料，失敗由呼叫端處理。
 import {
-  loadSettings, loadDca, loadMeta, loadFearGreed, loadNavHistory, loadIndex, loadDaily, loadCalendar, loadFx, loadHoldings, loadDividends, loadUsDividends, DataError,
+  loadSettings, loadDca, loadMeta, loadFearGreed, loadNavHistory, loadIndex, loadDaily, loadCalendar, loadFx, loadHoldings, loadDividends, loadUsDividends, DataError, ledgerLive,
 } from "../data.js";
 import { nearbyDividendEvents } from "../dividends.js";
 import { loadFugle, getKey, fugleUsable, quoteTime, FUGLE_NOTE } from "../fugle.js";
@@ -282,7 +282,7 @@ export async function healthCard() {
     items.push(li(kind, "新聞晨報", `${w.name} ${w.at} 產生${n.label === "新聞" ? "" : `（${n.label}）`}`
       + (kind === "closed" ? "・晨報只在平日產生，今天休市是正常的" : kind === "stale" ? "・不是最新的" : "")));
   } else items.push(li(newsR.status === "fulfilled" ? "missing" : "fail", "新聞晨報", newsR.reason?.message || "沒有資料"));
-  items.push(setR.status === "fulfilled" ? li("ok", "共用帳本", "讀取成功（Google 試算表發布版，約 5 分鐘延遲）") : li("fail", "共用帳本", setR.reason.message));
+  items.push(setR.status === "fulfilled" ? li("ok", "共用帳本", ledgerLive() ? "讀取成功（帳本連線，直接讀）" : "讀取成功（Google 試算表發布版，約 5 分鐘延遲）") : li("fail", "共用帳本", setR.reason.message));
   return el("details", { class: "card more" }, el("summary", {}, "資料狀態"), el("ul", { class: "health" }, items),
     el("p", { class: "tiny" }, "● 正常、休市正常（休市日用最近交易日收盤）　▲ 沿用舊資料或缺失　✕ 失敗　◌ 刻意停用（照計畫不再更新）。",
       `「應該已經有」的日期：台股 ${shortDate(S.expect.tw)}、美股 ${shortDate(S.expect.us)} 收盤（台北早上 9 點後算前一個交易日）。「重新讀取」只是重新讀取檔案，不會讓上游產生新資料。`));

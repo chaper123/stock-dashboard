@@ -3,9 +3,10 @@
 // 先「檢查這筆」（Apps Script 試算、不寫入）再「確認寫入」；同一筆有請求編號，重送不會重複寫入。
 // 送出前把這筆的請求編號與內容記在這台裝置（不含密鑰）：回應遺失或頁面被關掉，重開記帳頁會用原編號查結果（不寫入）。
 // 記錯了用「沖銷」：加一列數字相反的沖銷列、原列只標記，持倉與可用資金跟著回推；「對帳」照 7 條規則核對（第 B 批，
-// docs/LEDGER_CONSISTENCY.md）。網站讀帳本用「發布到網路」的 CSV，寫入後約 5 分鐘才看得到，這段時間先用剛寫入的數字。
+// docs/LEDGER_CONSISTENCY.md）。有帳本連線時直接讀帳本（開這一頁與寫入後都重讀）；還在讀「發布到網路」的 CSV 時，寫入後約 5 分鐘才看得到，這段時間先用剛寫入的數字。
 // 自主加碼＝當月台股買進（含手續費與稅）超過當月定投金額的部分，不影響下個月的定投。美股不在網站輸入。
-import { loadTradeRows, loadHoldings, loadDca } from "../data.js";
+import { loadTradeRows, loadHoldings, loadDca, ledgerLive, invalidateLedger } from "../data.js";
+import { clearPerformance } from "../perf.js";
 import { loadPortfolio } from "../portfolio.js";
 import { dcaFor, minFor, monthlyInvested, addMonth, discipline } from "../discipline.js";
 import { el, twd, int, price, shares, taipeiToday, daysBetween, amt } from "../fmt.js";
@@ -14,17 +15,18 @@ import { beginPage } from "../motion.js";
 import { section, endPage } from "./v2_parts.js";
 import { NAMES, TRACK, DISCIPLINE as D } from "../config.js";
 import {
-  writeConfig, newRequestId, callLedger, queryLedger, isOldScript,
+  writeConfig, isReadOnly, newRequestId, callLedger, queryLedger, isOldScript,
   savePending, loadPending, clearPending, PENDING_STALE_MS,
 } from "../ledger_write.js";
 
 const SELL_TAX = 0.001; // 台股 ETF 證交稅 0.1%，只在賣出時收（股票是 0.3%）
-const OLD_SCRIPT = "Apps Script 還是舊版（第 B 批之前），沒有沖銷與對帳：請照記帳連線設定說明更新 Apps Script。";
+const OLD_SCRIPT = "Apps Script 還是舊版（第 B 批之前），沒有沖銷與對帳：請照帳本連線設定說明更新 Apps Script。";
 
 // 第 6 段換皮（docs/DESIGN.md 第 10 節）：外框、單欄 720px 與樣式換成新版（跟報告頁同一個 .reading）；寫入流程不動。
 // 回傳收尾函式：離開這一頁時，還開著的買進／賣出警告視窗（掛在 body、不屬於這一頁）發 cancel ＝按「不記」，不會留在新頁上
 export function render(root, ctx = {}) {
   beginPage({ first: ctx.first, reload: ctx.reload });
+  if (writeConfig()) invalidateLedger(); // 記帳頁要最新的持倉與交易，不用這次瀏覽稍早讀到的
   const view = new AbortController(), boxes = [];
   const page = el("div", { class: "reading rec-pg" });
   root.append(page);
@@ -84,11 +86,11 @@ function whyNotReverse(t, all) {
   return "";
 }
 
-// ── 記帳連線狀態列：網址與密鑰在「設定 → 資料連線」填寫（shell.js 處理 data-open="settings"）；這裡只寫目前有沒有設定 ──
+// ── 帳本連線狀態列：網址與密鑰在「設定 → 資料連線」填寫（shell.js 處理 data-open="settings"）；這裡只寫目前有沒有設定 ──
 function connectionRow() {
   const cfg = writeConfig();
   return el("section", { class: "card conn-row" },
-    el("span", { class: "small" }, `記帳連線：${cfg ? `已設定（密鑰 …${cfg.key.slice(-4)}）` : "未設定"}　`),
+    el("span", { class: "small" }, `帳本連線：${cfg ? `已設定（密鑰 …${cfg.key.slice(-4)}${isReadOnly() ? "・唯讀，不能記帳" : ""}）` : "未設定"}　`),
     el("button", { type: "button", class: "linkish", "data-open": "settings", "data-field": "ledger", "aria-haspopup": "dialog" }, cfg ? "到設定更換" : "到設定填寫"));
 }
 
@@ -113,6 +115,7 @@ async function tradeCard({ code: wanted = "" } = {}) {
   const today = taipeiToday();
   // 這一頁剛寫入、發布版本還沒有的列先算在本機，讓連續記兩筆（例如券商分兩次成交）時本月合計與持倉是對的
   const trades = csvTrades ? csvTrades.slice() : null;
+  let seen = csvTrades; // 最近一次從帳本讀到的列（判斷剛寫入的那一列看得到了沒）
   const held = new Map(holds.filter((h) => h.market === "tw").map((h) => [h.code, h.shares]));
   const waiting = loadSync().filter((x) => !published(csvTrades, x));
   saveSync(waiting);
@@ -178,12 +181,26 @@ async function tradeCard({ code: wanted = "" } = {}) {
     applyLocal(x);
     saveSync([...loadSync().filter((y) => y.row !== x.row), x]);
     showSync();
+    reread();
+  }
+  // 寫入後：帳本的快取作廢（換到別頁就是新的）；直接讀得到時馬上重讀，看到那一列就收掉提示
+  function reread() {
+    invalidateLedger();
+    clearPerformance();
+    loadTradeRows().then((rows) => {
+      if (!ledgerLive()) return;
+      seen = rows;
+      saveSync(loadSync().filter((y) => !published(seen, y)));
+      showSync();
+    }, () => {}); // 重讀失敗：提示留著
   }
   function showSync() {
-    const list = loadSync().filter((x) => !published(csvTrades, x));
+    const list = loadSync().filter((x) => !published(seen, x));
+    const how = ledgerLive() ? "正在重新讀取帳本，看到這一列就不再提示；請不要再記一次。"
+      : "網站讀的是試算表的發布版本，約 5 分鐘後才看得到。這段時間本月合計與持倉先用剛寫入的數字，請不要再記一次；重新整理後看到這一列就不再提示。";
     syncBox.replaceChildren(...list.map((x) => notice("info",
       el("strong", {}, `已寫入交易紀錄第 ${x.row} 列：${x.text}`),
-      el("div", { class: "small" }, `（${sentText(x.at)}）網站讀的是試算表的發布版本，約 5 分鐘後才看得到。這段時間本月合計與持倉先用剛寫入的數字，請不要再記一次；重新整理後看到這一列就不再提示。`))));
+      el("div", { class: "small" }, `（${sentText(x.at)}）${how}`))));
   }
 
   function update() {
@@ -391,8 +408,8 @@ async function tradeCard({ code: wanted = "" } = {}) {
       return b;
     };
 
-    if (!cfg) return box("先在上面的「記帳連線」設定網址與密鑰，才能確認。", drop);
-    if (cfg.url !== p.url) return box("這筆是送到另一個 Apps Script 網址（例如測試帳本），和現在的記帳連線不同，不能從這裡確認。請改回原本的網址，或到那個帳本確認後按「放棄」。", drop);
+    if (!cfg) return box("先在上面的「帳本連線」設定網址與密鑰，才能確認。", drop);
+    if (cfg.url !== p.url) return box("這筆是送到另一個 Apps Script 網址（例如測試帳本），和現在的帳本連線不同，不能從這裡確認。請改回原本的網址，或到那個帳本確認後按「放棄」。", drop);
     box(null);
     st.replaceChildren(loading("用原編號查詢結果中…（不會寫入）"));
     let q;
@@ -549,7 +566,7 @@ async function tradeCard({ code: wanted = "" } = {}) {
       el("summary", {}, "記錯了？沖銷一筆"),
       el("p", { class: "tiny" }, "沖銷不刪也不改原本那一列：交易紀錄加一列數字相反的沖銷列，原列標「已被沖銷」，持倉股數、總成本與可用資金跟著回到記那筆之前；之後可以重記正確的一筆。只能沖台股、基準日後有交割金額的列；同一檔後面有賣出時，要先從最後一筆賣出往回沖。"),
       fixBox),
-    el("p", { class: "tiny" }, "只記台股；美股的配息、手續費、賣出與更正在試算表維護（見下面「對帳」）。手續費沒有就填 0；交易稅買進通常是 0。網站讀的是試算表的發布版本，寫入後約 5 分鐘才看得到，這段時間本月合計與持倉先用剛寫入的數字。送出後沒收到結果時，這台裝置會記下這筆的請求編號與內容（不含密鑰），重開記帳頁會用原編號查結果，不會重複寫入。"));
+    el("p", { class: "tiny" }, "只記台股；美股的配息、手續費、賣出與更正在試算表維護（見下面「對帳」）。手續費沒有就填 0；交易稅買進通常是 0。" + (ledgerLive() ? "網站直接讀帳本，寫入後馬上看得到。" : "網站讀的是試算表的發布版本，寫入後約 5 分鐘才看得到，這段時間本月合計與持倉先用剛寫入的數字。") + "送出後沒收到結果時，這台裝置會記下這筆的請求編號與內容（不含密鑰），重開記帳頁會用原編號查結果，不會重複寫入。"));
 }
 
 function checkNotice(msg) {
@@ -704,7 +721,8 @@ async function monthlyCard() {
         try {
           const r = await callLedger("setMonthly", { amount }, id);
           out.replaceChildren(notice("info", el("strong", {}, `✓ 已設定：${r.effective.replace("-", " 年 ")} 月起每月定投 ${twd(r.amount)}`),
-            `（「定投金額」分頁第 ${r.rowNumber} 列）。約 5 分鐘後重新整理才會更新。`));
+            `（「定投金額」分頁第 ${r.rowNumber} 列）。${ledgerLive() ? "重新整理或換頁就會看到新的金額。" : "約 5 分鐘後重新整理才會更新。"}`));
+          invalidateLedger();
         } catch (e) {
           ok.disabled = no.disabled = false; // 同一個請求編號再按一次不會重複寫入
           st.replaceChildren(notice("err", e.message));
@@ -758,7 +776,7 @@ async function checkCard() {
   const us = (holds || []).filter((h) => h.market === "us");
   return card("對帳",
     el("p", { class: "small" }, "照固定規則核對交易紀錄、持倉與資金：持倉股數＝交易紀錄買進減賣出、網站上次寫入後持倉有沒有在試算表改過、基準日前後的資金池欄位、台股交割金額算式、寫入紀錄和交易紀錄對得上、沖銷列成對、可用資金的買入賣出合計。只讀，不會改帳本。"),
-    !cfg && notice("warn", "對帳要先到「設定 → 資料連線」設定記帳連線。"),
+    !cfg && notice("warn", "對帳要先到「設定 → 資料連線」設定帳本連線。"),
     el("div", { class: "row" }, btn), out,
     us.length > 0 && el("div", { class: "small us-box" },
       el("strong", {}, "美股在試算表維護"),

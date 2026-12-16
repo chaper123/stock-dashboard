@@ -801,10 +801,10 @@ await atest("面板接力：「更多」→「設定」之後，設定的遮罩�
   frame.style.width = "1280px";
 });
 
-await atest("記帳連線改在設定填寫：記帳頁的「到設定填寫」打開設定並聚焦網址欄，欄位夠大不超出畫面，關掉焦點回連結（手機也一樣）", async () => {
+await atest("帳本連線改在設定填寫：記帳頁的「到設定填寫」打開設定並聚焦網址欄，欄位夠大不超出畫面，關掉焦點回連結（手機也一樣）", async () => {
   for (const width of [1280, 375]) {
     await load("#/record", width);
-    await waitFor(() => $(".conn-row button"), "記帳連線狀態列");
+    await waitFor(() => $(".conn-row button"), "帳本連線狀態列");
     ok(!$("#view input[type=url], #view input[type=password]"), "記帳頁上不該再有網址與密鑰輸入框");
     const link = $(".conn-row button");
     eq([link.textContent, link.dataset.field], ["到設定填寫", "ledger"]);
