@@ -1554,6 +1554,32 @@ await atest("隱藏金額：頂列眼睛鈕與設定開關同步；開了以後�
   }
 });
 
+await atest("頂列：分頁回到前景時跨過 09:00 或 13:30 就重算「收盤價到哪一天」，同一個時段不重算", async () => {
+  const day = LAST.slice(5).replace("-", "/");
+  const lag = () => $(".tb-lag")?.textContent ?? null;
+  const back = (iso) => {
+    fakeToday(iso);
+    doc().dispatchEvent(new (win().Event)("visibilitychange"));
+  };
+  await load("#/calc", 1280);
+  // 先用重新讀取把頂列定在 08:30（啟動時那次用的是真實時間）
+  fakeToday("2026-12-01T00:30:00Z");
+  const btn = $("#status-reload");
+  await waitFor(() => btn.getAttribute("aria-disabled") !== "true", "可以重新讀取", 25000);
+  btn.click();
+  await waitFor(() => btn.getAttribute("aria-disabled") !== "true", "重新讀取結束", 25000);
+  await settle();
+  eq(lag(), null, "08:30 不寫");
+  back("2026-12-01T01:05:00Z");
+  await waitFor(() => lag() === `盤中，價格為 ${day} 收盤`, "跨過 09:00", 15000);
+  const pill = $(".tb-state");
+  back("2026-12-01T04:00:00Z");
+  await idle(400);
+  ok($(".tb-state") === pill, "12:00 還在同一個時段，頂列不該重畫");
+  back("2026-12-01T05:31:00Z");
+  await waitFor(() => lag() === `台股收盤價到 ${day}，今天收盤明早更新`, "跨過 13:30", 15000);
+});
+
 await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列、今日結論、持倉頁都寫「台股收盤價到 MM/DD，今天收盤明早更新」；燈號不變", async () => {
   const note = `台股收盤價到 ${LAST.slice(5).replace("-", "/")}，今天收盤明早更新`;
   const live = `盤中，價格為 ${LAST.slice(5).replace("-", "/")} 收盤`;
