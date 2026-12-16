@@ -262,7 +262,8 @@ await atest("頂列沒有重新讀取鈕；「讀取於」在狀態膠囊的 tit
     await load("#/news", width);
     await waitFor(() => $(".tb-state"), "頂列資料狀態");
     eq($("#refresh"), null, `${width} 還有 #refresh`);
-    eq($$(".topbar button").filter((b) => !b.classList.contains("tb-state")).length, 0, `${width} 頂列有別的按鈕`);
+    // 狀態膠囊以外，頂列只有隱藏金額的眼睛鈕（Duet 檢查 D4）；重新讀取仍然只在資料狀態面板裡
+    eq($$(".topbar button").filter((b) => !b.classList.contains("tb-state")).map((b) => b.id), ["hide-btn"], `${width} 頂列有別的按鈕`);
     const pill = $(".tb-state");
     ok(/^讀取於 \d\d:\d\d・/.test(pill.title), pill.title);
     eq(pill.getAttribute("aria-describedby"), "read-at");
