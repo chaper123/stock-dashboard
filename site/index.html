@@ -7,6 +7,7 @@
      style-src 的雜湊：lightweight-charts 5.2.1 建圖時會自己塞一個 style 元素（只管左下角 TradingView 標誌的定位與填色，內容固定），
      雜湊是那段文字（innerText）的 sha256；升級函式庫要重算，tests/web/stage4.html「K 線：函式庫的行內樣式」會比對，不符就失敗。
      meta 版不支援 frame-ancestors、report-uri、sandbox，也沒有 report-only；改政策要同步改 tests/web/shell.html（逐字比對）與 docs/DESIGN.md。-->
+<meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>股票儀表板</title>
 <meta name="description" content="台美股持倉與新聞晨報的個人儀表板。依自訂規則的訊號，不是投資建議。">

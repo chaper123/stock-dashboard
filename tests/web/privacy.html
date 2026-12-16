@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-Hant" class="v2">
+<head><meta charset="utf-8"><title>資料改成不公開：讀取走 Apps Script</title></head>
+<body>
+<h1>資料改成不公開（docs/PRIVACY.md 2.2）：data.js、ledger_read.js、ledger_write.js、設定欄</h1>
+<p>這一頁把 <code>window.fetch</code> 整個換掉，不連任何外部網址；只用假網址與假密鑰。localStorage 已有別的帳本網址就整頁略過。</p>
+<script type="module">
+import { atest, eq, ok, report, skip } from "./harness.js";
+
+const FAKE_URL = "https://script.google.com/macros/s/FAKE-TEST-DEPLOYMENT-0000000000/exec";
+const KEY = "fake-key-0123456789abcdef", KEY2 = "fake-key-zyxwvu9876543210";
+const KEYS = ["ledger.writeUrl", "ledger.writeKey", "ledger.readOnly", "ledger.readBlock", "ledger.awaitPublish"];
+const foreign = localStorage.getItem("ledger.writeUrl");
+if (foreign && foreign !== FAKE_URL) {
+  await atest("安全防護：這個瀏覽器已經有別的帳本網址，整頁停住", () => skip("請用乾淨的瀏覽器設定檔跑"));
+  report();
+} else {
+  const kept = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
+  try {
+    await run();
+  } finally {
+    for (const k of KEYS) {
+      sessionStorage.removeItem(k);
+      kept[k] == null ? localStorage.removeItem(k) : localStorage.setItem(k, kept[k]);
+    }
+    report();
+  }
+}
+
+async function run() {
+  const real = window.fetch;
+  let posts = [], gets = [], script = null, csv = null;
+  window.fetch = async (url, init = {}) => {
+    url = String(url);
+    if (url === FAKE_URL) {
+      const body = JSON.parse(init.body);
+      posts.push({ body, headers: init.headers, method: init.method, credentials: init.credentials, url });
+      const out = await script(body);
+      return new Response(JSON.stringify(out), { status: 200 });
+    }
+    if (url.startsWith("https://docs.google.com/")) {
+      gets.push(url);
+      return csv(url);
+    }
+    throw new TypeError(`測試不連外：${url}`);
+  };
+  const data = await import("/site/js/data.js");
+  const W = await import("/site/js/ledger_write.js");
+  const { errorBox } = await import("/site/js/ui.js");
+  const { ledgerSettings } = await import("/site/js/ledger_settings.js");
+
+  const settingsCsv = (pool) => `項目,值\r\n可用資金,${pool}\r\n每月入金,3000`;
+  const holdCsv = "市場,代號,名稱,股數（券商確認）,總成本,幣別,平均成本,確認日\r\n台股,009816,測試,100,1000,TWD,10,2026-11-05";
+  const TABS = { "ledger:0": settingsCsv(1234), "ledger:1": "日期,市場,代號,買賣", "ledger:2": holdCsv, "ledger:10": "生效月份,每月定投\r\n2026-11,3000", "ledger:11": "入帳日,類型" };
+  const okRead = (body) => ({ ok: true, version: "2026-12-C", at: "x", tabs: Object.fromEntries(body.tabs.filter((t) => TABS[t] != null).map((t) => [t, TABS[t]])) });
+  const published = (url) => new Response(settingsCsv(999), { status: 200 });
+  let n = 0;
+  const reset = (key = KEY) => {
+    W.clearConfig();
+    if (key) W.saveConfig(FAKE_URL, key + (++n)); // 每題換一把：第一個請求單獨先送的規則是照 網址＋密鑰 記的
+    data.clearCache();
+    posts = []; gets = [];
+    script = okRead; csv = published;
+  };
+  const caught = (p) => p.then(() => null, (e) => e);
+
+  await atest("帳本 5 個分頁一次請求；密鑰在 POST 內文、不在網址；text/plain", async () => {
+    reset();
+    const [s, h, d] = await Promise.all([data.loadSettings(), data.loadHoldings(), data.loadDca()]);
+    eq([s.pool, h.length, d.length], [1234, 1, 1]);
+    eq(posts.length, 1);
+    eq(posts[0].body, { key: KEY + n, action: "read", tabs: ["ledger:0", "ledger:1", "ledger:2", "ledger:10", "ledger:11"] });
+    eq([posts[0].method, posts[0].headers["Content-Type"], posts[0].credentials, posts[0].url.includes(KEY)], ["POST", "text/plain;charset=utf-8", "omit", false]);
+    eq([gets.length, data.ledgerLive()], [0, true]);
+  });
+  await atest("儀表板的報告存檔與新聞各自一次請求", async () => {
+    reset();
+    script = (b) => ({ ok: true, tabs: { [b.tabs[0]]: b.tabs[0] === "dashboard:0" ? "產生時間,市場,報告全文\r\n2026-11-05 08:40,台股,內文" : "產生時間,資料日,類別\r\n2026-11-05 08:40,2026-11-05,摘要" } });
+    const [a, news] = await Promise.all([data.loadArchive(), data.loadNews()]);
+    eq([a.length, news.dataDate], [1, "2026-11-05"]);
+    eq(posts.map((p) => p.body.tabs).sort(), [["dashboard:0"], ["dashboard:5"]]);
+    eq(gets.length, 0);
+  });
+  await atest("沒設帳本連線：不送 POST，直接讀發布的 CSV（過渡期照常能用）", async () => {
+    reset(null);
+    eq((await data.loadSettings()).pool, 999);
+    eq([posts.length, gets.length, data.ledgerLive()], [0, 1, false]);
+  });
+  await atest("read 失敗（Apps Script 回錯誤）：退回發布的 CSV", async () => {
+    reset();
+    script = () => ({ ok: false, error: "讀取失敗：測試" });
+    eq((await data.loadSettings()).pool, 999);
+    eq([posts.length, data.ledgerLive(), W.readBlock()], [1, false, null]);
+  });
+  await atest("read 連不上：退回發布的 CSV；30 秒內其他區塊不再送一次", async () => {
+    reset();
+    script = () => { throw new TypeError("Failed to fetch"); };
+    eq((await data.loadSettings()).pool, 999);
+    await caught(data.loadDca());
+    eq(posts.length, 1);
+  });
+  await atest("密鑰不對：同時讀帳本、報告、新聞也只送一次，之後停止讀取，不會把記帳的錯誤次數用完", async () => {
+    reset();
+    script = async () => { await new Promise((r) => setTimeout(r, 30)); return { ok: false, retry: true, error: "密鑰不對" }; };
+    await Promise.allSettled([data.loadSettings(), data.loadArchive(), data.loadNews()]);
+    eq(posts.length, 1);
+    eq(W.readBlock(), "密鑰不對，到設定更換");
+    data.clearCache();
+    await caught(data.loadSettings());
+    eq(posts.length, 1, "重新讀取也不再送");
+  });
+  await atest("重新儲存設定就解除停止", async () => {
+    W.saveConfig(FAKE_URL, KEY2 + (++n));
+    data.clearCache();
+    posts = []; script = okRead;
+    eq([W.readBlock(), (await data.loadSettings()).pool, posts.length], [null, 1234, 1]);
+  });
+  await atest("舊版 Apps Script（不支援的動作）：退回 CSV，一小時內不再試", async () => {
+    reset();
+    script = () => ({ ok: false, error: "不支援的動作" });
+    eq((await data.loadSettings()).pool, 999);
+    data.clearCache();
+    await data.loadSettings();
+    eq([posts.length, W.readBlock()], [1, "Apps Script 還是舊版，沒有讀取功能"]);
+  });
+  await atest("有連線但 read 與發布的都讀不到：錯誤訊息寫 read 的原因", async () => {
+    reset();
+    script = () => ({ ok: false, error: "讀取失敗：測試" });
+    csv = () => new Response("", { status: 404 });
+    const e = await caught(data.loadSettings());
+    eq([e?.message, !!e?.needKey], ["帳本連線讀取失敗：讀取失敗：測試", false]);
+  });
+  await atest("沒設連線、發布網址回 404 或登入頁：丟「需要帳本連線」", async () => {
+    for (const res of [() => new Response("", { status: 404 }), () => new Response("<!DOCTYPE html><title>登入</title>", { status: 200 })]) {
+      reset(null);
+      csv = res;
+      const e = await caught(data.loadSettings());
+      eq([e?.needKey, e?.message], [true, "還沒設定帳本連線"]);
+    }
+  });
+  await atest("沒設連線、發布網址 500：還是一般錯誤；連不上：原訊息加「到設定」提示", async () => {
+    reset(null);
+    csv = () => new Response("", { status: 500 });
+    let e = await caught(data.loadSettings());
+    eq([!!e.needKey, !!e.maybeKey, e.message], [false, false, "HTTP 500"]);
+    data.clearCache();
+    csv = () => { throw new TypeError("Failed to fetch"); };
+    e = await caught(data.loadSettings());
+    eq([!!e.needKey, !!e.maybeKey], [false, navigator.onLine !== false]);
+  });
+  await atest("錯誤框：needKey 是「需要帳本連線」＋「到設定」，沒有重試、不是紅框", () => {
+    const e = Object.assign(new data.DataError("帳本「持倉」", "還沒設定帳本連線"), { needKey: true });
+    const box = errorBox(e, () => {});
+    eq(box.querySelector("strong").textContent, "需要帳本連線");
+    eq([...box.querySelectorAll("button")].map((b) => [b.textContent, b.dataset.open, b.dataset.field]), [["到設定", "settings", "ledger"]]);
+    ok(!box.classList.contains("err"));
+  });
+  await atest("invalidateLedger：下一次讀帳本會重新送 read", async () => {
+    reset();
+    await data.loadSettings();
+    await data.loadSettings();
+    eq(posts.length, 1);
+    data.invalidateLedger();
+    await data.loadSettings();
+    eq(posts.length, 2);
+  });
+  await atest("只在這個分頁記住：網址與密鑰只在 sessionStorage；清除兩邊都清", () => {
+    W.saveConfig(FAKE_URL, KEY, true);
+    eq([localStorage.getItem("ledger.writeUrl"), localStorage.getItem("ledger.writeKey"), sessionStorage.getItem("ledger.writeKey"), W.sessionOnly()], [null, null, KEY, true]);
+    eq(W.writeConfig(), { url: FAKE_URL, key: KEY });
+    W.saveConfig(FAKE_URL, KEY2);
+    eq([localStorage.getItem("ledger.writeKey"), sessionStorage.getItem("ledger.writeKey"), W.sessionOnly()], [KEY2, null, false]);
+    W.saveConfig(FAKE_URL, KEY, true);
+    W.clearConfig();
+    eq([W.writeConfig(), sessionStorage.getItem("ledger.writeUrl"), localStorage.getItem("ledger.writeUrl")], [null, null, null]);
+  });
+  await atest("設定欄：勾「只在這個分頁記住」再儲存；唯讀密鑰的測試連線顯示唯讀", async () => {
+    reset(null);
+    script = () => ({ ok: true, ledger: "測試帳本（假）", today: "2026-11-05", version: "2026-12-C", monthly: 3000, nextMonthly: 3000, readOnly: true });
+    const box = ledgerSettings();
+    document.body.append(box);
+    try {
+      box.querySelector("#ledger-url").value = FAKE_URL;
+      box.querySelector("#ledger-key").value = KEY;
+      box.querySelector("#ledger-session").checked = true;
+      box.querySelector("form").requestSubmit();
+      for (let i = 0; i < 100 && !box.querySelector('[role="status"]').textContent.includes("連線成功"); i++) await new Promise((r) => setTimeout(r, 20));
+      ok(box.querySelector('[role="status"]').textContent.includes("這把是唯讀密鑰：看得到帳本，不能記帳、沖銷或對帳。"));
+      eq(box.querySelector("p").textContent, "帳本連線（讀取與記帳）：已設定（密鑰 …cdef・唯讀・只在這個分頁）");
+      eq([localStorage.getItem("ledger.writeKey"), W.isReadOnly()], [null, true]);
+    } finally {
+      box.remove();
+    }
+  });
+  await atest("sw.js：不快取 docs.google.com 與 googleusercontent、啟用時刪 data-v1；頁面有 noindex", async () => {
+    window.fetch = real;
+    const sw = await (await fetch("/site/sw.js", { cache: "no-store" })).text();
+    ok(sw.includes('const DATA_HOSTS = ["raw.githubusercontent.com"];'), "DATA_HOSTS");
+    ok(!sw.includes('endsWith(".googleusercontent.com")'), "googleusercontent");
+    ok(sw.includes('key === "data-v1") await caches.delete(key)') && sw.includes('const DATA = "data-v2"'), "data-v1");
+    ok(sw.includes('"js/ledger_read.js"'), "SHELL_FILES 要有 ledger_read.js");
+    const html = await (await fetch("/site/index.html", { cache: "no-store" })).text();
+    ok(html.includes('<meta name="robots" content="noindex">'), "noindex");
+  });
+  window.fetch = real;
+}
+</script>
+</body>
+</html>
