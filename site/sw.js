@@ -3,7 +3,7 @@
 // - CDN 函式庫（網址有固定版本）：先用快取
 // - 資料（只有 market-data；帳本與儀表板的資料不存）：先連網（8 秒逾時），成功就存一份並記下時間；失敗時回快取，
 //   加上 x-sw-offline 標頭，頁面據此顯示「顯示上次成功讀取的資料」
-const VERSION = "2026-12-16-1";
+const VERSION = "2026-12-16-2";
 const SHELL = `shell-${VERSION}`;
 const LIBS = "libs-v1";
 const DATA = "data-v2"; // data-v1 存過帳本與儀表板的 CSV，activate 時整個刪掉
