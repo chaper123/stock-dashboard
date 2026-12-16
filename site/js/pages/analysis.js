@@ -5,7 +5,7 @@ import { loadDaily, loadStockInsti, loadStockMargin, loadHolders, loadRevenue, l
 import { fugleQuote, fugleUsable, fugleClosed, FUGLE_NOTE } from "../fugle.js";
 import { fromPeak } from "../market.js";
 import { bias } from "../ta.js";
-import { loadCheckup, loadRisks, riskList, LIGHT_NOTE } from "../checkup.js";
+import { loadCheckup, loadRisks, riskList, LIGHT_NOTE, underText } from "../checkup.js";
 import { sortItems, timeOf, ago } from "../headlines.js";
 import { currentEpisode, TIERS } from "../opportunity.js";
 import { NAMES } from "../config.js";
@@ -43,7 +43,7 @@ export function riskPills(risks) {
   return [
     hit > 0
       ? { kind: red ? "crit" : "stale", text: `風險燈號：${hit} 項觸發（${[red && `紅燈 ${red}`, yellow && `黃燈 ${yellow}`].filter(Boolean).join("、")}）` }
-      : judged > 0 && { kind: "ok", text: `風險燈號：沒有條件觸發（評估 ${judged} 項）` },
+      : judged > 0 && { kind: "ok", text: `風險燈號：沒有條件觸發（評估 ${judged} 項，持股體檢另計）` },
     n("partial") > 0 && { kind: "partial", text: `${n("partial")} 項部分評估` },
     n("gray") > 0 && { kind: "gray", text: `${n("gray")} 項資料不足` },
     n("info") > 0 && { kind: "info", text: `${n("info")} 項提醒` },
@@ -67,8 +67,6 @@ function checkupStatus(list, S) {
 // ── 持股體檢：每檔一張摘要卡（手機不橫捲）；格式與 checkup.js 的 checkupTable 一致（tests/web/stage3.html 逐一比對數字） ──
 const pp = (x) => sfix(x, 1);
 const fullDate = (d) => d.replaceAll("-", "/");
-const underText = (c) => (c.under != null ? `${Math.round(c.under * 100)}%${c.underDays < 240 ? `（${c.underDays} 天）` : ""}`
-  : c.n < 200 ? `上市才 ${c.n} 個交易日` : `資料不足（${c.underDays} 天）`);
 const LIGHT_WORD = { green: "沒觸發", yellow: "黃燈", red: "紅燈", partial: "部分評估", gray: "資料不足" };
 // R10：「沒觸發」不等於沒問題，讀屏與滑鼠停留時把意思說完整（跟燈號圖示的讀屏名稱相同）
 const GREEN_MEANS = "評估過、沒觸發";

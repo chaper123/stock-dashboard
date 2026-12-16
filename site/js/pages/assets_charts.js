@@ -1,7 +1,7 @@
 // 資產頁的走勢圖（自己畫的 SVG，跟總覽同一套，docs/DESIGN.md 5.3、10.1）：資產走勢、累計損益與每日損益、投資報酬率對比較標的。
 // 整頁共用一組期間（pages/assets.js 的 page.periods），換期間時各卡登記的函式會被呼叫；所有期間在建卡時就算好。
 import { loadDaily, loadIndex, loadDividends } from "../data.js";
-import { loadPerformance, attribution } from "../perf.js";
+import { loadPerformance, attribution, xirrShort, XIRR_SHORT } from "../perf.js";
 import { periodStart, periodPnl, daysFrom, valuesAt, etfIndex, rebase } from "../assets.js";
 import { el, twd, pct, signed, tone, shortDate, shares, isNum, zeroed, sfix, roundYuan } from "../fmt.js";
 import { notice } from "../ui.js";
@@ -91,7 +91,7 @@ export async function trendCard({ periods, signal }) {
     ].filter(Boolean));
     how.textContent = [
       kind === "total" ? (a.hasCash ? "實線是總資產（持倉市值＋可用資金），灰色虛線是對照線（基準日的總資產加上之後已入帳的入金），兩條線的差就是投資損益。" : "")
-        : "實線是持倉市值（台股收盤、美股換台幣，不含可用資金），灰色虛線是投入成本（累計投入，賣出會減少）。",
+        : "實線是持倉市值（台股收盤、美股換台幣，不含可用資金），灰色虛線是累計淨投入（累計買進減掉賣出拿回的錢，賣出會減少；和持倉頁的「持股成本」不同，差約等於已實現損益）。",
       "兩線之間的淡色：實線在虛線上面填漲色、在下面填跌色。",
       "期間損益跟下面「累計損益與每日損益」同一期間的累計相同（含已實現與股利，從期間第一個交易日收盤起算），不是兩線的差距。",
       "最後一天用收盤價算，跟其他卡用的即時價可能有一點差。",
@@ -310,7 +310,7 @@ export async function compareCard({ periods, signal }) {
     pick && row(benchName, benchNum),
     pick && row("差距", diffNum),
     lateRow,
-    perf.xirr != null && row("XIRR（首筆起、年化）", pct(perf.xirr * 100)));
+    perf.xirr != null && row("XIRR（首筆起、年化）", xirrShort(perf) ? `${pct(perf.xirr * 100)}（${XIRR_SHORT}）` : pct(perf.xirr * 100)));
 
   // 為什麼輸（贏）大盤：摺疊，跟著期間切換重算（docs/INSIGHTS.md 4.2），固定用加權報酬指數
   const why = el("details", { class: "more" });

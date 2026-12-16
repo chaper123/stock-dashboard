@@ -45,6 +45,9 @@ export function xirr(cfs) {
 
 let memo = null;
 // 丟掉算好的結果，下次 loadPerformance() 重算（清掉資料快取之後用）
+// XIRR 是年化數字：投資期間不到 1 年時會被放大，數字旁一律寫這句（Duet 檢查 U02／D2）
+export const XIRR_SHORT = "未滿 1 年，僅供參考";
+export const xirrShort = (perf) => perf.years < 1;
 export function clearPerformance() {
   memo = null;
 }

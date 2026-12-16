@@ -156,6 +156,10 @@ test("抽樣：每月報酬都相同時，三個百分位都等於 fv，逐年�
 test("低於本金的比例：全部虧損是 1、全部賺錢是 0", () => {
   eq(blockSample(flat(-0.1, 30), 24, 1000, 10).below, 1);
   eq(blockSample(flat(0.1, 30), 24, 1000, 10).below, 0);
+  // 門檻可以另外指定（20 年後卡的「今天的購買力」模式：實質本金換成名目後傳進來）；不給就是投入本金
+  eq(blockSample(flat(0, 30), 24, 1000, 10, { floor: 1241 }).below, 1);
+  eq(blockSample(flat(0, 30), 24, 1000, 10, { floor: 1240 }).below, 0);
+  eq(blockSample(flat(0.1, 30), 24, 1000, 10, { floor: 1e12 }).below, 1);
   // 期末剛好等於本金（報酬 0）不算低於
   eq(blockSample(flat(0, 30), 24, 1000, 10).below, 0);
 });

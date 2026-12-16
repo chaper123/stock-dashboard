@@ -97,9 +97,14 @@ const LIGHT = { green: "評估過、沒觸發", yellow: "黃燈", red: "紅燈",
 export const dot = (light) => el("span", { class: `lt lt-${light}`, role: "img", "aria-label": LIGHT[light] });
 const pp = (x) => sfix(x, 1);
 const fullDate = (d) => d.replaceAll("-", "/");
-// 200 日線下：不到約一年（240 天）就標實際算了幾天；上市不到 200 個交易日還沒有 200 日均線
-const underText = (c) => (c.under != null ? `${Math.round(c.under * 100)}%${c.underDays < 240 ? `（${c.underDays} 天）` : ""}`
+// 200 日線下：不到約一年（240 天）就寫清楚是「近幾個交易日有幾成在 200 日線下」；上市不到 200 個交易日還沒有 200 日均線
+// 持股體檢卡、表格、風險燈號的說明共用這一份（Duet 檢查 U05：以前括號裡只寫「179 天」，看不出是分母還是持有天數）
+const underPct = (c) => Math.round(c.under * 100);
+const underShort = (c) => c.under != null && c.underDays < 240;
+export const underText = (c) => (c.under != null ? (underShort(c) ? `近 ${c.underDays} 個交易日有 ${underPct(c)}% 在 200 日線下` : `${underPct(c)}%`)
   : c.n < 200 ? `上市才 ${c.n} 個交易日` : `資料不足（${c.underDays} 天）`);
+// 放在句子裡（前面不用再寫「200 日線下」）
+export const underClause = (c) => (underShort(c) ? underText(c) : `200 日線下 ${underText(c)}`);
 
 // 持股體檢表
 export function checkupTable(list) {
@@ -131,7 +136,7 @@ export async function loadRisks(checkup) {
 
   // 1. 台積電集中度（ETF 市值 × 成分股權重）
   if (!hasPrivate()) {
-    out.push({ key: "tsmc", light: "gray", label: "台積電集中度", text: "要在新聞頁「你的 ETF 裡面在變什麼」設定 GitHub token 才算得出來。" });
+    out.push({ key: "tsmc", light: "gray", label: "台積電集中度", needsToken: true, text: "要先設定 GitHub token（能讀私人持股資料的那一個）才算得出來。" });
   } else if (pR.status === "fulfilled" && aR.status === "fulfilled" && bR.status === "fulfilled") {
     const lt = lookThrough(pR.value.positions, { "00981A": aR.value.doc, "009816": bR.value.doc }, ["00981A", "009816"]);
     const t = lt.items?.find((x) => x.code === "2330");
@@ -152,10 +157,10 @@ export async function loadRisks(checkup) {
   if (a && !a.error && b?.error) {
     // 0050 讀不到：只有「落後」那項沒得評估，這一盞燈顯示讀不到，其他燈號照常
     out.push({ key: "00981A", light: "gray", label: "00981A 主動式 ETF",
-      text: `讀不到比較基準 0050：${b.error}。落後 0050 這一項沒評估；200 日線下 ${underText(a)}；離高點 ${pp(-Math.abs(a.dd))}%。` });
+      text: `讀不到比較基準 0050：${b.error}。落後 0050 這一項沒評估；${underClause(a)}；離高點 ${pp(-Math.abs(a.dd))}%。` });
   } else if (a && !a.error) {
     out.push({ key: "00981A", light: a.light, label: "00981A 主動式 ETF",
-      text: `${a.light === "partial" ? `只評估了 ${a.evaluated}／2 項：` : ""}${fullDate(b.start)} 起 ${pp(b.mine)}%，0050 ${pp(b.bench)}%（差 ${pp(b.mine - b.bench)} 個百分點）；200 日線下 ${underText(a)}。`
+      text: `${a.light === "partial" ? `只評估了 ${a.evaluated}／2 項：` : ""}${fullDate(b.start)} 起 ${pp(b.mine)}%，0050 ${pp(b.bench)}%（差 ${pp(b.mine - b.bench)} 個百分點）；${underClause(a)}。`
         + `落後超過 ${LAG_PP} 個百分點、或六成以上交易日在 200 日線下各算一項，一項黃燈、兩項紅燈。另外離高點 ${pp(-Math.abs(a.dd))}%，回落幅度不在這盞燈的條件裡。` });
   } else out.push({ key: "00981A", light: "gray", label: "00981A 主動式 ETF", text: `讀不到：${a?.error || "未知原因"}。` });
 
@@ -194,7 +199,9 @@ export const LIGHT_NOTE = "燈號只代表這幾條自訂條件有沒有觸發�
 
 export function riskList(risks) {
   return el("ul", { class: "risk-list" }, risks.map((r) => el("li", {}, dot(r.light),
-    el("div", {}, el("strong", {}, r.label), el("div", { class: "small" }, r.text)))));
+    el("div", {}, el("strong", {}, r.label), el("div", { class: "small" }, r.text),
+      // 資料不足的原因是還沒填 token：旁邊直接給入口，跟新聞頁一樣（Duet 檢查 U06）
+      r.needsToken && el("button", { type: "button", class: "btn small", "data-open": "settings", "data-field": "github", "aria-haspopup": "dialog" }, "到設定填 GitHub token")))));
 }
 
 // 首頁的風險燈號卡（摘要；細節在分析頁，連結由首頁的收合區放）

@@ -3,10 +3,10 @@
 // 手機沒有橫向捲動：已實現與交易紀錄都是一筆一張卡，不用表格；「怎麼算」的口徑收在摺疊裡，但「實際台幣成本尚缺」的提示留在外面。
 import { loadTrades, loadHoldings } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { el, twd, usd, price, pct, shares, shortDate, signed, tone, int, slashDates } from "../fmt.js";
+import { el, twd, usd, price, pct, shares, shortDate, signed, tone, slashDates, dateVs, taipeiToday, amt } from "../fmt.js";
 import { pageHeader, notice } from "../ui.js";
 import { MARKET_LABEL, NAMES } from "../config.js";
-import { loadStatus, marketItem, statusLine } from "../status.js";
+import { loadStatus, marketItem, statusLine, twLagLine } from "../status.js";
 import { beginPage, number } from "../motion.js";
 import { fold, stockCard, section, endPage, compbarEl, compTable, byCat, sw } from "./v2_parts.js";
 
@@ -31,6 +31,8 @@ export function render(root, ctx = {}) {
   return () => endPage(view, boxes);
 }
 
+// 兩個「成本」不同的說明（Duet 檢查 U11）：持倉頁的持股成本只算還持有的，走勢圖的累計淨投入把賣出拿回的錢也扣掉
+const COST_VS_NET = "持股成本是目前還持有的股票的成本（賣掉的部分已經扣掉）；總覽與資產頁走勢圖的「累計淨投入」是累計買進減掉賣出拿回的錢，兩個數字的差約等於已實現損益。";
 // ── 合計（台幣）：持倉市值是大數字，下面三格是損益 ──
 async function totalCard() {
   const [pf, S, rz] = await Promise.all([loadPortfolio(), loadStatus(), loadRealized().catch((e) => e)]);
@@ -56,13 +58,13 @@ async function totalCard() {
     el("h2", { class: "sr-only" }, "合計（台幣）"),
     el("div", { class: "hero-label" }, "持倉市值（合計，台幣）"),
     el("div", { class: "hero-value", "data-check": "mv" }, number("hold.mv", [t.mvTwd], ([x]) => twd(x))),
-    el("div", { class: "hero-day" }, hasUs ? "成本（美股用現在的匯率換算）" : "成本", " ", el("b", {}, twd(t.costTwd))),
+    el("div", { class: "hero-day" }, hasUs ? "持股成本（美股用現在的匯率換算）" : "持股成本", " ", el("b", {}, twd(t.costTwd))),
     !pf.complete && notice("warn", `合計只算讀得到的部分，缺：${pf.missing.join("、")}。`),
-    facts, status,
+    facts, status, twLagLine(S, pf.positions),
     pf.warnings.map((x) => notice("warn", x)),
     hasUs && fxNote(pf),
     fold("怎麼算：損益與匯差", [
-      el("p", { class: "tiny" }, "損益未扣賣出手續費與稅。",
+      el("p", { class: "tiny" }, COST_VS_NET, "損益未扣賣出手續費與稅。",
         pf.fx ? `未實現損益的美股市值與成本都用 ${price(pf.fx.rate)}（${shortDate(pf.fx.date)} 美元兌台幣中間價）換算，所以不含匯差。` : ""),
       hasUs && fxHow(pf)]));
 }
@@ -135,14 +137,19 @@ function positionCard(p) {
 // ── 已實現損益：每一筆賣出一張卡（平均成本法、台幣）。沒有賣出時整張卡只寫「還沒有賣出過。」 ──
 async function realizedCard() {
   const [rz, holdings] = await Promise.all([loadRealized(), loadHoldings().catch(() => [])]);
+  return realizedView(rz, holdings);
+}
+// 純畫面（tests/web/stage4.html 用假的賣出紀錄直接驗格式）
+export function realizedView(rz, holdings) {
   if (!rz.rows.length && !rz.errors.length) return el("section", { class: "card" }, el("h2", {}, "已實現損益"), el("p", { class: "muted" }, "還沒有賣出過。"));
   const name = (r) => NAMES[r.code] || holdings.find((h) => h.market === r.market && h.code === r.code)?.name || "";
   const rec = (r) => {
     const tag = (r.est ? "（估）" : "") + (r.ref ? "（參考匯率）" : "");
     return stockCard({ code: r.code, name: name(r), level: 3,
-      lead: el("span", { class: tone(r.pnl, 0) }, `${signed(r.pnl, int)}（${r.pct == null ? "—" : pct(r.pct, 2)}）`),
-      facts: [["賣出日", slashDates(r.date)], ["股數", shares(r.shares)], ["首次買進", `${shortDate(r.since)}・${r.days} 天`],
-        ["成本", int(r.cost) + tag], ["賣出拿回", int(r.proceeds) + tag]] });
+      // 金額、百分比、日期都用全站的格式（NT$、百分比一位小數、不是今年的日期寫年份）：Duet 檢查 U10
+      lead: el("span", { class: tone(r.pnl, 0) }, `${signed(r.pnl, twd)}（${r.pct == null ? "—" : pct(r.pct)}）`),
+      facts: [["賣出日", slashDates(r.date)], ["股數", shares(r.shares)], ["首次買進", `${dateVs(r.since, taipeiToday())}・${r.days} 天`],
+        ["成本", twd(r.cost) + tag], ["賣出拿回", twd(r.proceeds) + tag]] });
   };
   return el("section", { class: "card" }, el("h2", {}, "已實現損益"),
     rz.rows.length > 0 && el("p", {}, "合計 ", el("strong", { class: tone(rz.total, 0) }, `${signed(rz.total, twd)}（${pct(rz.pct)}）`), `，共 ${rz.rows.length} 筆賣出`),
@@ -157,7 +164,7 @@ async function realizedCard() {
 async function tradesCard() {
   const trades = (await loadTrades()).slice().sort((a, b) => b.date.localeCompare(a.date));
   const rec = (t) => stockCard({ code: t.code, name: `${MARKET_LABEL[t.market]}・${t.side}`, marker: false, level: 3, lead: slashDates(t.date),
-    facts: [["股數", shares(t.shares)], ["成交價", price(t.price)], ["台幣", t.twd != null ? int(t.twd) : "—"], ["計入資金池", t.inPool ? "是" : "否"]] });
+    facts: [["股數", shares(t.shares)], ["成交價", price(t.price)], ["台幣", t.twd != null ? amt(t.twd) : "—"], ["計入資金池", t.inPool ? "是" : "否"]] });
   const list = (xs) => el("div", { class: "scards three" }, xs.map(rec));
   return el("section", { class: "card" }, el("h2", {}, "交易紀錄"),
     list(trades.slice(0, 8)),

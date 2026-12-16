@@ -98,7 +98,6 @@ export async function loadPortfolio() {
     p.costTwd = rate && h.cost != null ? h.cost * rate : null;
     p.pnlTwd = rate && p.pnl != null ? p.pnl * rate : null;
     p.dayChg = Number.isFinite(p.prev) ? (p.price - p.prev) * p.shares : null;
-    p.dayChgTwd = rate && p.dayChg != null ? p.dayChg * rate : null;
     // R09 含匯差：台股的台幣損益本來就含（沒有匯率）；美股＝現在的台幣市值 − 剩餘部位的歷史台幣成本
     if (h.market === "tw") Object.assign(p, { fxBasis: { kind: "actual" }, costTwdHist: p.costTwd, pnlTwdFx: p.pnlTwd });
     else if (trR.status === "rejected") p.fxBasis = { error: `讀不到交易紀錄，${trR.reason?.message || "未知原因"}` };
@@ -124,14 +123,12 @@ export async function loadPortfolio() {
       count: list.length,
       mv: sum(list, "mv"), cost: sum(list, "cost"), pnl: sum(list, "pnl"),
       mvTwd: sum(list, "mvTwd"), costTwd: sum(list, "costTwd"), pnlTwd: sum(list, "pnlTwd"),
-      dayChgTwd: sum(list, "dayChgTwd"),
     };
     totals[m].pnlPct = totals[m].cost ? (totals[m].pnl / totals[m].cost) * 100 : null;
   }
   totals.mvTwd = totals.tw.mvTwd + totals.us.mvTwd;
   totals.costTwd = totals.tw.costTwd + totals.us.costTwd;
   totals.pnlTwd = totals.tw.pnlTwd + totals.us.pnlTwd;
-  totals.dayChgTwd = totals.tw.dayChgTwd + totals.us.dayChgTwd;
   totals.pnlPct = totals.costTwd ? (totals.pnlTwd / totals.costTwd) * 100 : null;
   // 含匯差（R09）：每一檔都有歷史台幣成本才給合計；美股成本有用參考匯率的就標參考
   const ok = positions.filter((p) => !p.error);

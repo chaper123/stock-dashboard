@@ -126,6 +126,12 @@
   padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top));
   background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line);
 }
+/* 隱藏金額鈕：最小觸控範圍 44px；按下去（aria-pressed）換成斜線的眼睛並加底色，不靠顏色單獨表示狀態 */
+.tb-eye { flex: none; display: grid; place-items: center; width: var(--touch-min); height: var(--touch-min); margin-left: auto; padding: 0; border: 0; border-radius: var(--r-pill); background: none; color: var(--ink-2); cursor: pointer; }
+.tb-eye .off, .tb-eye[aria-pressed="true"] .on { display: none; }
+.tb-eye[aria-pressed="true"] .off { display: block; }
+.tb-eye[aria-pressed="true"] { background: color-mix(in srgb, var(--brand-solid) 14%, transparent); color: var(--ink); }
+@media (hover: hover) { .tb-eye:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); } }
 .tb-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .tb-title h1 { margin: 0; font-size: 20px; line-height: 1.2; }
 .tb-hello { font-size: 13px; color: var(--muted-ink); display: none; }
@@ -250,6 +256,10 @@
 .lead-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .v2 .lead-btn { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--r-pill); }
 .lead .stat { white-space: normal; padding: 4px 12px; font-size: 14px; }
+/* 大波動日一句話：放在今日結論上面，細一條、靠左邊框帶提醒色，不是警報 */
+.v2 .move-day { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid var(--warn, var(--line)); border-radius: var(--r-3); background: var(--card); font-size: 14px; line-height: 1.6; color: var(--ink); }
+.v2 .dca-rec { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.v2 .dca-rec .btn { text-decoration: none; margin-left: 0; }
 .sk-lead { min-height: 32px; }
 .sk-lead i { display: none; }
 
@@ -470,7 +480,7 @@
 .v2 .card.kpi { display: flex; flex-direction: column; gap: 6px; }
 .kpi .value { font-size: var(--fs-stat); font-weight: 700; line-height: 1.25; }
 .kpi .sub { font-size: 13px; color: var(--ink-2); line-height: 1.55; }
-.kpi .stat { align-self: flex-start; }
+.kpi .stat { align-self: flex-start; white-space: normal; min-width: 0; }
 .kpi-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .mini-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
 .kpi .seg button { padding: 0 8px; font-size: var(--fs-sub); min-height: 32px; }
@@ -994,7 +1004,6 @@
 .reading > *, .day-body > * { min-width: 0; } /* 格線的子項預設不會比內容窄：寬表格會把整欄撐出螢幕 */
 .reading .page-head, .reading .notice { margin: 0; }
 .reading .page-head { margin-bottom: 2px; }
-.stop-note > strong::before { content: "▲ "; }
 .stop-note p { margin: 6px 0; }
 .stop-note .notes { margin: 4px 0; }
 .seg-links { display: inline-flex; max-width: 100%; padding: 3px; border-radius: var(--r-pill); border: 1px solid var(--control-line); background: color-mix(in srgb, var(--ink) 7%, transparent); justify-self: start; }

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>隱藏金額（fmt.js）</title></head>
+<body>
+<h1>隱藏金額（site/js/fmt.js 的遮字）</h1>
+<p>twd／usd／amt／shares 與各頁的萬、億簡寫、圖表座標、晨報句子裡的「N 元」，開了就寫「＊＊＊＊」；
+百分比、每股價格、指數、整數張數與點數不遮；讀不到的值照寫「—」；狀態存在 localStorage，切換送出 amounts-visibility。跑完把設定放回去。</p>
+<script type="module">
+import { test, eq, report } from "./harness.js";
+import { twd, usd, amt, int, shares, price, pct, signed, sfix, MASK, mask, maskYuan, amountsHidden, setAmountsHidden } from "/site/js/fmt.js";
+import { wan } from "/site/js/pages/calc.js";
+import { axisTwd, sTwd } from "/site/js/pages/trend.js";
+
+const KEY = "amountsHidden";
+const saved = localStorage.getItem(KEY);
+const events = [];
+document.addEventListener("amounts-visibility", () => events.push(amountsHidden()));
+const both = (fn) => {
+  setAmountsHidden(false);
+  const shown = fn();
+  setAmountsHidden(true);
+  const hid = fn();
+  setAmountsHidden(false);
+  return [shown, hid];
+};
+
+test("預設不隱藏；遮字是四個全形星號", () => {
+  setAmountsHidden(false);
+  eq(amountsHidden(), false);
+  eq(MASK, "＊＊＊＊");
+  eq(document.documentElement.hasAttribute("data-hide-amounts"), false);
+});
+
+test("twd／usd／amt／shares：開了遮、關了照舊；讀不到的值不管開不開都寫「—」", () => {
+  eq(both(() => twd(1234567)), ["NT$1,234,567", MASK]);
+  eq(both(() => usd(12.5)), ["US$12.50", MASK]);
+  eq(both(() => amt(3000)), ["3,000", MASK]);
+  eq(both(() => shares(1200)), ["1,200", MASK]);
+  eq(both(() => shares(2.5)), ["2.5", MASK]);
+  for (const f of [twd, usd, amt, shares]) eq(both(() => [f(null), f(NaN), f(undefined)]), [["—", "—", "—"], ["—", "—", "—"]]);
+});
+
+test("不是金額的不遮：int（張數、點數）、百分比、每股價格", () => {
+  setAmountsHidden(true);
+  eq([int(1234), pct(12.34, 2), price(40.55), price(1050), sfix(1.234, 2)], ["1,234", "+12.34%", "40.55", "1,050.00", "+1.23"]);
+  setAmountsHidden(false);
+});
+
+test("signed：遮住金額後正負號照原值寫（漲跌的方向不能被遮丟）", () => {
+  eq(both(() => [signed(1500, twd), signed(-1500, twd), signed(0, twd), signed(-0.3, twd)]),
+    [["+NT$1,500", "−NT$1,500", "+NT$0", "+NT$0"], [`+${MASK}`, `−${MASK}`, `+${MASK}`, `−${MASK}`]]);
+  eq(both(() => sTwd(-20)), ["−NT$20", `−${MASK}`]);
+});
+
+test("試算頁的萬、億簡寫與圖表座標：遮住時一律是遮字，沒到一萬的走 twd", () => {
+  eq(both(() => [wan(2_500_000), wan(12_345), wan(800)]), [["250 萬", "1.2 萬", "NT$800"], [MASK, MASK, MASK]]);
+  eq(both(() => [axisTwd(0), axisTwd(5000), axisTwd(-2_500_000)]), [["0", "5,000", "−250 萬"], ["0", MASK, MASK]]);
+});
+
+test("mask：只遮有限數字", () => {
+  setAmountsHidden(true);
+  eq([mask(1, "x"), mask(null, "—"), mask(NaN, "—")], [MASK, "—", "—"]);
+  setAmountsHidden(false);
+  eq(mask(1, "x"), "x");
+});
+
+test("maskYuan：晨報句子裡的整數「N 元」與「NT$N」遮掉，有小數的每股價格、百分比、日期不動；沒開時原樣", () => {
+  const s = "你的定投 3,000 元要記一筆，加碼 NT$12,000，00981A 現價 24.5 元、跌 3.2%，12/11 收盤，另有 5 萬元";
+  eq(maskYuan(s), s);
+  setAmountsHidden(true);
+  eq(maskYuan(s), `你的定投 ${MASK}要記一筆，加碼 ${MASK}，00981A 現價 24.5 元、跌 3.2%，12/11 收盤，另有 ${MASK}`);
+  eq(maskYuan(""), "");
+  setAmountsHidden(false);
+});
+
+test("切換：存進 localStorage、html 加 data-hide-amounts、每次真的變才送一次 amounts-visibility", () => {
+  events.length = 0;
+  setAmountsHidden(true);
+  setAmountsHidden(true); // 沒變：不再送
+  eq([amountsHidden(), localStorage.getItem(KEY), document.documentElement.hasAttribute("data-hide-amounts")], [true, "1", true]);
+  setAmountsHidden(false);
+  eq([amountsHidden(), localStorage.getItem(KEY) !== "1", document.documentElement.hasAttribute("data-hide-amounts")], [false, true, false]);
+  eq(events, [true, false]);
+});
+
+test("重新載入時先讀 localStorage（畫面還沒畫就知道要不要遮，不會閃一下）", async () => {
+  localStorage.setItem(KEY, "1");
+  const m = await import(`/site/js/fmt.js?fresh=${Date.now()}`); // 另一份新載入的模組：載入當下就讀好
+  eq([m.amountsHidden(), m.twd(100)], [true, MASK]);
+  localStorage.setItem(KEY, "0");
+  const n = await import(`/site/js/fmt.js?fresh=${Date.now() + 1}`);
+  eq([n.amountsHidden(), n.twd(100)], [false, "NT$100"]);
+});
+
+try {
+  report();
+} finally {
+  if (saved == null) localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, saved);
+}
+</script>
+</body>
+</html>

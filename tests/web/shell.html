@@ -89,7 +89,7 @@ async function referenced() {
     found.add(path);
     if (/\.(js|html|webmanifest)$/.test(path)) queue.push(url);
   };
-  for (const page of ["index.html", "preview-home.html"]) add(page, base);
+  for (const page of ["index.html"]) add(page, base);
   while (queue.length) {
     const url = queue.shift();
     const body = await text(url.pathname);
@@ -105,7 +105,7 @@ async function referenced() {
   return [...found].sort();
 }
 
-await atest("SHELL_FILES 涵蓋 index.html、preview-home.html 的引用、import 圖與 manifest 圖示", async () => {
+await atest("SHELL_FILES 涵蓋 index.html 的引用、import 圖與 manifest 圖示", async () => {
   const need = await referenced();
   ok(["js/shell.js", "js/pages/home_v2.js", "js/pages/market_cards.js", "icons/maskable-512.png"].every((p) => need.includes(p)), `引用圖不完整：${need.length} 個`);
   eq(need.filter((p) => !SHELL_FILES.includes(p)), [], "清單少了");
@@ -262,7 +262,8 @@ await atest("頂列沒有重新讀取鈕；「讀取於」在狀態膠囊的 tit
     await load("#/news", width);
     await waitFor(() => $(".tb-state"), "頂列資料狀態");
     eq($("#refresh"), null, `${width} 還有 #refresh`);
-    eq($$(".topbar button").filter((b) => !b.classList.contains("tb-state")).length, 0, `${width} 頂列有別的按鈕`);
+    // 狀態膠囊以外，頂列只有隱藏金額的眼睛鈕（Duet 檢查 D4）；重新讀取仍然只在資料狀態面板裡
+    eq($$(".topbar button").filter((b) => !b.classList.contains("tb-state")).map((b) => b.id), ["hide-btn"], `${width} 頂列有別的按鈕`);
     const pill = $(".tb-state");
     ok(/^讀取於 \d\d:\d\d・/.test(pill.title), pill.title);
     eq(pill.getAttribute("aria-describedby"), "read-at");
@@ -1202,19 +1203,10 @@ await atest("手機開著「更多」或對話框時，底部導覽在遮罩底�
   frame.style.width = "1280px";
 });
 
-await atest("preview-home.html 導向總覽，參數照帶；舊的 #data-status 打開面板", async () => {
-  frame.src = "about:blank";
-  await sleep(50);
-  frame.src = "/site/preview-home.html?nosw&reduce";
-  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "導向");
-  await settle();
-  eq([win().location.search, win().location.hash], ["?nosw&reduce", "#/overview"]);
-  frame.src = "about:blank";
-  await sleep(50);
-  frame.src = "/site/preview-home.html?nosw#data-status";
-  await waitFor(() => win().location.pathname === "/site/index.html" && doc().readyState === "complete", "導向");
-  await waitFor(() => !$("#status-dlg").hidden, "面板打開", 5000);
-  eq(win().location.hash, "#/data-status");
+await atest("preview-home.html 已刪除（不在網站裡、也不在離線清單裡）", async () => {
+  const r = await fetch("/site/preview-home.html", { cache: "reload" });
+  eq(r.status, 404);
+  ok(!SHELL_FILES.includes("preview-home.html"), "離線清單還有 preview-home.html");
 });
 
 for (const [k, v] of kept) {

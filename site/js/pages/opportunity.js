@@ -7,7 +7,7 @@ import { loadPortfolio } from "../portfolio.js";
 import { loadStatus, statusLine, worst, datasetKind } from "../status.js";
 import { nextDepositDate } from "../discipline.js";
 import { DISCIPLINE as D, NAMES, IS_DEV_CAND } from "../config.js";
-import { el, price, twd, int, pct, tone, shortDate, dateVs, taipeiToday, isNum, sfix, wordNum, zeroed, slashDates } from "../fmt.js";
+import { el, price, twd, int, pct, tone, shortDate, dateVs, taipeiToday, isNum, sfix, wordNum, zeroed, slashDates, shares } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { beginPage, segmented, lifetime, retireLife } from "../motion.js";
 import { TIERS, EXPAND_FROM, HORIZONS, tierCrossings, tierReport, baseline, currentEpisode } from "../opportunity.js";
@@ -389,8 +389,8 @@ async function whatIfCard(signal) {
     const unable = none.length === 2 ? `照 ${TARGET_TEXT} 分完，兩檔都買不到 1 股（1 股約 ${none.map(([c, , p]) => `${c} NT$${price(p.price)}`).join("、")}）。`
       : none.length ? `照 ${TARGET_TEXT} 分完，${none[0][0]} 買不到 1 股（1 股約 NT$${price(none[0][2].price)}）。` : "";
     out.replaceChildren(...[dlist([
-      [`${D.core} ${NAMES[D.core] || ""}`, twd(w.addCore), `約 ${int(w.sharesCore)} 股（照 ${asOf(core)} ${price(core.price)} 元估）`],
-      [`${D.satellite} ${NAMES[D.satellite] || ""}`, twd(w.addSat), `約 ${int(w.sharesSat)} 股（照 ${asOf(sat)} ${price(sat.price)} 元估）`],
+      [`${D.core} ${NAMES[D.core] || ""}`, twd(w.addCore), `約 ${shares(w.sharesCore)} 股（照 ${asOf(core)} ${price(core.price)} 元估）`],
+      [`${D.satellite} ${NAMES[D.satellite] || ""}`, twd(w.addSat), `約 ${shares(w.sharesSat)} 股（照 ${asOf(sat)} ${price(sat.price)} 元估）`],
       [`買完的比例（${D.core}：${D.satellite}）`, ratio(w.after.core),
         `現在 ${ratio(w.before.core)}，目標 ${TARGET_TEXT.replace("／", "：")}；偏離 ${pts(w.before.dev)} → ${pts(w.after.dev)} 個百分點`],
       ["台股部位變大", pct(w.growth), `現在兩檔合計 ${twd(total)}，買完 ${twd(total + amount)}`]]), unable && notice("info", unable)].filter(Boolean));

@@ -4,16 +4,16 @@
 // 網路來的文字（新聞、帳本）一律經 el() 以文字節點放進畫面，不解析 HTML。
 import { loadSettings, loadTrades, loadDca, loadMeta, loadDaily, loadIndex, DataError } from "../data.js";
 import { loadPortfolio, loadRealized, FX_KIND_LABEL } from "../portfolio.js";
-import { loadPerformance } from "../perf.js";
+import { loadPerformance, xirrShort, XIRR_SHORT } from "../perf.js";
 import { discipline, dcaFor } from "../discipline.js";
 import { periodStart, periodPnl, dailyPnl, valuesAt, rebase } from "../assets.js";
 import { periodGroup, loadAssetTrend, trendView, axisTwd, sTwd, withNote } from "./trend.js";
 import { twCard, usMacroCard, calendarCard, dividendEventsCard, backgroundCard, healthCard } from "./market_cards.js";
 import { loadNewsView, newsWhen, laterNsf } from "../news.js";
-import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst } from "../status.js";
+import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst, oldestTwDate, twLagLine } from "../status.js";
 import { marketCard } from "../market.js";
 import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
-import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed } from "../fmt.js";
+import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed, amt } from "../fmt.js";
 import { errorBox, notice, alignAlerts } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers, retireLife } from "../motion.js";
@@ -22,6 +22,7 @@ import { catVar, sw, byCat, compbarEl, head, more, stat } from "./v2_parts.js";
 import { highlightsCard } from "./highlights.js";
 import { updateBanner, registerReload, reload, latestStatus } from "../shell.js";
 import { tally } from "../todo.js";
+import { bigMoveNote } from "../bigmove.js";
 
 // 每次掛上才有的狀態：render() 建、leave() 清。使用者選的期間、分頁留在模組層，換頁回來停在原本的選擇
 let home = null; // 這次的版面（.bento）
@@ -154,14 +155,21 @@ function eventsLead(v, S) {
   return ["done", `${when}沒有要做的事`];
 }
 
+// 資料沒問題、只是今天的收盤還沒進來時，標籤後面寫明台股收盤價到哪一天；有資料沿用、缺失、讀不到時不加（免得像是台股的問題）
+export const dataLead = (kind, lag) => (lag && ["ok", "closed", "disabled"].includes(kind) ? `${DATA_LEAD[kind]}（${lag}）` : DATA_LEAD[kind]);
+// 「還差多少」：差的是門檻（定投金額的 9 成），不是整個定投金額，所以把門檻是什麼一起寫出來（Duet 檢查 U04）
+export const shortfallText = (d) => `還差 ${twd(d.investedMin - d.invested)} 達標（定投 ${amt(d.deposit)} 的 ${+((d.investedMin / d.deposit) * 10).toFixed(1)} 成）`;
 async function leadRow() {
-  const [k, S, v, d] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
+  const [k, S, v, d, pf0] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
     Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null)])
-      .then(([trades, pf, dca]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca })).catch(() => null)]);
+      .then(([trades, pf, dca]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca })).catch(() => null),
+    loadPortfolio().catch(() => null)]);
+  // 燈號與顏色不變；資料沒問題、只是今天的收盤還沒進來時，在標籤後面寫明台股收盤價到哪一天（U03）
+  const lag = pf0 ? S.twLag(oldestTwDate(pf0.positions)) : null;
   const month = d ? Number(d.month.slice(5)) : null;
   const dca = !d ? ["fail", "定投進度讀不到"]
     : d.done ? ["done", `${month} 月定投已完成`]
-      : ["todo", `${month} 月還差 ${twd(d.investedMin - d.invested)}${d.depositArrived ? "" : `（${shortDate(d.depositDate)} 入金）`}`];
+      : ["todo", `${month} 月${shortfallText(d)}${d.depositArrived ? "" : `（${shortDate(d.depositDate)} 入金）`}`];
   const events = eventsLead(v, S);
   const item = (tag, attrs, [kind, label]) => el("li", {}, el(tag, { class: "lead-btn", ...attrs }, stat(kind, label)));
   // 跳到頁內的卡片：網址的 # 給路由用，這裡自己捲過去、焦點跟著移
@@ -173,12 +181,14 @@ async function leadRow() {
     target.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
     target.focus({ preventScroll: true });
   } });
-  return el("section", { class: "lead", "aria-label": "今日結論" },
+  // 大波動日才有的一句話放在最上面（加權收盤漲跌 3% 以上）；平常日、讀不到都是 null，不影響下面的結論
+  const move = await bigMoveNote();
+  return [move, el("section", { class: "lead", "aria-label": "今日結論" },
     el("h2", { class: "sr-only" }, "今日結論"),
     el("ul", { class: "lead-list" },
-      item("button", { type: "button", "data-open": "data-status", "aria-haspopup": "dialog" }, [k, DATA_LEAD[k]]),
+      item("button", { type: "button", "data-open": "data-status", "aria-haspopup": "dialog" }, [k, dataLead(k, lag)]),
       item("a", jump("dca"), dca),
-      item("a", jump("news"), events)));
+      item("a", jump("news"), events)))];
 }
 
 // ── 主角卡：投資帳戶、最近交易日變動、三種損益、總資產走勢 ──
@@ -204,6 +214,16 @@ async function heroCard() {
     if (list) status.replaceChildren(closedOnly(list));
   }).catch((e) => status.replaceChildren(stat("fail", `資料時間讀不到：${e.message}`)));
   const w = t.withFx;
+
+  // 最近交易日的損益：跟每日損益長條圖、資產頁、報酬日曆同一個算法（assets.js 的 dailyPnl：收盤市值差，每天用當天的匯率，含匯率變動與股利）。
+  // 以前用「股數 × 價差 × 最新匯率」，不含匯率變動，而且價差那一天用的是最新一天的匯率，同一頁會對不上（Duet 檢查 U01／D1）
+  const dayVal = el("b", {}, el("span", { class: "muted" }, "讀取中…"));
+  const dayDate = el("span", { class: "muted" });
+  const dayReady = loadPerformance().then((perf) => {
+    const d = dailyPnl(perf.days).at(-1);
+    dayVal.replaceChildren(delta("hero.day", d.pnl));
+    dayDate.textContent = `（${shortDate(d.date)}）`;
+  }).catch(() => dayVal.replaceChildren(el("span", { class: "muted" }, "算不出來（績效資料讀不到）")));
 
   // 已實現：跟總覽頁同樣的狀態（讀不到、算不出來、沒有賣出）。要另外算，先放「讀取中」
   const realized = el("span", { class: "v muted" }, "讀取中…");
@@ -240,7 +260,7 @@ async function heroCard() {
       trendNode = next;
     }
   });
-  heroRest = Promise.all([statusReady, realizedReady, next.ready]);
+  heroRest = Promise.all([statusReady, realizedReady, dayReady, next.ready]);
 
   return el("section", { class: "card hero" },
     el("h2", { class: "sr-only" }, "投資帳戶"),
@@ -248,14 +268,14 @@ async function heroCard() {
       el("div", { class: "hero-main" },
         el("div", { class: "hero-label" }, partial ? "部分資產：有資料讀不到，這不是完整總額" : "投資帳戶（持倉市值＋可用資金）"),
         el("div", { class: `hero-value${partial ? " partial" : ""}`, "data-check": "total" }, money("hero.total", t.mvTwd + (pool || 0))),
-        el("div", { class: "hero-day" }, "最近交易日 ", el("b", {}, delta("hero.day", t.dayChgTwd)))),
+        el("div", { class: "hero-day" }, "最近交易日 ", dayDate, " ", dayVal)),
       el("a", { class: "pill-link", href: "#/holdings" }, "看全部持倉", el("span", { "aria-hidden": "true" }, " →"))),
     partial && notice("warn", `讀不到：${missing.join("、")}。合計、漲跌與損益都只算讀得到的部分（原因見持倉頁）。`),
     facts,
     status,
     el("details", { class: "fold-inline hero-split" }, el("summary", {}, "ⓘ 市值、匯率與口徑"),
       el("p", { class: "tiny" }, `持倉市值 ${twd(t.mvTwd)}（台股 ${twd(t.tw.mvTwd)}・美股 ${twd(t.us.mvTwd)}）・可用資金 ${pool == null ? "讀不到" : twd(pool)}${when ? `。${when}` : ""}。`),
-      el("p", { class: "tiny" }, "最近交易日＝各市場最近一個交易日對前一日，折台幣。未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差＝現在的台幣市值 − 當初的台幣成本。"),
+      el("p", { class: "tiny" }, "最近交易日＝最後一個台股交易日的資產變動，含匯率變動與股利；跟每日損益長條圖、資產頁、報酬日曆是同一個算法（收盤市值差）。未實現損益的美股成本與市值用同一個匯率換算，所以不含匯差；含匯差＝現在的台幣市值 − 當初的台幣成本。"),
       w?.complete && el("p", { class: "tiny" }, "含匯差裡，匯率的影響 ", delta("hero.fxEffect", w.fxEffect, { still: true }), "。"),
       realizedNote));
 }
@@ -308,8 +328,8 @@ async function trendPart() {
   const gapNum = number("trend.gap", first, gainFmt, { className: tone(first[0], 0) });
   const text = () => {
     note.textContent = [
-      t.shown() === "total" ? `實線是持倉市值＋可用資金；虛線是 ${t.base} 的總資產加上之後的入金，不是投入成本。`
-        : "實線是持倉市值（不含可用資金）；虛線是投入成本（累計買進減賣出的台幣金額）。",
+      t.shown() === "total" ? `實線是持倉市值＋可用資金；虛線是 ${t.base} 的總資產加上之後的入金，不是累計淨投入。`
+        : "實線是持倉市值（不含可用資金）；虛線是累計淨投入（累計買進減掉賣出拿回的台幣金額；和持倉頁的「持股成本」不同，差約等於已實現損益）。",
       "兩線之間的淡色：實線在虛線上面填漲色、在下面填跌色。",
       "期間損益跟資產頁「累計損益與每日損益」同一期間的數字相同（含已實現與股利，從期間第一個交易日收盤起算），不是兩線的差距；",
       "百分比是期間損益除以期間起點市值加之後的淨買進（全部期間除以累計淨投入）。",
@@ -415,7 +435,7 @@ async function dcaTile() {
   const d = discipline({ trades, positions: pf.positions, today: taipeiToday(), dca });
   const chip = d.done ? stat("done", "已達成")
     : !d.depositArrived && !d.invested ? stat("todo", `${shortDate(d.depositDate)} 入金後開始`)
-      : stat("todo", `還差 ${twd(d.investedMin - d.invested)}`);
+      : stat("todo", shortfallText(d));
   const share = d.deposit ? Math.round((d.invested / d.deposit) * 100) : 0;
   const running = !d.done && (d.depositArrived || d.invested > 0); // 入金後還沒達成：提醒月底前還剩幾天
   const bought = Object.entries(d.byCode).sort((a, b) => b[1] - a[1]).map(([c, a]) => `${c} ${twd(a)}`).join("、");
@@ -434,7 +454,10 @@ async function dcaTile() {
     // 達成後門檻不用再看（規則說明裡有），這一行改列本月買了什麼，卡片不變高
     el("div", { class: "sub" }, d.done ? `本月已買：${bought}`
       : `連續投入 ${d.streak} 個月・9 成門檻 ${twd(d.investedMin)}${running ? `・月底前剩 ${d.daysLeft} 天` : ""}`),
-    !dca && el("div", { class: "sub" }, stat("fail", "定投金額讀不到"), ` 先用計畫的 ${twd(D.deposit)}`));
+    !dca && el("div", { class: "sub" }, stat("fail", "定投金額讀不到"), ` 先用計畫的 ${twd(D.deposit)}`),
+    // 本月還沒達標：兩檔各一顆，連到記帳頁並帶入代號（只帶代號，不帶金額；填好、按「檢查這筆」才會寫入）
+    !d.done && el("div", { class: "dca-rec" }, [D.core, D.satellite].map((c) =>
+      el("a", { class: "btn small", href: `#/record?code=${c}`, "aria-label": `記 ${c}（到記帳頁，已帶入代號）` }, `記 ${c}`))));
 }
 
 // ── 短卡：可用資金 ──
@@ -525,7 +548,7 @@ async function vsTile() {
   const seg = periods.seg(signal);
   periods.on(seg, apply);
 
-  const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}。` : "");
+  const xirr = el("p", { class: "tiny" }, "時間加權、已投入部位、不含現金。", isNum(perf.xirr) ? `XIRR（固定從首筆 ${ymd(perf.first)} 起、年化）${pct(perf.xirr * 100)}${xirrShort(perf) ? `（${XIRR_SHORT}）` : ""}。` : "");
   return el("section", { class: "card kpi hov" },
     el("div", { class: "label" }, el("span", {}, "組合對大盤"), title),
     el("div", { class: "value" }, mineNum),
@@ -534,7 +557,7 @@ async function vsTile() {
     perfStatus(perf, S, [trOk && { kind: S.tw(tr.at(-1).date), what: "加權報酬指數", when: shortDate(tr.at(-1).date) }]),
     seg, chart.legend, chart.node,
     !perf.divsKnown && notice("warn", "讀不到配息資料：台股 ETF 的現金股利這次沒有算進來，報酬可能少算。"),
-    isNum(perf.xirr) && el("div", { class: "sub" }, `XIRR（首筆起、年化）${pct(perf.xirr * 100)}・已投入部位、不含現金`),
+    isNum(perf.xirr) && el("div", { class: "sub" }, `XIRR（首筆起、年化）${pct(perf.xirr * 100)}${xirrShort(perf) ? `（${XIRR_SHORT}）` : ""}・已投入部位、不含現金`),
     withNote(chart.table, xirr));
 }
 
@@ -628,11 +651,13 @@ async function macroCard() {
 }
 
 // ── 其他資訊：預設收合，內容打開才讀；標題旁固定顯示摘要膠囊，不是正常的預設展開 ──
-const dataPill = (kind) => [kind, { ok: "資料已更新", closed: "資料已更新", disabled: "資料已更新", stale: "資料沿用", missing: "資料缺失", fail: "讀不到" }[kind]];
+// 正常時寫「收盤到 MM/DD」，不寫「資料已更新」（今天的收盤還沒進來時，「已更新」會讓人以為是今天的）
+const dataPill = (kind, closeDate = null) => [kind, { ok: "資料已更新", closed: "資料已更新", disabled: "資料已更新", stale: "資料沿用", missing: "資料缺失", fail: "讀不到" }[kind]
+  .replace(/^資料已更新$/, closeDate ? `收盤到 ${shortDate(closeDate)}` : "資料已更新")];
 // 台股收盤檔停在哪一天
 async function twSummary() {
   const [S, ix] = await Promise.all([loadStatus(), loadIndex("TAIEX")]);
-  return dataPill(S.tw(ix.at(-1).date));
+  return dataPill(S.tw(ix.at(-1).date), ix.at(-1).date);
 }
 // 風險燈號卡：這頁不用綠色（綠色在台股代表跌），圓點只靠顏色會分不出來，改成圖示（CSS）＋文字（分析頁照舊）
 const LIGHT_WORD = { green: "沒觸發", partial: "部分評估", gray: "資料不足", info: "提醒", yellow: "黃燈", red: "紅燈" };
@@ -658,8 +683,8 @@ async function riskSummary() {
   const gray = n("gray"), partial = n("partial"), lit = n("red") + n("yellow");
   riskGap = [gray && `${gray} 項資料不足`, partial && `${partial} 項部分評估`].filter(Boolean).join("、");
   if (lit) return ["stale", `${lit} 項觸發`];
-  if (!riskGap) return ["ok", "沒有條件觸發"];
-  return ["disabled", gray === risks.length ? riskGap : `沒有條件觸發，${riskGap}`];
+  if (!riskGap) return ["ok", "沒有條件觸發（持股體檢另計）"];
+  return ["disabled", gray === risks.length ? riskGap : `沒有條件觸發（持股體檢另計），${riskGap}`];
 }
 async function backgroundSummary() {
   const meta = await loadMeta();

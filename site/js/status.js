@@ -50,6 +50,26 @@ const taipeiDate = (now) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/T
 function taipeiHour(now) {
   return Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", hour: "numeric", hourCycle: "h23" }).format(now));
 }
+const taipeiMinutes = (now) => taipeiHour(now) * 60 + Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", minute: "numeric" }).format(now));
+
+// 台股交易日的收盤價「到哪一天」要明說（Duet 檢查 U03）：燈號與顏色照舊，只加一句話。
+//   13:30 收盤後、最新的台股資料還是前一個交易日、也沒有富果當天的價格：今天收盤要等明早 market-data 更新
+//   09:00～13:30 盤中、沒有富果盤中價：現在看到的價格是前一個交易日的收盤
+// date：這些台股價格裡最舊的資料日；沒有資料、今天休市、資料已經是今天的，都不用寫
+export const TW_CLOSE_MIN = 13 * 60 + 30;
+export function twLagNote(ex, date) {
+  if (!date || !ex.twOpenToday || date.slice(0, 10) >= ex.today) return null;
+  if (ex.minutes >= TW_CLOSE_MIN) return `台股收盤價到 ${shortDate(date)}，今天收盤明早更新`;
+  if (ex.minutes >= READY_HOUR * 60) return `盤中，價格為 ${shortDate(date)} 收盤`;
+  return null;
+}
+// 持倉裡讀得到的台股價格，最舊的資料日
+export const oldestTwDate = (positions) => positions.filter((p) => p.market === "tw" && !p.error && p.priceDate).map((p) => p.priceDate).sort()[0] ?? null;
+// 放在卡片裡的小字（沒有要寫的就回 null）
+export function twLagLine(S, positions) {
+  const text = S.twLag(oldestTwDate(positions));
+  return text ? el("p", { class: "tiny tw-lag" }, text) : null;
+}
 
 // 這個時間「應該已經有」的最新資料日：
 //   tw／us：前一個交易日的收盤（台北早上 READY_HOUR 點以前，再往前一個交易日）
@@ -61,7 +81,7 @@ export function expectedDates(cal, now = new Date()) {
   const tw = lastOpen(addDays(base, -1), (d) => twOpen(d, cal));
   const us = lastOpen(addDays(base, -1), usOpen);
   return {
-    today, hour, tw, us,
+    today, hour, minutes: taipeiMinutes(now), tw, us,
     news: lastOpen(base, (d) => twOpen(d, cal)),
     twOpenToday: twOpen(today, cal),
     closedUs: us !== addDays(base, -1),
@@ -93,6 +113,8 @@ export async function loadStatus(now = new Date()) {
     ...ex, expect: ex, cal, meta,
     // 台股收盤（market-data 或富果）的日期
     tw: (date) => byDate(date, ex.tw, !ex.twOpenToday),
+    // 台股收盤價落後今天時要寫的一句話（沒有就是 null）
+    twLag: (date) => twLagNote(ex, date),
     // 美股收盤的日期（美國日期）
     us: (date) => byDate(date, ex.us, ex.closedUs),
     // 匯率（台灣的營業日；休市不另外標，台股那一項已經寫了）

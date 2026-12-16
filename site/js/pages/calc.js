@@ -10,8 +10,8 @@ import {
   lifecycleSpan, lifecycleSpend, lifecycleRun,
 } from "../backtest.js";
 import { loadPortfolio } from "../portfolio.js";
-import { loadPerformance } from "../perf.js";
-import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone, slashDates } from "../fmt.js";
+import { loadPerformance, XIRR_SHORT } from "../perf.js";
+import { el, twd, pct, int, isNum, taipeiToday, extLink, shortDate, tone, slashDates, amt, mask } from "../fmt.js";
 import { card, pageHeader, notice } from "../ui.js";
 import { beginPage, number, roll, reduced, lifetime, retireLife, segmented } from "../motion.js";
 import { section, endPage, fold, dlist } from "./v2_parts.js";
@@ -64,7 +64,7 @@ function monthsToReach(target, pv, pmt, r) {
 }
 // 年數只寫到整數（R11：不用 18.3 年這種精細數字營造確定感）
 const yearsText = (n) => (n == null ? "100 年以上" : n < 12 ? `${n} 個月` : `${Math.round(n / 12)} 年`);
-export const wan = (v) => (v >= 1e4 ? `${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)} 萬` : twd(v));
+export const wan = (v) => (v >= 1e4 ? mask(v, `${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)} 萬`) : twd(v));
 const percent = (v) => pct(v, 1, false);
 
 function store(k, v) {
@@ -226,11 +226,11 @@ async function piggyCard({ reload }) {
   }
   return hero(
     el("div", { class: "hero-value" }, twd(total)),
-    el("div", { class: "small" }, `第 ${full + 1} 隻撲滿：${twd(total - full * B)}／${int(B)}（${percent(fill * 100)}）${full ? `・已經裝滿 ${full} 隻` : ""}`),
+    el("div", { class: "small" }, `第 ${full + 1} 隻撲滿：${twd(total - full * B)}／${amt(B)}（${percent(fill * 100)}）${full ? `・已經裝滿 ${full} 隻` : ""}`),
     trade,
     crossed && note(`恭喜裝滿第 ${full} 隻！換下一隻。`),
     el("p", {}, "裝的是總資產（持倉市值＋可用資金），市場跌時撲滿也會變少。"),
-    el("p", { class: "small" }, `照每月 ${int(dep.amount)} 元${depositNote(dep)}裝滿這一隻，用固定年報酬試算：${eta.join("、")}。`));
+    el("p", { class: "small" }, `照每月 ${amt(dep.amount)} 元${depositNote(dep)}裝滿這一隻，用固定年報酬試算：${eta.join("、")}。`));
 }
 
 function pigSvg(fill) {
@@ -283,7 +283,7 @@ const PCT_ROWS = [["p10", "偏差的情況（第 10 百分位）"], ["p50", "中
 
 // 圖（DESIGN 10.4）：中間用品牌色實線，第 10、90 百分位石墨灰細線，本金中性灰虛線；不用紅綠
 const LOOKS = [{ color: "var(--ink-2)", thin: true }, { color: "var(--brand)" }, { color: "var(--ink-2)", thin: true }];
-const axisText = (v) => (v >= 1e8 ? `${+(v / 1e8).toFixed(1)} 億` : v >= 1e4 ? `${+(v / 1e4).toFixed(1)} 萬` : int(v));
+const axisText = (v) => mask(v, v >= 1e8 ? `${+(v / 1e8).toFixed(1)} 億` : v >= 1e4 ? `${+(v / 1e4).toFixed(1)} 萬` : int(v));
 const CHART_FMT = { axis: axisText, value: wan, end: wan };
 
 // 「N 年後」的圖資料（lineChart 的 get() 回傳值）。rows：[{ label, line, v }]（偏差、中間、偏好；line 是第 0 年到第 N 年）；
@@ -320,15 +320,15 @@ const disposeChart = (chart) => chart?.node.querySelector(".ch-wrap")?._dispose(
 // 「N 年後」與「財富自由試算」兩張回測卡共用的註腳：回測期間、代表性、不含費用與稅、沒扣通膨、偏樂觀、過去不代表未來。
 // samplingNote 是各卡自己對抽樣方式的說明，extra 是各卡自己的補充（字串陣列）；
 // realInfl 有值（生命週期試算）時，「沒有扣通膨」那行換成「金額換成今天的購買力」
-function backtestNotes(bt, samplingNote, extra = [], { realInfl = null } = {}) {
+function backtestNotes(bt, samplingNote, extra = [], { realInfl = null, inflLine = null, optimism = true } = {}) {
   return el("ul", { class: "notes" },
     el("li", { class: "tiny" }, `回測期間 ${ymText(bt.from)}～${ymText(bt.to)}（${bt.months} 個月）：這段期間加權報酬指數年化 ${pct(bt.annualized * 100, 1, false)}、`
       + `最大回落 ${pct(bt.maxDrawdown * 100, 1, false)}${bt.drawdown ? `（${ymText(bt.drawdown.peak)} 高點到 ${ymText(bt.drawdown.trough)}）` : ""}。月報酬取每個月最後一個交易日的收盤。`),
     el("li", { class: "tiny" }, "用加權報酬指數（含股利）代表整個組合：009816、00981A 上市太短沒有足夠的歷史，美股部位也用同一條近似。"),
     el("li", { class: "tiny" }, "指數不含 ETF 的費用與稅（管理費、證交稅、股利所得稅等），實際報酬會比指數低一些。"),
-    el("li", { class: "tiny" }, realInfl == null ? "沒有扣通膨：金額是名目的，未來的錢購買力比較低。"
-      : `金額換成今天的購買力（年通膨假設 ${(realInfl * 100).toFixed(1)}%）：退休後的花費每年跟著通膨調高，每月投入固定不變。`),
-    el("li", { class: "tiny" }, `這段期間台股表現很好（指數年化 ${pct(bt.annualized * 100, 1, false)}），用它推算偏樂觀。過去不代表未來。`),
+    el("li", { class: "tiny" }, inflLine ?? (realInfl == null ? "沒有扣通膨：金額是名目的，未來的錢購買力比較低。"
+      : `金額換成今天的購買力（年通膨假設 ${(realInfl * 100).toFixed(1)}%）：退休後的花費每年跟著通膨調高，每月投入固定不變。`)),
+    optimism && el("li", { class: "tiny" }, `這段期間台股表現很好（指數年化 ${pct(bt.annualized * 100, 1, false)}），用它推算偏樂觀。過去不代表未來。`),
     el("li", { class: "tiny" }, samplingNote),
     extra.map((t) => el("li", { class: "tiny" }, t)));
 }
@@ -359,7 +359,7 @@ async function futureCard({ signal }) {
   const bt = describeBacktest(series);
   if (!bt || !rets.length) return card("20 年後", notice("warn", "加權報酬指數的歷史資料不夠，這張卡先不算。"));
   const life = lifetime(signal);
-  const state = { pmt: kept.future.pmt ?? dep.amount, years: kept.future.years ?? 20 };
+  const state = { pmt: kept.future.pmt ?? dep.amount, years: kept.future.years ?? 20, real: kept.future.real ?? true };
 
   const principal = scenItem("投入本金", "calc.future.principal");
   const scens = PCT_ROWS.map(([k, label]) => scenItem(label, `calc.future.${k}`));
@@ -370,14 +370,28 @@ async function futureCard({ signal }) {
   const small = slotFor(notice("warn", el("strong", {}, "樣本太少"), smallText));
 
   let model = null;
+  // 今天的購買力（預設）：第 t 年的名目金額 ÷ (1 + 年通膨)^t，通膨用財富自由試算同一個假設（FIRE_INFL）。每月投入是固定的名目金額，
+  // 所以投入本金也要把每一筆換成當時的購買力。名目金額是原本的算法。百分位數與換算是同一個函式，先換算再排序結果相同
+  const defl = (t) => Math.pow(1 + FIRE_INFL, -t);
   const compute = () => {
-    const n = state.years * 12;
-    const s = blockSample(rets, n, pv, state.pmt);
+    const n = state.years * 12, real = state.real;
+    const dn = real ? defl(state.years) : 1;
+    const realPrincipal = pv + state.pmt * Array.from({ length: n }, (_, m) => defl((m + 1) / 12)).reduce((a, b) => a + b, 0);
+    const s0 = blockSample(rets, n, pv, state.pmt, real ? { floor: realPrincipal / dn } : {});
+    const past0 = rollingWindows(rets, n, pv, state.pmt);
+    const scale = (o, f) => (o ? { ...o, value: o.value * f } : o);
+    const s = !real ? s0 : {
+      ...s0, principal: realPrincipal,
+      final: Object.fromEntries(Object.entries(s0.final).map(([k, v]) => [k, v * dn])),
+      yearly: s0.yearly.map((y) => ({ year: y.year, ...Object.fromEntries(["p10", "p50", "p90"].map((k) => [k, y[k] * defl(y.year)])) })),
+    };
     model = {
       n, s,
       rows: PCT_ROWS.map(([k, label]) => ({ label, v: s.final[k], line: [pv, ...s.yearly.map((y) => y[k])] })),
-      principal: principalLine(pv, state.pmt, state.years),
-      past: rollingWindows(rets, n, pv, state.pmt),
+      principal: real
+        ? Array.from({ length: state.years + 1 }, (_, y) => pv + state.pmt * Array.from({ length: y * 12 }, (_, m) => defl((m + 1) / 12)).reduce((a, b) => a + b, 0))
+        : principalLine(pv, state.pmt, state.years),
+      past: !real || past0.count === 0 ? past0 : { ...past0, worst: scale(past0.worst, dn), best: scale(past0.best, dn), median: past0.median * dn },
     };
   };
   let heading = null, chart = null;
@@ -385,13 +399,16 @@ async function futureCard({ signal }) {
     const { n, s, rows, past } = model;
     if (heading) heading.textContent = `${state.years} 年後`;
     principal.value.set([[s.principal, wan]]);
-    principal.note.set([`現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月`]);
+    principal.note.set([`現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月${state.real ? "，每一筆換成今天的購買力" : ""}`]);
+    unit.textContent = state.real
+      ? `下面的金額是今天的購買力（年通膨假設 ${(FIRE_INFL * 100).toFixed(1)}%，和財富自由試算相同）：把未來的錢換算成今天買得到的東西。`
+      : `下面的金額是 ${state.years} 年後的名目金額，沒有扣通膨：未來的錢購買力比較低。`;
     rows.forEach((x, i) => {
       scens[i].value.set([[x.v, wan]]);
       scens[i].note.set([[[x.v, s.principal], splitNote]]);
     });
     beyond.show(state.years > bt.years);
-    total.set(["投入本金合計 ", [s.principal, twd], `（現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月）；期末低於投入本金的機率 `,
+    total.set([`投入本金合計${state.real ? "（今天的購買力）" : ""} `, [s.principal, twd], `（現在的總資產 ${twd(pv)} ＋ 每月 ${twd(state.pmt)} × ${n} 個月）；期末低於投入本金的機率 `,
       [s.below * 100, percent], `（${int(s.paths)} 條路徑裡有 ${int(Math.round(s.below * s.paths))} 條）。`]);
     history.set(past.count === 0
       ? [`歷史資料只有約 ${bt.years.toFixed(1)} 年，湊不出 ${state.years} 年的連續區間。`]
@@ -410,10 +427,19 @@ async function futureCard({ signal }) {
       chart.update();
     },
   };
+  const unit = el("p", { class: "small" });
+  const modes = segmented([["real", "今天的購買力"], ["nominal", "名目金額"]], state.real ? "real" : "nominal", (key) => {
+    state.real = kept.future.real = key === "real";
+    calc.apply();
+  }, "金額的表示方式", { signal: life.signal });
   const c = card("20 年後",
     el("p", {}, "用加權報酬指數的歷史回測推算，不是預測。"),
     range("每月投入", { min: 0, max: 30000, step: 500, value: state.pmt, fmt: (v) => twd(v) }, (v) => { state.pmt = kept.future.pmt = v; }, calc),
     range("年數", { min: 5, max: 30, step: 1, value: state.years, fmt: (v) => `${v} 年` }, (v) => { state.years = kept.future.years = v; }, calc),
+    el("div", { class: "row calc-modes" }, el("span", { class: "small" }, "金額用："), modes),
+    unit,
+    // 樣本短、這段期間台股表現好：結論旁邊就要看得到，不收在註腳裡（Duet 檢查 D4）
+    el("p", { class: "small" }, `樣本只有台股 ${bt.from.slice(0, 4)} 年後約 ${Math.round(bt.years)} 年，這段期間表現很好，推算偏樂觀；過去不代表未來。`),
     el("div", { class: "scen" }, principal.node, scens.map((x) => x.node)),
     beyond.here(),
     total,
@@ -425,7 +451,8 @@ async function futureCard({ signal }) {
     fold(NOTES_TITLE, backtestNotes(bt,
       `「偏差、中間、偏好」是抽樣推估：從這段月報酬隨機接出和你選的年數一樣長的路徑（每次連續取 12 個月、超過結尾就接回開頭），共 ${SAMPLE_PATHS.toLocaleString("en-US")} 條，`
         + "取期末值的第 10、50、90 百分位；亂數種子固定，同樣的輸入每次結果相同。",
-      [`每月投入預設是這個月的定投金額${depositNote(dep)}。不用你未滿 1 年的實際報酬推估。`])));
+      [`每月投入預設是這個月的定投金額${depositNote(dep)}。不用你未滿 1 年的實際報酬推估。`],
+      { optimism: false, inflLine: `金額可以切換成今天的購買力或名目金額（年通膨假設 ${(FIRE_INFL * 100).toFixed(1)}%）；每月投入是固定的名目金額，不隨通膨增加。` })));
   heading = c.querySelector("h2");
   paint();
   c._dispose = () => retireLife(life);
@@ -460,9 +487,9 @@ async function buffettCard() {
         : ["同期台股加權報酬指數（含股利，年化）", bench == null ? noBench : pct(annual(bench) * 100)],
       [`波克夏 ${B.period} 年化`, pct(B.brk * 100, 1, false)],
       [`S&P 500 ${B.period} 年化`, pct(B.spx * 100, 1, false)],
-      perf.xirr != null && ["照每筆錢投入時間與金額算的年化報酬（XIRR）", pct(perf.xirr * 100)],
+      perf.xirr != null && ["照每筆錢投入時間與金額算的年化報酬（XIRR）", under1 ? `${pct(perf.xirr * 100)}（${XIRR_SHORT}）` : pct(perf.xirr * 100)],
     ]),
-    under1 && el("p", {}, "投資未滿 1 年，只比累積報酬；滿 1 年後改比年化報酬。"),
+    under1 && el("p", {}, "投資未滿 1 年，上面主要比累積報酬；滿 1 年後改比年化報酬。XIRR 是年化數字，期間太短會被放大，只能參考。"),
     el("h3", {}, "如果每筆錢都有巴菲特的報酬"),
     dlist([
       ["你的持倉現值（台股收盤、美股換台幣，不含可用資金）", twd(perf.value)],

@@ -3,10 +3,29 @@
 // 手機（<768px）不拖曳、不縮放，用頁面上的期間鈕；十字線改由頁面的觸控與鍵盤處理（setCursor／indexAt）。
 import { cssVar } from "../lw.js";
 import { sma } from "../ta.js";
-import { shares } from "../fmt.js";
+import { shares, price } from "../fmt.js";
 import { quoteTime } from "../fugle.js";
 
 export const PHONE = "(max-width: 767px)";
+
+// 成交標記：同一天同方向的幾筆合成一個箭頭，寫總股數與加權平均價（Duet 檢查 U09：以前同一天的兩筆各畫一個，箭頭疊在一起看不出誰是誰）
+export function mergeTrades(trades) {
+  const by = new Map();
+  for (const t of trades) {
+    const side = t.side === "賣出" ? "賣" : "買";
+    const key = `${t.date}|${side}`;
+    const m = by.get(key) ?? { date: t.date, side, shares: 0, cost: 0, priced: 0 };
+    m.shares += t.shares;
+    if (Number.isFinite(t.price)) {
+      m.cost += t.shares * t.price;
+      m.priced += t.shares;
+    }
+    by.set(key, m);
+  }
+  return [...by.values()].map((m) => ({ date: m.date, side: m.side, shares: m.shares, avg: m.priced ? m.cost / m.priced : null }))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.side === "買" ? -1 : 1));
+}
+export const markText = (m) => `${m.side} ${shares(m.shares)} 股${m.avg != null ? ` @${price(+m.avg.toFixed(2))}` : ""}`;
 
 const palette = () => {
   const v = cssVar();
@@ -63,9 +82,9 @@ export function createKChart(LW, box, { signal, onHover }) {
         axisLabelVisible: true, title: `富果 ${quoteTime(intraday).replace("今天", "").trim()}` });
     }
     // 成交標記：只標在有 K 棒的日子
-    const marks = trades.map((t) => {
-      const buy = t.side !== "賣出";
-      return { time: t.date, position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown", color: c.mark, text: `${buy ? "買" : "賣"} ${shares(t.shares)}` };
+    const marks = mergeTrades(trades).map((m) => {
+      const buy = m.side === "買";
+      return { time: m.date, position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown", color: c.mark, text: markText(m) };
     });
     if (marks.length) LW.createSeriesMarkers(candles, marks);
   }

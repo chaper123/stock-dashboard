@@ -6,7 +6,7 @@
 <p>改進報告第 8 節「休市行情」：週末讀最近正式收盤要顯示休市正常、資料日期保留交易日；新的應該已經有卻還是舊的才算沿用。</p>
 <script type="module">
 import { test, eq, report } from "./harness.js";
-import { expectedDates, byDate, datasetKind, newsKind, statusLine, marketItem, priceKind, worst } from "/site/js/status.js";
+import { twLagNote, oldestTwDate, expectedDates, byDate, datasetKind, newsKind, statusLine, marketItem, priceKind, worst } from "/site/js/status.js";
 import { datasetName } from "/site/js/pages/market_cards.js";
 
 const cal = { tw_market: { closed: ["2026-10-26", "2026-12-25"] } };
@@ -77,6 +77,24 @@ test("持倉價格：讀不到是失敗；同市場合成一項取最差", () =>
   eq([tw.kind, tw.when], ["stale", "11/09 收盤、11/06 收盤"]);
   eq(marketItem(S, ps, "us", "美股").kind, "fail");
   eq(marketItem(S, ps, "hk", "港股"), null, "沒有這個市場的持倉不列");
+});
+test("U03：交易日收盤後、台股資料停在前一個交易日 → 寫「台股收盤價到 MM/DD，今天收盤明早更新」", () => {
+  const ex = expectedDates(cal, at("2026-11-10T15:00:00"));
+  eq(twLagNote(ex, "2026-11-09"), "台股收盤價到 11/09，今天收盤明早更新");
+  eq(twLagNote(expectedDates(cal, at("2026-11-10T13:30:00")), "2026-11-09"), "台股收盤價到 11/09，今天收盤明早更新", "13:30 整點就算收盤後");
+  eq(twLagNote(expectedDates(cal, at("2026-11-10T13:29:00")), "2026-11-09"), "盤中，價格為 11/09 收盤", "13:29 還在盤中");
+  eq(twLagNote(ex, "2026-11-10"), null, "資料已經是今天（富果收盤價）不用寫");
+});
+test("U03：09:00～13:30 盤中沒有富果價 → 「盤中，價格為 MM/DD 收盤」；9 點前、休市日、沒資料都不寫", () => {
+  eq(twLagNote(expectedDates(cal, at("2026-11-10T09:00:00")), "2026-11-09"), "盤中，價格為 11/09 收盤");
+  eq(twLagNote(expectedDates(cal, at("2026-11-10T08:59:00")), "2026-11-09"), null, "9 點前沒有「今天」可說");
+  eq(twLagNote(expectedDates(cal, at("2026-11-07T15:00:00")), "2026-11-06"), null, "週六休市");
+  eq(twLagNote(expectedDates(cal, at("2026-12-25T15:00:00")), "2026-12-24"), null, "休市日");
+  eq(twLagNote(expectedDates(cal, at("2026-11-10T15:00:00")), null), null, "沒資料");
+});
+test("U03：持倉裡最舊的台股資料日（美股、讀不到的不算）", () => {
+  eq(oldestTwDate([{ market: "tw", priceDate: "2026-11-09" }, { market: "tw", priceDate: "2026-11-06" }, { market: "us", priceDate: "2026-11-01" }, { market: "tw", error: "x", priceDate: "2026-10-01" }]), "2026-11-06");
+  eq(oldestTwDate([]), null);
 });
 test("最差狀態的順序", () => {
   eq(worst(["ok", "closed"]), "closed");

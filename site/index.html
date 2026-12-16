@@ -38,6 +38,8 @@
   <symbol id="i-calc" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 8h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M10.3 3h3.4l.5 2.7 1.8 1 2.6-.9 1.7 3-2.1 1.8v2.8l2.1 1.8-1.7 3-2.6-.9-1.8 1-.5 2.7h-3.4l-.5-2.7-1.8-1-2.6.9-1.7-3 2.1-1.8v-2.8L3.7 8.8l1.7-3 2.6.9 1.8-1z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.2 6a9 9 0 0 1 1.8-.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4M6.6 7.6C4 9.4 2.5 12 2.5 12S6 18.5 12 18.5c1.4 0 2.7-.3 3.8-.8M9.9 10a3 3 0 0 0 4.1 4.1"/></symbol>
   <symbol id="i-data" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
 </svg>
 
@@ -65,6 +67,9 @@
   <header class="topbar">
     <div class="tb-title"><h1 id="page-title" tabindex="-1">股票儀表板</h1><span id="hello" class="tb-hello"></span></div>
     <div id="tb-status" class="tb-status"><span class="tiny">讀取資料狀態…</span></div>
+    <!-- 隱藏金額：只遮住畫面上的金額，不是加密。aria-pressed 與名稱由 shell.js 的 initHide() 設定 -->
+    <button type="button" id="hide-btn" class="tb-eye" aria-pressed="false" aria-label="隱藏金額" aria-describedby="hide-desc"><svg class="ico on" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico off" aria-hidden="true"><use href="#i-eye-off"/></svg></button>
+    <span id="hide-desc" class="sr-only">只遮住畫面上的金額，不是加密。</span>
     <!-- 頂列沒有重新讀取鈕（DESIGN 5.2）：手機下拉、資料狀態面板的按鈕；桌機用 F5 -->
     <span id="announce" class="sr-only" role="status"></span>
     <span id="read-at" class="sr-only"></span>
@@ -123,6 +128,13 @@
         <p id="set-motion-lock" class="set-lock" hidden></p>
       </div>
       <button type="button" id="set-motion" class="switch" role="switch" aria-checked="true" aria-labelledby="set-motion-name" aria-describedby="set-motion-desc"><span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span></button>
+    </div>
+    <div class="set-row">
+      <div class="set-text">
+        <span id="set-hide-name" class="set-name">隱藏金額</span>
+        <p id="set-hide-desc" class="set-desc">只遮住畫面上的金額與股數，不是加密：資料還是照常讀進來。百分比、價格、指數不遮。</p>
+      </div>
+      <button type="button" id="set-hide" class="switch" role="switch" aria-checked="false" aria-labelledby="set-hide-name" aria-describedby="set-hide-desc"><span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span></button>
     </div>
     <div class="set-row" id="set-theme">
       <div class="set-text"><span class="set-name">配色</span></div>

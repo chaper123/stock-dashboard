@@ -8,9 +8,9 @@ import { ledgerSettings } from "./ledger_settings.js";
 import { clearPerformance } from "./perf.js";
 import { loadPortfolio } from "./portfolio.js";
 import { loadNewsView, newsWhen } from "./news.js";
-import { loadStatus, marketItem, newsKind, worst } from "./status.js";
+import { loadStatus, marketItem, newsKind, worst, oldestTwDate } from "./status.js";
 import { IS_DEV } from "./config.js";
-import { el, shortDate, taipeiTime } from "./fmt.js";
+import { el, shortDate, taipeiTime, amountsHidden, setAmountsHidden } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
 import { reduced, motionLock, setMotion, onMotionChange, segmented, swap, markReloaded } from "./motion.js";
 import { initPull } from "./pull.js";
@@ -91,6 +91,25 @@ function initMotion() {
     });
   }
   onMotionChange(apply);
+  apply();
+}
+
+// 隱藏金額（頂列眼睛鈕＋設定裡的開關，兩個同步）。只遮住畫面上的金額，不是加密；真正的遮字在 fmt.js，切換後 app.js 重畫目前這一頁
+function initHide() {
+  const btn = $("hide-btn"), sw = $("set-hide");
+  const apply = () => {
+    const on = amountsHidden();
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-label", on ? "顯示金額" : "隱藏金額");
+    btn.title = on ? "顯示金額（目前已隱藏）" : "隱藏金額";
+    sw.setAttribute("aria-checked", String(on));
+    $("announce").textContent = "";
+  };
+  for (const b of [btn, sw]) b.addEventListener("click", () => setAmountsHidden(!amountsHidden()));
+  document.addEventListener("amounts-visibility", () => {
+    apply();
+    $("announce").textContent = amountsHidden() ? "已隱藏畫面上的金額" : "已顯示金額";
+  });
   apply();
 }
 
@@ -308,6 +327,8 @@ async function topStatus() {
     const day = (m) => uniq(pfR.x.positions.filter((p) => p.market === m && !p.error).map((p) => shortDate(p.priceDate))).join("、") || "—";
     items.push(el("span", { class: "tb-item", title: [tw && `台股 ${tw.when}`, us && `美股 ${us.when}`].filter(Boolean).join("；") },
       el("b", {}, [tw && `台股 ${day("tw")}`, us && `美股 ${day("us")}（美國）`].filter(Boolean).join("・")), " 收盤"));
+    const lag = S.twLag(oldestTwDate(pfR.x.positions));
+    if (lag) items.push(el("span", { class: "tb-item opt tb-lag" }, lag));
   } else {
     kinds.push("fail");
     items.push(el("span", { class: "tb-item" }, "行情 ", el("b", {}, "讀不到")));
@@ -531,6 +552,7 @@ export function initShell(opts) {
   rerender = opts.rerender;
   initTheme();
   initMotion();
+  initHide();
   inks = [...document.querySelectorAll("[data-nav]")].map(indicator);
   initMore();
   initSettings();

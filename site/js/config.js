@@ -74,6 +74,9 @@ export const DISCIPLINE = {
   start: "2026-10",                  // 從這個月起算連續投入
 };
 
+// 大波動日首頁一句話（Duet 檢查 D3）：加權指數最近一個交易日收盤漲跌的絕對值達到這個百分比才出現。和晨報大波動日相同；不看 SOX
+export const BIG_MOVE = { pct: 3 };
+
 // 試算頁的常數（docs/PIVOT.md 第 6 節）。都是試算，不是投資建議
 export const FUNDS = {
   bucket: 1_000_000,                 // 小豬撲滿每隻 100 萬

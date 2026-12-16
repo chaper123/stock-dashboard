@@ -86,7 +86,7 @@ const load = async (hash, width = 375, query = "&reduce") => {
   await go(hash);
 };
 
-const noHScroll = () => eq([doc().documentElement.scrollWidth <= doc().documentElement.clientWidth], [true], `橫向捲動 ${doc().documentElement.scrollWidth}／${doc().documentElement.clientWidth}`);
+const noHScroll = () => eq([doc().documentElement.scrollWidth <= doc().documentElement.clientWidth], [true], `橫向捲動 ${doc().documentElement.scrollWidth}／${doc().documentElement.clientWidth} ${[...doc().querySelectorAll('body *')].filter((n) => !n.classList.contains('glow') && n.getBoundingClientRect().right > doc().documentElement.clientWidth + 1 && n.getClientRects().length).slice(0, 4).map((n) => n.tagName + '.' + n.className + '「' + (n.textContent || '').slice(0, 30) + '」' + Math.round(n.getBoundingClientRect().right)).join(' | ')}`);
 const smallTargets = () => $$("#view :is(a[href], button, summary, input, select)")
   .filter((n) => n.getClientRects().length && !n.closest("[hidden], [inert]") && !n.closest("p, li, .tiny, .small, dd, td, th:not(:has(.sort-btn))"))
   .map((n) => [n, n.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5 || r.width < 43.5)
@@ -1175,6 +1175,17 @@ await atest("總覽走勢：各期間的期間損益＝periodPnl，百分比＝�
   }
 });
 
+await atest("總覽：「最近交易日」的大字＝每日損益最後一天（跟長條圖、資產頁的報酬日曆同一個 dailyPnl，含匯率變動）", async () => {
+  await load("#/overview", 1280);
+  await ovReady();
+  await waitFor(() => !!$(".hero-day .n .sr-only"), "最近交易日的數字");
+  const { A, F, perf } = await money();
+  const last = A.dailyPnl(perf.days).at(-1);
+  eq($(".hero-day .n .sr-only").textContent, F.signed(last.pnl, F.twd), "大字");
+  ok($(".hero-day").textContent.includes(F.shortDate(last.date)), `沒寫是哪一天：${$(".hero-day").textContent}`);
+  ok($(".hero-split").textContent.includes("含匯率變動與股利"), "ⓘ 沒寫含匯率變動與股利");
+});
+
 await atest("總覽走勢：總資產模式停用起點早於基準日的期間、暫時改成 1 個月，切回還原", async () => {
   eq(ovBtn("3 個月").getAttribute("aria-pressed"), "true");
   eq(ovOff(), [], "持倉市值不停用");
@@ -1384,6 +1395,284 @@ await atest("總覽：期間切換鈕 13px（跟資產頁一致）；320、360�
       ok(s.scrollWidth <= s.clientWidth + 1, `${width} 切換鈕外框裝不下 ${s.scrollWidth}/${s.clientWidth}`);
     }
     noHScroll();
+  }
+});
+
+await atest("D3 大波動日一句話：加權 ±3% 才出現；單檔漲跌與市值變動照規則算（除息日用參考價、資料日對不上不算）", async () => {
+  await load("#/calc", 1280);
+  const { stockMove, bigMove, moveText } = await mod("bigmove.js");
+  const bars = (code, a, b) => [{ time: "2026-12-10", close: a }, { time: "2026-12-11", close: b }];
+  // 12/11 的實際數字：加權 38880.12 → 36814.39；009816 13.42 → 12.71；00981A 21.58 → 19.65
+  const index = [{ date: "2026-12-10", value: 38880.12 }, { date: "2026-12-11", value: 36814.39 }];
+  const a = stockMove({ code: "009816", shares: 1239, bars: bars("009816", 13.42, 12.71), date: "2026-12-11" });
+  const b = stockMove({ code: "00981A", shares: 130, bars: bars("00981A", 21.58, 19.65), date: "2026-12-11" });
+  near(a.chg, -5.29, 0.01);
+  near(b.chg, -8.94, 0.01);
+  eq([a.amount, b.amount], [-880, -250]);
+  const m = bigMove({ index, stocks: [a, b] });
+  eq([m.total, m.date], [-1130, "2026-12-11"]);
+  near(m.chg, -5.31, 0.01);
+  eq(moveText(m).join(""),
+    "加權 12/11 收盤 −5.31%。你定投的兩檔：009816 −5.29%、00981A −8.94%，市值合計約少 NT$1,130（009816 約 NT$880、00981A 約 NT$250）。資料到 12/11 收盤。");
+  // 門檻：2.99% 不出現、3.00% 出現（漲也算）；讀不到兩筆就沒有
+  const idx = (pct) => [{ date: "2026-12-10", value: 10000 }, { date: "2026-12-11", value: 10000 * (1 + pct / 100) }];
+  eq([bigMove({ index: idx(2.99), stocks: [] }), bigMove({ index: idx(-2.99), stocks: [] }), bigMove({ index: [], stocks: [] })], [null, null, null]);
+  ok(bigMove({ index: idx(3), stocks: [] }) && bigMove({ index: idx(-3), stocks: [] }), "剛好 3% 要出現");
+  const up = bigMove({ index: idx(3.5), stocks: [stockMove({ code: "009816", shares: 100, bars: bars("009816", 10, 10.4), date: "2026-12-11" })] });
+  ok(moveText(up).join("").includes("市值合計約多 NT$40"), moveText(up).join(""));
+  // 資料日對不上：不算那一檔，句子寫明
+  eq(stockMove({ code: "009816", shares: 100, bars: bars("009816", 10, 9), date: "2026-12-12" }), null);
+  const miss = bigMove({ index, stocks: [a, null] });
+  ok(moveText(miss).join("").includes("另有 1 檔還沒有同一天的收盤資料"), moveText(miss).join(""));
+  eq(moveText(bigMove({ index, stocks: [null, null] })).join(""), "加權 12/11 收盤 −5.31%。你定投的兩檔還沒有 12/11 的收盤資料。");
+  // 除息日：基準用參考價（沒有參考價用前一日收盤減現金股利）；其他日子用前一日收盤
+  const ex = stockMove({ code: "00981A", shares: 100, bars: bars("00981A", 30, 28.3), events: [{ ex_date: "2026-12-11", cash: 0.63, reference_price: 29.37 }], date: "2026-12-11" });
+  near(ex.chg, (28.3 / 29.37 - 1) * 100, 1e-9);
+  eq([ex.exDay, ex.amount], [true, -110]);
+  const ex2 = stockMove({ code: "00981A", shares: 100, bars: bars("00981A", 30, 28.3), events: [{ ex_date: "2026-12-11", cash: 0.63 }], date: "2026-12-11" });
+  near(ex2.chg, (28.3 / 29.37 - 1) * 100, 1e-9);
+  const other = stockMove({ code: "00981A", shares: 100, bars: bars("00981A", 30, 28.3), events: [{ ex_date: "2026-09-16", cash: 0.63, reference_price: 20 }], date: "2026-12-11" });
+  near(other.chg, (28.3 / 30 - 1) * 100, 1e-9);
+});
+
+await atest("D3 大波動日一句話：持股用波動日收盤時的股數（波動日之後的買進不算、賣出要加回；全賣光或沒有持股就沒金額）", async () => {
+  await load("#/calc", 1280);
+  const { stockMove, sharesAtClose } = await mod("bigmove.js");
+  const bars = [{ time: "2026-12-10", close: 13.42 }, { time: "2026-12-11", close: 12.71 }];
+  const T = (date, side, shares, code = "009816", market = "tw") => ({ date, side, shares, code, market });
+  const at = (now, trades, code = "009816") => sharesAtClose({ now, trades, code, date: "2026-12-11" });
+  // 12/11 大跌、12/14 買進 200 股：目前 1,439 股，波動日收盤時只有 1,239 股
+  eq(at(1439, [T("2026-10-06", "買進", 1239), T("2026-12-14", "買進", 200)]), 1239);
+  const m = (shares) => stockMove({ code: "009816", shares, bars, date: "2026-12-11" });
+  eq([m(at(1439, [T("2026-12-14", "買進", 200)])).amount, m(1439).amount], [-880, -1020]); // 金額只算原本的股數，不是 1,439 股
+  // 波動日之後賣出 100 股：目前 1,139 股，波動日收盤時是 1,239 股
+  eq(at(1139, [T("2026-12-14", "賣出", 100)]), 1239);
+  // 當天（波動日）的成交收盤前就做了，算在波動日收盤的持股裡；別的代號、美股同代號不扣
+  eq(at(1239, [T("2026-12-11", "買進", 39), T("2026-12-14", "買進", 50, "00981A"), T("2026-12-14", "買進", 70, "009816", "us")]), 1239);
+  // 全部都是波動日之後才買的，或賣光再買：≤ 0 當沒有持股（沒有金額），不是負數
+  eq([at(200, [T("2026-12-14", "買進", 200)]), at(200, [T("2026-12-14", "買進", 300)]), at(undefined, [])], [null, null, null]);
+  eq(m(null).amount, null);
+  eq(at(500, []), 500); // 沒有交易紀錄（讀不到）：維持用目前持股
+});
+
+await atest("D3 大波動日一句話：總覽今日結論上方出現（加權收盤 −5%），平常日不出現", async () => {
+  await load("#/calc", 1280);
+  const base = fixtureFetch(win());
+  const rows = (await (await base("https://raw.githubusercontent.com/chaper123/market-data/main/data/index/TAIEX.csv")).text()).trim().split("\n");
+  const last = rows.at(-1).split(","), prev = rows.at(-2).split(",");
+  const hit = [...rows.slice(0, -1), [last[0], ...[1, 2, 3, 4].map(() => (Number(prev[4]) * 0.95).toFixed(2)), last[5], last[6]].join(",")].join("\n");
+  win().fetch = async (url) => (String(url).endsWith("/index/TAIEX.csv") ? new (win().Response)(hit, { status: 200 }) : base(url));
+  (await mod("data.js")).clearCache();
+  await go("#/overview");
+  await ovReady();
+  await waitFor(() => $(".move-day"), "大波動日一句話", 20000);
+  const t = $(".move-day").textContent;
+  ok(t.startsWith(`加權 ${slash(LAST).slice(5)} 收盤 −5.00%。你定投的兩檔：009816 `) && t.includes("市值合計約") && t.endsWith(`資料到 ${slash(LAST).slice(5)} 收盤。`), t);
+  ok($(".move-day").compareDocumentPosition($(".lead")) & Node.DOCUMENT_POSITION_FOLLOWING, "要在今日結論上方");
+  noHScroll();
+  // 平常日（假資料的加權漲跌不到 3%）：沒有這一句
+  await load("#/overview", 1280);
+  await ovReady();
+  await idle();
+  eq($$(".move-day").length, 0);
+});
+
+await atest("D4 定投預填：總覽定投卡（本月未達標）有「記 009816」「記 00981A」，連到 #/record?code=…，路由認得 ? 參數、記帳頁選好那一檔", async () => {
+  await load("#/overview", 1280);
+  await ovReady();
+  await waitFor(() => $$("#dca .dca-rec a").length === 2, "定投卡的兩顆記帳連結", 20000);
+  const links = $$("#dca .dca-rec a");
+  eq(links.map((a) => [a.textContent, a.getAttribute("href")]), [["記 009816", "#/record?code=009816"], ["記 00981A", "#/record?code=00981A"]]);
+  ok(links.every((a) => new URL(a.href).hash.split("?")[1].split("&").length === 1), "網址只帶代號一個參數");
+  links[1].click();
+  await waitFor(() => win().location.hash === "#/record?code=00981A" && $$("#view select").some((s) => s.value === "00981A"), "記帳頁預填 00981A", 30000);
+  ok($$("#view h2").some((h) => h.textContent === "記一筆成交"), "記帳頁沒畫出來");
+  eq($$("#view input[type=radio]").find((r) => r.value === "買進")?.checked, true);
+  eq($$("#view form input[type=number]").map((i) => i.value).filter(Boolean), []); // 股數、價格、價金、手續費都空
+});
+
+await atest("隱藏金額：頂列眼睛鈕與設定開關同步；開了以後總覽、持倉、資產、記帳、試算頁的金額與股數都是「＊＊＊＊」（百分比還在）；關掉恢復；重新載入維持", async () => {
+  const MASK = "＊＊＊＊";
+  const KEY = "amountsHidden";
+  const saved = localStorage.getItem(KEY);
+  // 看得到的字、讀屏的字與屬性（aria-label、title）裡還有沒有金額（NT$／US$ 接數字）或股數（數字接「股」）。
+  // 一個文字節點一個文字節點看（相鄰節點接起來會變成「…50」＋「股價」）；「每股 US$」是行情資料的配息，不是帳本的金額
+  const LEAK = /(?<!每股 )(?:NT|US)\$\s?-?\d[\d,.]*|\d[\d,]*(?:\.\d+)?\s*股(?!票|價)/g;
+  const leaks = () => {
+    const root = $("#view");
+    const texts = [...$$("*", root).flatMap((n) => [n.getAttribute("aria-label"), n.getAttribute("title")])];
+    const walker = doc().createTreeWalker(root, 4); // NodeFilter.SHOW_TEXT
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n.textContent);
+    return texts.filter(Boolean).flatMap((t) => t.match(LEAK) || []);
+  };
+  try {
+    localStorage.removeItem(KEY);
+    await load("#/overview", 1280);
+    await ovReady();
+    const btn = () => $("#hide-btn");
+    eq([btn().getAttribute("aria-pressed"), btn().getAttribute("aria-label"), doc().documentElement.hasAttribute("data-hide-amounts")], ["false", "隱藏金額", false]);
+    const box = btn().getBoundingClientRect();
+    ok(box.width >= 44 && box.height >= 44, `按鈕太小 ${box.width}×${box.height}`);
+    ok($("#hide-desc").textContent.includes("不是加密"), "按鈕要說明只遮住畫面");
+    ok(leaks().length > 0 && !$("#view").textContent.includes(MASK), "沒開的時候總覽應該看得到金額");
+    // 鍵盤可以操作：焦點在鈕上按 Enter／空白鍵＝點一下（button 的原生行為）；有焦點框
+    btn().focus();
+    ok(doc().activeElement === btn(), "按鈕要能拿到焦點");
+    btn().click();
+    await waitFor(() => btn().getAttribute("aria-pressed") === "true" && $("#view").textContent.includes(MASK), "開啟隱藏金額", 20000);
+    await ovReady();
+    await idle();
+    eq([btn().getAttribute("aria-label"), doc().documentElement.hasAttribute("data-hide-amounts"), localStorage.getItem(KEY)], ["顯示金額", true, "1"]);
+    eq([$("#set-hide").getAttribute("aria-checked"), $("#announce").textContent], ["true", "已隱藏畫面上的金額"]);
+    eq(leaks(), []);
+    ok(/\d%/.test($("#view").textContent), "百分比不遮");
+    noHScroll();
+    // 其他頁
+    for (const hash of ["#/holdings", "#/assets", "#/record", "#/calc"]) {
+      await go(hash);
+      await idle(300);
+      eq(leaks(), [], `${hash} 還看得到金額或股數`);
+      ok($("#view").textContent.includes(MASK) || hash === "#/record", `${hash} 沒有遮字`);
+    }
+    // 設定裡的開關跟頂列鈕同步：在設定關掉，頂列鈕跟著放開，畫面回來
+    await go("#/overview");
+    await ovReady();
+    $("#set-hide").click();
+    await waitFor(() => btn().getAttribute("aria-pressed") === "false" && leaks().length > 0, "從設定關掉隱藏金額", 20000);
+    eq([$("#set-hide").getAttribute("aria-checked"), localStorage.getItem(KEY) === "1", $("#announce").textContent], ["false", false, "已顯示金額"]);
+    // 開著重新載入：一進來就是遮住的
+    btn().click();
+    await waitFor(() => btn().getAttribute("aria-pressed") === "true", "再開一次", 20000);
+    await load("#/overview", 1280);
+    await ovReady();
+    eq([$("#hide-btn").getAttribute("aria-pressed"), doc().documentElement.hasAttribute("data-hide-amounts")], ["true", true]);
+    eq(leaks(), []);
+    ok($("#view").textContent.includes(MASK), "重新載入後沒有遮字");
+  } finally {
+    if (saved == null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, saved);
+  }
+});
+
+await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列、今日結論、持倉頁都寫「台股收盤價到 MM/DD，今天收盤明早更新」；燈號不變", async () => {
+  const note = `台股收盤價到 ${LAST.slice(5).replace("-", "/")}，今天收盤明早更新`;
+  const live = `盤中，價格為 ${LAST.slice(5).replace("-", "/")} 收盤`;
+  // 頂列只在網站啟動與按「重新讀取」時算，而啟動時用的是跑測試當下的真實時間（那時還沒換假時間）。
+  // 換完假時間要重新讀取一次，頂列才是照假時間算的；不然這題會隨幾點跑而通過或失敗
+  const topAt = async (iso) => {
+    fakeToday(iso);
+    const btn = $("#status-reload");
+    await waitFor(() => btn.getAttribute("aria-disabled") !== "true", "可以重新讀取", 25000);
+    btn.click();
+    await waitFor(() => btn.getAttribute("aria-disabled") !== "true", "重新讀取結束", 25000);
+    await settle();
+    return $(".tb-lag")?.textContent ?? null;
+  };
+  await load("#/calc", 1280);
+  await go("#/overview");
+  await ovReady();
+  eq(await topAt("2026-12-01T00:30:00Z"), null, "頂列：早上 8:30 不該寫");
+  eq(await topAt("2026-12-01T02:30:00Z"), live, "頂列：盤中 10:30");
+  eq(await topAt("2026-12-01T07:00:00Z"), note, "頂列：台北週二 15:00，LAST（週一）的收盤是最新的，今天的還沒進來");
+  // 正式情境 12/16（週三）：12/15 收盤已進、12/16 收盤未進。三個時段的句子，而且 12/15 的資料日算正常（燈號不變）
+  const { expectedDates, twLagNote, byDate } = await mod("status.js");
+  const at = (hm) => expectedDates(null, new Date(`2026-12-16T${hm}:00+08:00`));
+  eq(["08:30", "09:00", "12:32", "13:29", "13:30", "15:00"].map((t) => twLagNote(at(t), "2026-12-15")),
+    [null, "盤中，價格為 12/15 收盤", "盤中，價格為 12/15 收盤", "盤中，價格為 12/15 收盤", "台股收盤價到 12/15，今天收盤明早更新", "台股收盤價到 12/15，今天收盤明早更新"]);
+  eq([byDate("2026-12-15", at("12:32").tw), byDate("2026-12-15", at("15:00").tw), byDate("2026-12-14", at("12:32").tw)], ["ok", "ok", "stale"]);
+  // 今日結論的標籤：資料正常才加；固定資料的其他項目（晨報）是沿用，不加（免得像是台股的問題）
+  const { dataLead } = await mod("pages/home_v2.js");
+  eq([dataLead("ok", note), dataLead("closed", note), dataLead("stale", note), dataLead("fail", note), dataLead("ok", null)],
+    [`資料正常（${note}）`, `資料正常（${note}）`, "部分資料沿用", "部分資料讀不到", "資料正常"]);
+  await waitFor(() => $(".lead .lead-list li"), "今日結論", 20000);
+  await go("#/holdings");
+  await waitFor(() => $("#view .tw-lag"), "持倉頁的說明", 20000);
+  eq($("#view .tw-lag").textContent, note);
+  // 盤中（週二 10:30）、沒有富果：價格是前一天的收盤
+  await load("#/calc", 1280);
+  fakeToday("2026-12-01T02:30:00Z");
+  await go("#/holdings");
+  await waitFor(() => $("#view .tw-lag"), "盤中的說明", 20000);
+  eq($("#view .tw-lag").textContent, `盤中，價格為 ${LAST.slice(5).replace("-", "/")} 收盤`);
+  // 9 點前：不寫
+  await load("#/calc", 1280);
+  fakeToday("2026-12-01T00:30:00Z");
+  await go("#/holdings");
+  await waitFor(() => $("#view .hero-label"), "持倉頁", 20000);
+  await idle();
+  eq($$(".tw-lag").length, 0, "早上 8:30 不該寫");
+});
+
+await atest("U04：還差多少寫成「還差 NT$2,700 達標（定投 3,000 的 9 成）」，門檻數字不變", async () => {
+  await load("#/overview", 1280);
+  await ovReady();
+  const { shortfallText } = await mod("pages/home_v2.js");
+  eq(shortfallText({ investedMin: 2700, invested: 0, deposit: 3000 }), "還差 NT$2,700 達標（定投 3,000 的 9 成）");
+  eq(shortfallText({ investedMin: 4500, invested: 1000, deposit: 5000 }), "還差 NT$3,500 達標（定投 5,000 的 9 成）");
+  await waitFor(() => $("#dca .label"), "本月定投卡", 20000);
+  const t = $("#dca .label").textContent;
+  if (t.includes("還差")) ok(/還差 NT\$[\d,]+ 達標（定投 [\d,]+ 的 9 成）/.test(t), `本月定投卡：${t}`);
+  await waitFor(() => $(".lead .lead-list li:nth-child(2)"), "今日結論", 20000);
+  const l = $(".lead .lead-list li:nth-child(2)").textContent;
+  if (l.includes("還差")) ok(/月還差 NT\$[\d,]+ 達標（定投 [\d,]+ 的 9 成）/.test(l), `今日結論：${l}`);
+});
+
+await atest("U09：K 線同一天同方向的成交合成一個箭頭，寫總股數與加權平均價；買賣、不同日不合併", async () => {
+  const { mergeTrades, markText } = await mod("pages/charts_draw.js");
+  const t = (date, side, shares, price) => ({ date, side, shares, price });
+  const m = mergeTrades([t("2026-11-10", "買進", 100, 10), t("2026-11-10", "買進", 300, 12), t("2026-11-10", "賣出", 50, 13), t("2026-11-11", "買進", 20, 9), t("2026-11-10", "買進", 100, null)]);
+  eq(m.map((x) => [x.date, x.side, x.shares, x.avg]), [["2026-11-10", "買", 500, 11.5], ["2026-11-10", "賣", 50, 13], ["2026-11-11", "買", 20, 9]], "合併結果（沒有價格的那筆只算股數、不拉低均價）");
+  eq(m.map(markText), ["買 500 股 @11.5", "賣 50 股 @13", "買 20 股 @9"]);
+  eq(markText({ side: "買", shares: 1000, avg: 10.123456 }), "買 1,000 股 @10.12");
+  eq(markText({ side: "買", shares: 5, avg: null }), "買 5 股");
+});
+
+await atest("U10：已實現卡每筆賣出——損益、成本、賣出拿回有 NT$，百分比一位小數，首次買進不是今年的寫年份", async () => {
+  const { realizedView } = await mod("pages/holdings.js");
+  const F = await mod("fmt.js");
+  const thisYear = F.taipeiToday().slice(0, 4), lastYear = String(Number(thisYear) - 1);
+  const rows = [
+    { code: "00679B", market: "tw", date: `${thisYear}-03-05`, since: `${lastYear}-12-30`, days: 65, shares: 100, cost: 3000, proceeds: 2985, pnl: -15, pct: -0.5, est: false, ref: false },
+    { code: "00735", market: "tw", date: `${thisYear}-03-06`, since: `${thisYear}-01-15`, days: 50, shares: 40, cost: 4000.4, proceeds: 4190.9, pnl: 190.5, pct: 4.7625, est: true, ref: false }];
+  const node = realizedView({ rows, errors: [], total: 175.5, pct: 4.8 }, []);
+  const cards = [...node.querySelectorAll(".scard")];
+  eq(cards.length, 2);
+  const t0 = cards[0].textContent, t1 = cards[1].textContent;
+  ok(t0.includes("−NT$15（−0.5%）") || t0.includes(`${F.signed(-15, F.twd)}（${F.pct(-0.5)}）`), `損益：${t0}`);
+  ok(t0.includes("NT$3,000") && t0.includes("NT$2,985"), `成本與賣出拿回：${t0}`);
+  ok(t0.includes(`${lastYear}/12/30・65 天`), `去年買進要寫年份：${t0}`);
+  ok(t1.includes("01/15・50 天") && !t1.includes(`${thisYear}/01/15`), `今年買進不寫年份：${t1}`);
+  ok(t1.includes(`${F.signed(190.5, F.twd)}（${F.pct(4.7625)}）`) && !t1.includes("4.76"), `百分比一位小數：${t1}`);
+  ok(t1.includes("NT$4,000（估）") && t1.includes("NT$4,191（估）"), `（估）接在 NT$ 金額後面：${t1}`);
+});
+
+await atest("U11：持倉頁叫「持股成本」、走勢圖叫「累計淨投入」，兩邊都說明差別；畫面上不再用舊名稱", async () => {
+  await load("#/holdings", 1280);
+  await waitFor(() => $("#view .hero-day"), "持倉合計", 20000);
+  ok($("#view .hero-day").textContent.startsWith("持股成本"), $("#view .hero-day").textContent);
+  const how = $$("#view details").find((d) => d.textContent.includes("怎麼算：損益與匯差"));
+  ok(how?.textContent.includes("累計淨投入") && how.textContent.includes("差約等於已實現損益"), "持倉頁沒有說明兩個數字的差別");
+  for (const hash of ["#/overview", "#/assets"]) {
+    await load(hash, 1280);
+    await waitFor(() => $$("#view table th").some((h) => h.textContent === "累計淨投入"), `${hash} 的走勢表`, 30000);
+    const old = "投入" + "成本";
+    ok(!$("#view").textContent.includes(old), `${hash} 還有舊名稱`);
+    ok($$("#view th").some((h) => h.textContent === "市值減累計淨投入"), `${hash} 差額欄名稱`);
+    ok($("#view").textContent.includes("持股成本"), `${hash} 沒有說明和「持股成本」的差別`);
+  }
+});
+
+await atest("XIRR：投資未滿 1 年時，總覽、資產頁的 XIRR（試算頁在 calc.html） 數字旁都寫「未滿 1 年，僅供參考」；滿 1 年就不寫", async () => {
+  const { perf } = await money();
+  const P = await mod("perf.js");
+  eq([P.xirrShort({ years: 0.99 }), P.xirrShort({ years: 1 }), P.XIRR_SHORT], [true, false, "未滿 1 年，僅供參考"]);
+  ok(Number.isFinite(perf.xirr), "固定資料沒有 XIRR，這題驗不到");
+  const under1 = perf.years < 1;
+  for (const [hash, label] of [["#/overview", "XIRR（首筆起、年化）"], ["#/assets", "XIRR（首筆起、年化）"]]) {
+    await load(hash, 1280);
+    const near = () => { const t = $("#view").textContent, i = t.indexOf(label); return i < 0 ? null : t.slice(i, i + label.length + 30); };
+    await waitFor(near, `${hash} 的 XIRR`, 30000);
+    eq(near().includes("未滿 1 年，僅供參考"), under1, `${hash}「${near()}」`);
   }
 });
 

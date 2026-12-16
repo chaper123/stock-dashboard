@@ -9,12 +9,45 @@ const NF0 = nf(0), NF2 = nf(2);
 
 export const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
+// ── 隱藏金額（只遮住畫面上的金額，不是加密）──────────────────────────
+// 帳本推出來的金額與股數一律在這裡遮：twd／usd／amt／shares 與各頁的萬、億簡寫都過 mask()。
+// 百分比、每股價格、指數、日期、市場數字不遮。狀態存在 localStorage，模組載入時（還沒畫任何東西）就讀好，所以重新整理不會閃一下。
+export const MASK = "＊＊＊＊";
+const HIDE_KEY = "amountsHidden";
+let hidden = false;
+try {
+  hidden = localStorage.getItem(HIDE_KEY) === "1";
+} catch { /* 讀不到就當沒開 */ }
+const paintHidden = () => document.documentElement?.toggleAttribute("data-hide-amounts", hidden);
+paintHidden();
+export const amountsHidden = () => hidden;
+// 切換後送出 "amounts-visibility"：app.js 接到會把目前這頁重畫（不重新讀資料）
+export function setAmountsHidden(on) {
+  on = !!on;
+  if (on === hidden) return;
+  hidden = on;
+  try {
+    if (on) localStorage.setItem(HIDE_KEY, "1");
+    else localStorage.setItem(HIDE_KEY, "0");
+  } catch { /* 存不進去就只這次有效 */ }
+  paintHidden();
+  document.dispatchEvent(new Event("amounts-visibility"));
+}
+// 數字 → 遮字；不是有限數字（讀不到）照原樣寫「—」，不要用遮字假裝有值
+export const mask = (v, text) => (hidden && isNum(v) ? MASK : text);
+// 句子裡夾的「N 元」「NT$N」（晨報「對你」那種寫好的字）：整數金額遮掉；有小數的是每股價格，不遮
+export const maskYuan = (text) => (hidden ? String(text ?? "").replace(/NT\$\s*[\d,.]+|(?<![\d.])\d[\d,]*\s*[萬億]?\s*元/g, MASK) : text);
+
 // 進位後是 0 的負數不寫成「-0」（Math.round 與 NumberFormat 都會留下負號）
 export function twd(v) {
-  return isNum(v) ? `NT$${NF0.format(Math.round(v) || 0)}` : "—";
+  return isNum(v) ? mask(v, `NT$${NF0.format(Math.round(v) || 0)}`) : "—";
 }
 export function usd(v) {
-  return isNum(v) ? `US$${NF2.format(Math.abs(v) < 0.005 ? 0 : v)}` : "—";
+  return isNum(v) ? mask(v, `US$${NF2.format(Math.abs(v) < 0.005 ? 0 : v)}`) : "—";
+}
+// 沒有單位符號的金額（元）；跟 int 一樣，只是會被遮。張數、點數、人數這類不是金額的照用 int
+export function amt(v) {
+  return isNum(v) ? mask(v, NF0.format(Math.round(v) || 0)) : "—";
 }
 export function int(v) {
   return isNum(v) ? NF0.format(Math.round(v) || 0) : "—";
@@ -29,11 +62,11 @@ export function price(v) {
 export const slashDates = (s) => String(s ?? "").replace(/(\d{4})-(\d{2})-(\d{2})/g, "$1/$2/$3");
 export function shares(v) {
   if (!isNum(v)) return "—";
-  return Number.isInteger(v) ? NF0.format(v) : String(v);
+  return mask(v, Number.isInteger(v) ? NF0.format(v) : String(v));
 }
 // 平盤（DESIGN 4.3 F）：帶正負號的數字，顯示出來是 0 就一律寫「+0」（小數位照各處原本的格式），原值是負的、進位後是 0 的也一樣；
 // 顏色用中性的 .flat。「是不是 0」看格式化後的字裡有沒有 1～9，不看原值。
-const showsZero = (text) => !/[1-9]/.test(text);
+const showsZero = (text) => !/[1-9＊]/.test(text); // 遮住的金額看不出是不是 0，照原值的正負寫號
 // body 是絕對值格式化好的字
 const withSign = (v, body) => `${v < 0 && !showsZero(body) ? "−" : "+"}${body}`;
 export function pct(v, d = 1, sign = true) {
