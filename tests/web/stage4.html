@@ -1556,12 +1556,30 @@ await atest("隱藏金額：頂列眼睛鈕與設定開關同步；開了以後�
 
 await atest("U03：收盤後、台股資料停在前一個交易日 → 頂列、今日結論、持倉頁都寫「台股收盤價到 MM/DD，今天收盤明早更新」；燈號不變", async () => {
   const note = `台股收盤價到 ${LAST.slice(5).replace("-", "/")}，今天收盤明早更新`;
+  const live = `盤中，價格為 ${LAST.slice(5).replace("-", "/")} 收盤`;
+  // 頂列只在網站啟動與按「重新讀取」時算，而啟動時用的是跑測試當下的真實時間（那時還沒換假時間）。
+  // 換完假時間要重新讀取一次，頂列才是照假時間算的；不然這題會隨幾點跑而通過或失敗
+  const topAt = async (iso) => {
+    fakeToday(iso);
+    const btn = $("#status-reload");
+    await waitFor(() => btn.getAttribute("aria-disabled") !== "true", "可以重新讀取", 25000);
+    btn.click();
+    await waitFor(() => btn.getAttribute("aria-disabled") !== "true", "重新讀取結束", 25000);
+    await settle();
+    return $(".tb-lag")?.textContent ?? null;
+  };
   await load("#/calc", 1280);
-  fakeToday("2026-12-01T07:00:00Z"); // 台北週二 15:00：LAST（週一）的收盤是最新的，今天的還沒進來
   await go("#/overview");
   await ovReady();
-  await waitFor(() => $(".tb-lag"), "頂列的說明", 20000);
-  eq($(".tb-lag").textContent, note);
+  eq(await topAt("2026-12-01T00:30:00Z"), null, "頂列：早上 8:30 不該寫");
+  eq(await topAt("2026-12-01T02:30:00Z"), live, "頂列：盤中 10:30");
+  eq(await topAt("2026-12-01T07:00:00Z"), note, "頂列：台北週二 15:00，LAST（週一）的收盤是最新的，今天的還沒進來");
+  // 正式情境 12/16（週三）：12/15 收盤已進、12/16 收盤未進。三個時段的句子，而且 12/15 的資料日算正常（燈號不變）
+  const { expectedDates, twLagNote, byDate } = await mod("status.js");
+  const at = (hm) => expectedDates(null, new Date(`2026-12-16T${hm}:00+08:00`));
+  eq(["08:30", "09:00", "12:32", "13:29", "13:30", "15:00"].map((t) => twLagNote(at(t), "2026-12-15")),
+    [null, "盤中，價格為 12/15 收盤", "盤中，價格為 12/15 收盤", "盤中，價格為 12/15 收盤", "台股收盤價到 12/15，今天收盤明早更新", "台股收盤價到 12/15，今天收盤明早更新"]);
+  eq([byDate("2026-12-15", at("12:32").tw), byDate("2026-12-15", at("15:00").tw), byDate("2026-12-14", at("12:32").tw)], ["ok", "ok", "stale"]);
   // 今日結論的標籤：資料正常才加；固定資料的其他項目（晨報）是沿用，不加（免得像是台股的問題）
   const { dataLead } = await mod("pages/home_v2.js");
   eq([dataLead("ok", note), dataLead("closed", note), dataLead("stale", note), dataLead("fail", note), dataLead("ok", null)],
