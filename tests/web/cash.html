@@ -209,16 +209,18 @@ test("定投金額中途改過（累計不等於月數 × 本月金額）：depo
 });
 
 // ── 下一次入金日與金額 ──
-test("11/13 之後下一次入金日是 12/06；金額用「定投金額」分頁那個月的設定", () => {
+test("11/13 之後下一次入金日是 12/07（12/06 週日順延）；金額用「定投金額」分頁那個月的設定", () => {
   const dca = [{ ym: "2026-10", amount: 3000 }, { ym: "2026-12", amount: 4000 }];
-  eq(nextDeposit("2026-11-13", dca), { date: "2026-12-06", amount: 4000, known: true });
-  eq(nextDeposit("2026-11-13", [{ ym: "2026-10", amount: 3000 }]), { date: "2026-12-06", amount: 3000, known: true });
+  eq(nextDeposit("2026-11-13", dca), { date: "2026-12-07", amount: 4000, known: true });
+  eq(nextDeposit("2026-11-13", [{ ym: "2026-10", amount: 3000 }]), { date: "2026-12-07", amount: 3000, known: true });
 });
-test("入金日當天算今天；12 月 7 日之後是隔年 1 月 6 日", () => {
-  eq(nextDeposit("2026-12-06", null).date, "2026-12-06");
-  eq(nextDeposit("2026-12-07", null).date, "2027-01-06");
+test("入金日當天算今天；12 月 8 日之後是隔年 1 月 6 日；那天休市就再順延", () => {
+  eq(nextDeposit("2026-12-06", null).date, "2026-12-07");
+  eq(nextDeposit("2026-12-07", null).date, "2026-12-07");
+  eq(nextDeposit("2026-12-08", null).date, "2027-01-06");
+  eq(nextDeposit("2026-12-08", null, { tw_market: { closed: ["2027-01-06"] } }).date, "2027-01-07");
 });
-test("讀不到定投金額分頁：用計畫的 3,000，known 是 false", () => eq(nextDeposit("2026-11-13", null), { date: "2026-12-06", amount: 3000, known: false }));
+test("讀不到定投金額分頁：用計畫的 3,000，known 是 false", () => eq(nextDeposit("2026-11-13", null), { date: "2026-12-07", amount: 3000, known: false }));
 
 // ── loadSettings 與整條線（假帳本）──
 const cases = [];

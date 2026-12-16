@@ -8,7 +8,7 @@ import { ledgerSettings } from "./ledger_settings.js";
 import { clearPerformance } from "./perf.js";
 import { loadPortfolio } from "./portfolio.js";
 import { loadNewsView, newsWhen } from "./news.js";
-import { loadStatus, marketItem, newsKind, worst, oldestTwDate } from "./status.js";
+import { loadStatus, marketItem, newsKind, worst, oldestTwDate, twLagPhase } from "./status.js";
 import { IS_DEV } from "./config.js";
 import { el, shortDate, taipeiTime, amountsHidden, setAmountsHidden } from "./fmt.js";
 import { loading, errorBox } from "./ui.js";
@@ -365,8 +365,10 @@ function markData(k) {
 
 // 最近一次算的「最差的資料狀態」：總覽的今日結論列與資料狀態收合區用同一個結果
 let status = Promise.resolve("disabled");
+let statusPhase = null; // 頂列是在哪個時段算的（twLagPhase）
 export const latestStatus = () => status;
 function refreshStatus() {
+  statusPhase = twLagPhase();
   const running = topStatus(), token = topSeq;
   status = running.catch((e) => {
     if (token === topSeq) {
@@ -578,6 +580,10 @@ export function initShell(opts) {
 
   window.addEventListener("online", updateBanner);
   window.addEventListener("offline", updateBanner);
+  // 分頁一直開著：回到前景時如果跨過 09:00、13:30 或換了一天，頂列「收盤價到哪一天」那句要重算（用已經讀到的資料，不重讀）
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && twLagPhase() !== statusPhase) refreshStatus();
+  });
   document.addEventListener("data-settled", updateBanner);
 
   // 回到頂端：往下捲超過一個畫面才出現（手機不顯示，見 v2.css）

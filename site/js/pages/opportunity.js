@@ -2,7 +2,7 @@
 // 現在在哪（加權指數這一段回落到過哪些級距）→ 歷史上跌到同樣級距之後 → 三種做法並列 → 加碼試算 → 新標的候選（第二版，docs/OPPORTUNITY.md）。
 // 使用者 2026-11-11 決定：不設預備金、不照級距加碼；這頁不建議金額、不寫建議選哪一種，只描述已經發生的事。
 // 措辭只描述已發生的事（離高點多遠、到過哪個級距、歷史上之後怎樣），不寫成買進或賣出的訊號。
-import { loadIndex, loadDaily, loadSettings, loadCandidateUniverse, loadCandidateCloses, DataError } from "../data.js";
+import { loadIndex, loadDaily, loadSettings, loadCalendar, loadCandidateUniverse, loadCandidateCloses, DataError } from "../data.js";
 import { loadPortfolio } from "../portfolio.js";
 import { loadStatus, statusLine, worst, datasetKind } from "../status.js";
 import { nextDepositDate } from "../discipline.js";
@@ -155,8 +155,9 @@ async function approachesCard({ ep, reports }, signal) {
     panels.set(key, node);
     return node;
   };
+  const cal = await loadCalendar().catch(() => null); // 下次入金日遇假日順延要用
   const conservative = block("cons", "保守", "照規則不動", [
-    ["做法", `每月 ${D.depositDay} 日照 ${TARGET_TEXT} 定投，不另外加碼。下次入金 ${shortDate(nextDepositDate(taipeiToday()))}。`],
+    ["做法", `每月 ${D.depositDay} 日（遇假日順延）照 ${TARGET_TEXT} 定投，不另外加碼。下次入金 ${shortDate(nextDepositDate(taipeiToday(), cal))}。`],
     ["根據", "定投在跌的月份，同樣的錢會買到比較多股。10/29 的回測裡，等回檔或等止跌才買的規則，報酬和定期定額差不多或更差（docs/BACKTEST.md）。"],
     ["好處", "不用判斷時點，也不用另外準備錢。"],
     ["代價", `如果之後反彈，沒有多買。${hist12}。`],

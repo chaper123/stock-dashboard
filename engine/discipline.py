@@ -14,10 +14,11 @@
   --dca（選用）：帳本「定投金額」'定投金額'!A1:F 的 get_values 回傳；用「生效月份」「每月定投」。
           某個月的定投金額＝生效月份不晚於這個月的最後一列（比第一列早用第一列）；沒給或讀不到用 CONFIG 的 3,000
 規則（CONFIG）：
-  - 只算台股；核心 009816 80%、衛星 00981A 20%；每月 6 日入金（定投金額，預設 3,000）
+  - 只算台股；核心 009816 80%、衛星 00981A 20%；每月 6 日入金（定投金額，預設 3,000），6 日遇週六、週日或台股休市日
+    順延到下一個上班日（deposit_date，2026-12-16 使用者決定）；calendar.json 沒有或沒涵蓋那一年時只順延週末
   - 當月台股「買進」台幣金額合計 ≥ 定投金額的 9 成（3,000 → 2,700）算已投入；超過定投金額的部分是自主加碼
     （2026-11-05 使用者決定，和網站 site/js/discipline.js 相同）
-  - 檢查月 4 月與 10 月（各月 6 日）：偏離超過 5 個百分點時，當月入金全部補偏低的一檔
+  - 檢查月 4 月與 10 月（各月的入金日）：偏離超過 5 個百分點時，當月入金全部補偏低的一檔
   - 檢查月觸發後繼續補（docs/PIVOT.md 第 12 節，2026-11-17）：非檢查月 M，找最近一個在 M 之前的檢查月 C；C 的計畫日前一天
     收盤的偏離超過 5、C 到 M 前一個月每個月月底的偏離都超過 5 而且偏低的是同一檔、現在的偏離也超過 5 且偏低的還是那一檔，
     入金全部補那一檔（plan.continued＝true、plan.since＝C）；中途哪個月月底回到 ±5 內或換成另一檔偏低就停，等下次檢查月。
@@ -205,16 +206,30 @@ def last_trading_day(year, month, closed):
     return d
 
 
-def plan_day(year, month):
-    """推播當月計畫的日子：6 日；遇週末順延到下一個平日（新聞晨報只在平日執行）。"""
+def holiday_days(data):
+    """放假的平日：calendar.json 的台股休市日，扣掉「市場無交易，僅辦理結算交割作業」（那種日子銀行有上班、入金照常）。"""
+    c = read_json(pathlib.Path(data) / "calendar.json") or {}
+    tw = c.get("tw_market") or {}
+    settle_only = {e.get("date") for e in tw.get("entries") or [] if "結算交割" in str(e.get("name") or "")}
+    return set(tw.get("closed") or []) - settle_only
+
+
+def deposit_date(year, month, holidays=()):
+    """某月的入金日：6 日；遇週六、週日或假日（holiday_days）順延到下一個上班日。跟 site/js/discipline.js 的 depositDateFor 同一條規則。
+    holidays 沒有那一年的資料時只會順延週末。"""
     d = dt.date(year, month, CONFIG["deposit_day"])
-    while d.weekday() >= 5:
+    while d.weekday() >= 5 or d.isoformat() in holidays:
         d += dt.timedelta(days=1)
     return d
 
 
-def next_check(today):
-    days = [dt.date(y, m, CONFIG["deposit_day"]) for y in (today.year, today.year + 1) for m in CONFIG["check_months"]]
+def plan_day(year, month, holidays=()):
+    """推播當月計畫的日子，就是當月的入金日。"""
+    return deposit_date(year, month, holidays)
+
+
+def next_check(today, holidays=()):
+    days = [deposit_date(y, m, holidays) for y in (today.year, today.year + 1) for m in CONFIG["check_months"]]
     return min(d for d in days if d >= today)
 
 
@@ -270,14 +285,14 @@ def last_check_before(ym):
     return f"{cy}-{cm:02d}"
 
 
-def continued_since(ym, under, hold, tr, hist, closed, warnings):
+def continued_since(ym, under, hold, tr, hist, closed, warnings, holidays=()):
     """非檢查月 ym 要不要繼續補（docs/PIVOT.md 第 12 節）。回傳 (C 的 YYYY-MM, C 檢查時的偏離) 或 None。
     現在的偏離已經超過門檻、偏低的是 under 才會呼叫。缺資料時加警告、回傳 None。"""
     c = last_check_before(ym)
     if c < CONFIG["first_check"]:    # 轉型前的檢查月不算觸發，不用算也不警告
         return None
     cy, cm = int(c[:4]), int(c[5:])
-    dev_c = deviation_on(plan_day(cy, cm) - dt.timedelta(days=1), hold, tr, hist)   # 當月入金之前
+    dev_c = deviation_on(plan_day(cy, cm, holidays) - dt.timedelta(days=1), hold, tr, hist)   # 當月入金之前
     if dev_c is None:
         warnings.append("算不出之前的偏離，照 80／20")
         return None
@@ -311,8 +326,9 @@ def streak(tr, today, invested_now, month_over, dca=None):
     return len(months), months
 
 
-def compute(holdings_obj, trades_obj, today, px, closed, dca_obj=None, hist=None):
-    """hist：{代號: [(日期, 收盤)]}（history() 的回傳）。不給就不判斷「檢查後繼續補足」，非檢查月一律照 80／20。"""
+def compute(holdings_obj, trades_obj, today, px, closed, dca_obj=None, hist=None, holidays=()):
+    """holidays：holiday_days() 的回傳，算入金日與檢查日用；不給就只順延週末。
+    hist：{代號: [(日期, 收盤)]}（history() 的回傳）。不給就不判斷「檢查後繼續補足」，非檢查月一律照 80／20。"""
     ym = today.strftime("%Y-%m")
     tr = trades(trades_obj)
     dca = dca_list(dca_obj)
@@ -339,7 +355,7 @@ def compute(holdings_obj, trades_obj, today, px, closed, dca_obj=None, hist=None
     under = (sat if dev > 0 else core) if dev else None
     check_month = today.month in CONFIG["check_months"]
     normal = {core: round(monthly * CONFIG["target_pct"][core] / 100), sat: round(monthly * CONFIG["target_pct"][sat] / 100)}
-    cont = continued_since(ym, under, hold, tr, hist, closed, warnings) if hist is not None and needs and not check_month else None
+    cont = continued_since(ym, under, hold, tr, hist, closed, warnings, holidays) if hist is not None and needs and not check_month else None
     if needs and check_month:
         plan = {"mode": "rebalance", "amounts": {c: (monthly if c == under else 0) for c in CODES},
                 "continued": False, "since": None,
@@ -352,12 +368,13 @@ def compute(holdings_obj, trades_obj, today, px, closed, dca_obj=None, hist=None
     else:
         note = "照 80／20"
         if needs:
-            note += f"；偏離 {dev:+.2f} 個百分點已超過 {CONFIG['threshold_pp']}，但不在檢查月（下次 {next_check(today)} 再補）"
+            note += f"；偏離 {dev:+.2f} 個百分點已超過 {CONFIG['threshold_pp']}，但不在檢查月（下次 {next_check(today, holidays)} 再補）"
         plan = {"mode": "normal", "amounts": normal, "continued": False, "since": None, "note": note}
     bought = {c: round(sum(t["twd"] for t in buys if t["code"] == c)) for c in CODES}
     remaining = {c: max(0, plan["amounts"][c] - bought[c]) for c in CODES}
     last_td = last_trading_day(today.year, today.month, closed)
-    pday = plan_day(today.year, today.month)
+    pday = plan_day(today.year, today.month, holidays)
+    dday = deposit_date(today.year, today.month, holidays)
     month_over = today > last_td
     n, months = streak(tr, today, is_invested, month_over, dca)
     if dca_obj is None:
@@ -379,10 +396,10 @@ def compute(holdings_obj, trades_obj, today, px, closed, dca_obj=None, hist=None
         "holdings": pos, "total_value": total, "ratio_pct": ratio, "target_pct": CONFIG["target_pct"],
         "deviation_pp": dev, "threshold_pp": CONFIG["threshold_pp"], "needs_rebalance": needs, "underweight": under,
         "is_check_month": check_month, "plan": plan, "remaining_plan": remaining,
-        "next_check": next_check(today).isoformat(),
+        "next_check": next_check(today, holidays).isoformat(),
         "streak_months": n, "streak_list": months,
-        "deposit_day": dt.date(today.year, today.month, CONFIG["deposit_day"]).isoformat(),
-        "is_deposit_day": today.day == CONFIG["deposit_day"],
+        "deposit_day": dday.isoformat(),
+        "is_deposit_day": today == dday,
         "plan_day": pday.isoformat(), "is_plan_day": today == pday,
         "last_trading_day": last_td.isoformat(), "is_last_trading_day": today == last_td,
         "is_trading_day": today.weekday() < 5 and today.isoformat() not in closed,
@@ -437,7 +454,7 @@ def main(argv=None):
     # --dca 給了但檔案讀不到（帳本讀取失敗）時當成空表：用預設金額並在 warnings 註明
     dca_obj = (read_json(a.dca) or {}) if a.dca else None
     o = compute(read_json(a.holdings), read_json(a.trades), today, prices(a.data, today), closed_days(a.data), dca_obj,
-                history(a.data))
+                history(a.data), holiday_days(a.data))
     sys.stdout.reconfigure(encoding="utf-8")
     text = json.dumps(o, ensure_ascii=False)
     if a.out:

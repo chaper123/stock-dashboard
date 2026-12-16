@@ -3,8 +3,7 @@
 // 與 loadIncome() 的結果（帳本「其他入帳」：配息與手續費折抵，docs/OTHER_INCOME.md）。
 // 讀不到的項目不補 0：那一項回傳 null、列在 missing，期末也不算。
 import { isNum, amt } from "./fmt.js";
-import { dcaFor, nextDepositDate, addMonth } from "./discipline.js";
-import { DISCIPLINE as D } from "./config.js";
+import { dcaFor, nextDepositDate, depositDateFor, addMonth } from "./discipline.js";
 
 // 金額都是數字相加；小數只留 2 位，免得 0.1 + 0.2 這類誤差冒出來。加 0 是把 -0 變成 0
 const round2 = (v) => Math.round(v * 100) / 100 + 0;
@@ -98,17 +97,17 @@ export function cashTable({ settings, trades, income }) {
   };
 }
 
-// 下一次入金日與金額：日期照每月 6 日入帳的規則（discipline.js），金額用「定投金額」分頁裡該月的設定；
+// 下一次入金日與金額：日期照「每月 6 日、遇假日順延」的規則（discipline.js 的 depositDateFor；cal 是 loadCalendar()），金額用「定投金額」分頁裡該月的設定；
 // 讀不到定投金額分頁（dca 是 null）時用 config 的計畫金額，known 是 false，畫面要註明
-export function nextDeposit(today, dca) {
-  const date = nextDepositDate(today);
+export function nextDeposit(today, dca, cal = null) {
+  const date = nextDepositDate(today, cal);
   return { date, amount: dcaFor(dca, date.slice(0, 7)), known: !!dca?.length };
 }
 
 // ── 總資產走勢（docs/ASSET_TREND.md）──
 // 基準日到最新台股交易日，每個交易日的「持倉市值 ＋ 可用資金」，加一條對照線（基準日的總資產 ＋ 到那天為止已入帳的入金）。
 // 純函式。股數從現在的持倉往回推（減掉那天之後的買進、加回賣出）；入金是基準日之後每個月一筆，日子取
-// 那個月 6 日和那個月第一筆「計入資金池」買進的日子比較早的（6 日前就先買的月份，照 6 日入金會有一天負的可用資金），金額跟著「定投金額」；
+// 那個月的入金日（6 日，遇假日順延）和那個月第一筆「計入資金池」買進的日子比較早的（入金日前就先買的月份，照入金日算會有一天負的可用資金），金額跟著「定投金額」；
 // 沒有收盤的日子用之前最近的一筆。任何一檔缺價或匯率，整張圖不畫（回傳 ok:false 與缺什麼），不用 0 補；
 // 可用資金排不出來（入金合計跟帳本不同、買賣讀不到金額、缺期初）時只畫持倉市值，hasCash:false 並寫明原因。
 // 資料落後時（交易、入金的日期比最後一個交易日還晚）當成發生在最後一個交易日，最後一天才等於帳本現在的持倉與可用資金。
@@ -131,8 +130,9 @@ const priceAt = (rows, dateOf, valueOf, d) => {
 
 // settings：loadSettings()；trades：loadTrades()；holdings：loadHoldings()；bars：{ 代號: loadDaily 的日線 }；
 // fxRows：loadFx()（沒有美股可以不給）；dca：loadDca()（null＝讀不到，用 config 的計畫金額）；
+// cal：loadCalendar()（null＝只順延週末）。
 // income：loadIncome()（null＝讀不到，可用資金排不出來；沒給＝還沒設定，當 0）。其他入帳在入帳日加進可用資金，入帳日不是交易日就算在下一個交易日
-export function assetTrend({ settings, trades, holdings, bars = {}, fxRows = null, dca = null, income }) {
+export function assetTrend({ settings, trades, holdings, bars = {}, fxRows = null, dca = null, income, cal = null }) {
   const s = settings || {};
   const fail = (missing) => ({ ok: false, missing });
   if (!s.basis) return fail(["基準日（帳本「設定」沒有這一列）"]);
@@ -179,13 +179,13 @@ export function assetTrend({ settings, trades, holdings, bars = {}, fxRows = nul
   else {
     for (let i = 1; i <= s.depositMonths; i++) {
       const ym = addMonth(s.basis.slice(0, 7), i);
-      const sixth = `${ym}-${String(D.depositDay).padStart(2, "0")}`;
+      const day = depositDateFor(ym, cal);
       const firstBuy = (trades || []).filter((t) => t.inPool && t.side === "買進" && t.date.startsWith(ym)).map((t) => t.date).sort()[0];
-      deposits.push({ date: firstBuy && firstBuy < sixth ? firstBuy : sixth, amount: dcaFor(dca, ym) });
+      deposits.push({ date: firstBuy && firstBuy < day ? firstBuy : day, amount: dcaFor(dca, ym) });
     }
     const sum = round2(deposits.reduce((a, x) => a + x.amount, 0));
     if (!isNum(s.depositTotal)) reasons.push("缺累計入金");
-    else if (sum !== s.depositTotal) reasons.push(`入金照每月 6 日與「定投金額」排出來合計 ${sum}，跟帳本的累計入金 ${s.depositTotal} 不相等`);
+    else if (sum !== s.depositTotal) reasons.push(`入金照每月 6 日（遇假日順延）與「定投金額」排出來合計 ${sum}，跟帳本的累計入金 ${s.depositTotal} 不相等`);
   }
   const hasCash = reasons.length === 0;
   const flow = new Array(n).fill(0), depFlow = new Array(n).fill(0);

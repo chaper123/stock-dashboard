@@ -1,6 +1,6 @@
 // 走勢圖與期間切換（docs/DESIGN.md 5.2、7.2）：總覽的主角卡與「組合對大盤」、資產頁共用。
 // 圖用 home_v2_charts.js 的 lineChart；期間起點一律用 assets.js 的 periodStart。所有期間在建圖時一次算好，按下去只換資料、不重算。
-import { loadSettings, loadTrades, loadHoldings, loadDaily, loadDca, loadFx, loadIncome } from "../data.js";
+import { loadSettings, loadTrades, loadHoldings, loadDaily, loadDca, loadFx, loadIncome, loadCalendar } from "../data.js";
 import { assetTrend } from "../cash.js";
 import { periodStart } from "../assets.js";
 import { el, shortDate, signed, twd, amountsHidden, MASK } from "../fmt.js";
@@ -71,7 +71,7 @@ export async function loadAssetTrend() {
     const bars = Object.fromEntries(need.map((x, i) => [x.code, loaded[i]]).filter(([, b]) => b));
     const fxRows = need.some((x) => x.market === "us") ? await loadFx().catch(() => null) : null;
     const unread = need.filter((x, i) => !loaded[i]).map((x) => `${x.code} 的日線`);
-    return { a: assetTrend({ settings, trades, holdings, bars, fxRows, dca, income }), unread };
+    return { a: assetTrend({ settings, trades, holdings, bars, fxRows, dca, income, cal: await loadCalendar().catch(() => null) }), unread };
   } catch (e) {
     return { a: null, unread: [], error: e.message || String(e) };
   }

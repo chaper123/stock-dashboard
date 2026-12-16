@@ -41,24 +41,38 @@ export function monthlyInvested(trades) {
   return by;
 }
 
-export function nextCheckDate(today) {
-  const y = Number(today.slice(0, 4));
-  return [y, y + 1].flatMap((yy) => D.checkMonths.map((m) => `${yy}-${pad(m)}-${pad(D.checkDay)}`)).sort().find((d) => d >= today);
-}
-
-export function nextDepositDate(today) {
-  const thisMonth = `${today.slice(0, 7)}-${pad(D.depositDay)}`;
-  return thisMonth >= today ? thisMonth : `${addMonth(today.slice(0, 7), 1)}-${pad(D.depositDay)}`;
-}
-
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 const dayMs = (iso) => Date.parse(`${iso}T00:00:00Z`);
-// 計畫日：6 日；遇週末順延到下一個平日（跟 engine/discipline.py 的 plan_day 一樣）
-export function planDay(ym) {
+
+// 放假的平日。cal 是 market-data 的 calendar.json（data.js 的 loadCalendar）：台股休市日裡，
+// 「市場無交易，僅辦理結算交割作業」（春節前那兩天）銀行有上班、入金照常，不算假日
+export function holidaysOf(cal) {
+  const tw = cal?.tw_market;
+  const settleOnly = new Set((tw?.entries || []).filter((e) => /結算交割/.test(e.name || "")).map((e) => e.date));
+  return new Set((tw?.closed || []).filter((day) => !settleOnly.has(day)));
+}
+// 某月（YYYY-MM）的入金日：6 日；遇週六、週日或台股休市日順延到下一個上班日（2026-12-16 使用者決定）。
+// 入金日、計畫日、4／10 月的檢查日都是這一天，跟 engine/discipline.py 的 deposit_date 同一條規則。
+// cal 讀不到（null）或沒涵蓋那一年（證交所 OpenAPI 只給今年，明年的公布後才收）時，只順延週末
+export function depositDateFor(ym, cal = null) {
+  const off = holidaysOf(cal);
   let t = dayMs(`${ym}-${pad(D.depositDay)}`);
-  while ([0, 6].includes(new Date(t).getUTCDay())) t += 86400000;
+  while ([0, 6].includes(new Date(t).getUTCDay()) || off.has(isoDay(t))) t += 86400000;
   return isoDay(t);
 }
+
+export function nextCheckDate(today, cal = null) {
+  const y = Number(today.slice(0, 4));
+  return [y, y + 1].flatMap((yy) => D.checkMonths.map((m) => depositDateFor(`${yy}-${pad(m)}`, cal))).sort().find((day) => day >= today);
+}
+
+export function nextDepositDate(today, cal = null) {
+  const thisMonth = depositDateFor(today.slice(0, 7), cal);
+  return thisMonth >= today ? thisMonth : depositDateFor(addMonth(today.slice(0, 7), 1), cal);
+}
+
+// 計畫日就是當月的入金日（跟 engine/discipline.py 的 plan_day 一樣）
+export const planDay = depositDateFor;
 // 月底：那個月最後一個平日（休市日沒有收盤，取不晚於它的最後收盤，結果跟 Python 用行事曆找最後交易日一樣）
 const monthEnd = (ym) => {
   const [y, m] = ym.split("-").map(Number);
@@ -107,7 +121,7 @@ const underOf = (dev) => (dev > 0 ? D.satellite : D.core);
 function continuedSince(ym, under, ctx) {
   const c = lastCheckBefore(ym);
   if (c < D.firstCheck) return null; // 轉型前的檢查月不算觸發，不用算也不警告
-  const devC = deviationOn(isoDay(dayMs(planDay(c)) - 86400000), ctx); // 當月入金之前
+  const devC = deviationOn(isoDay(dayMs(planDay(c, ctx.cal)) - 86400000), ctx); // 當月入金之前
   if (devC == null) return { missing: true };
   if (Math.abs(devC) <= D.bandPts || underOf(devC) !== under) return null;
   for (let m = c; m !== ym; m = addMonth(m, 1)) {
@@ -120,7 +134,8 @@ function continuedSince(ym, under, ctx) {
 
 // positions：loadPortfolio().positions；trades：loadTrades()；today：台北 YYYY-MM-DD；dca：loadDca()（可以是 null）
 // bars：{ 代號: [{ time, close }] }，核心與衛星的日線（loadDaily）；不給就不判斷「檢查後繼續補足」（只要連續月數的呼叫方可以不給）
-export function discipline({ trades, positions, today, dca = null, bars = null }) {
+// cal：loadCalendar() 的結果，算入金日與檢查日用；不給或 null 就只順延週末
+export function discipline({ trades, positions, today, dca = null, bars = null, cal = null }) {
   const month = today.slice(0, 7);
   const inv = monthlyInvested(trades);
   const cur = inv.get(month) || { total: 0, byCode: {} };
@@ -151,7 +166,7 @@ export function discipline({ trades, positions, today, dca = null, bars = null }
   let cont = null;
   if (bars && over && !isCheck) {
     const shares = Object.fromEntries([D.core, D.satellite].map((c) => [c, positions.find((p) => p.code === c)?.shares ?? 0]));
-    cont = continuedSince(month, under, { shares, trades, bars });
+    cont = continuedSince(month, under, { shares, trades, bars, cal });
     if (cont?.missing) {
       warnings.push("算不出之前的偏離，照 80／20");
       cont = null;
@@ -167,12 +182,12 @@ export function discipline({ trades, positions, today, dca = null, bars = null }
       items: [[D.core, deposit * D.target[D.core]], [D.satellite, deposit * D.target[D.satellite]]] };
   }
 
-  const depositDate = `${month}-${pad(D.depositDay)}`;
+  const depositDate = depositDateFor(month, cal);
   const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
   return {
     month, invested: cur.total, byCode: cur.byCode, done: cur.total >= investedMin, streak, weights, plan,
     warnings, deposit, investedMin, dcaPart: Math.min(cur.total, deposit), extra: Math.max(0, cur.total - deposit),
     depositArrived: today >= depositDate, depositDate, daysLeft: lastDay - Number(today.slice(8, 10)),
-    nextCheck: nextCheckDate(today), nextDeposit: nextDepositDate(today),
+    nextCheck: nextCheckDate(today, cal), nextDeposit: nextDepositDate(today, cal),
   };
 }

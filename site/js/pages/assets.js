@@ -1,7 +1,7 @@
 // 資產（docs/ASSETS_PAGE.md、docs/DESIGN.md 10.1）：資產走勢、累計與每日損益、報酬率對比較標的、個股表現、現金與投入、配息、報酬日曆。
 // 實際紀錄，不是試算；試算在「試算」頁。數字都在瀏覽器用帳本與 market-data 算。
 // 整頁共用一組期間，切換鈕在最上面的「資產走勢」主卡裡；其他卡寫出目前的期間。圖用總覽那套自畫 SVG（不載入 lightweight-charts）。
-import { loadSettings, loadTrades, loadDca, loadIncome } from "../data.js";
+import { loadSettings, loadTrades, loadDca, loadIncome, loadCalendar } from "../data.js";
 import { cashTable, nextDeposit, depositNote } from "../cash.js";
 import { el, twd, int, isNum, shortDate, taipeiToday, amt, mask } from "../fmt.js";
 import { pageHeader, notice } from "../ui.js";
@@ -62,10 +62,11 @@ function legTable(rows, total, title, label = null) {
 
 async function cashCard({ signal }) {
   // 其他入帳讀不到傳 null（期末就先不算，不補 0）；分頁還沒接上時 loadIncome 回傳 { configured: false }，當成 0
-  const [settings, trades, dca, income] = await Promise.all([loadSettings(), loadTrades(), loadDca().catch(() => null), loadIncome().catch(() => null)]);
+  const [settings, trades, dca, income, cal] = await Promise.all([loadSettings(), loadTrades(), loadDca().catch(() => null), loadIncome().catch(() => null),
+    loadCalendar().catch(() => null)]);
   if (signal.aborted) return null;
   const c = cashTable({ settings, trades, income });
-  const next = nextDeposit(taipeiToday(), dca);
+  const next = nextDeposit(taipeiToday(), dca, cal);
 
   // 入金的說明：累計剛好等於「月數 × 每月入金」才寫成乘法，定投金額中途改過就不硬湊
   const inNote = c.depositMonths == null ? `已入金月數：${NOT_IN_LEDGER}`

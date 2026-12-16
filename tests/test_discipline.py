@@ -115,10 +115,67 @@ def test_month_end_on_weekend():
 def test_plan_day_and_deposit_day(data):
     assert dp.plan_day(2026, 12) == dt.date(2026, 12, 7)                  # 12/6 是週日
     assert dp.plan_day(2026, 11) == dt.date(2026, 11, 6)
+    o = run(data, LEDGER_HOLD, LEDGER_TRADES, "2026-12-06")               # 週日：還不是入金日
+    assert not o["is_plan_day"] and not o["is_deposit_day"] and o["deposit_day"] == "2026-12-07"
     o = run(data, LEDGER_HOLD, LEDGER_TRADES, "2026-12-07")
-    assert o["is_plan_day"] and not o["is_deposit_day"] and o["deposit_day"] == "2026-12-06"
+    assert o["is_plan_day"] and o["is_deposit_day"] and o["deposit_day"] == "2026-12-07"
     o = run(data, LEDGER_HOLD, LEDGER_TRADES, "2026-11-06")
     assert o["is_plan_day"] and o["is_deposit_day"]
+
+
+# 入金日遇假日順延（2026-12-16）。2026 年的休市日照 calendar.json；2027 年的是測試用的假休市日。和 tests/web/discipline.html 同一組案例
+CAL = {"tw_market": {
+    "closed": ["2026-02-12", "2026-02-13", "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-04-03",
+               "2026-04-06", "2026-10-09", "2026-12-25", "2027-01-06", "2027-02-04", "2027-02-05", "2027-02-08", "2027-02-09",
+               "2027-02-10"],
+    "entries": [{"date": "2026-02-12", "name": "市場無交易，僅辦理結算交割作業", "trading": False},
+                {"date": "2026-02-13", "name": "市場無交易，僅辦理結算交割作業", "trading": False},
+                {"date": "2026-04-06", "name": "兒童節及民族掃墓節", "trading": False}]}}
+
+
+@pytest.fixture
+def holidays(tmp_path):
+    (tmp_path / "calendar.json").write_text(json.dumps(CAL, ensure_ascii=False), encoding="utf-8")
+    return dp.holiday_days(tmp_path)
+
+
+def test_holiday_days_exclude_settlement_only(holidays, tmp_path):
+    assert "2026-04-06" in holidays and "2026-02-16" in holidays
+    assert "2026-02-12" not in holidays and "2026-02-13" not in holidays
+    assert {"2026-02-12", "2026-02-13"} <= dp.closed_days(tmp_path)       # 最後交易日仍然把它們當休市
+
+
+@pytest.mark.parametrize("ym,want", [((2026, 11), "2026-11-06"),          # 6 日是平日
+                                     ((2026, 12), "2026-12-07"),          # 週日
+                                     ((2027, 3), "2027-03-08"),           # 週六
+                                     ((2026, 4), "2026-04-07"),           # 6 日是休市日（補假）
+                                     ((2027, 1), "2027-01-07"),           # 跨年後的 6 日休市
+                                     ((2027, 2), "2027-02-11")])          # 春節連假
+def test_deposit_date(holidays, ym, want):
+    assert dp.deposit_date(*ym, holidays).isoformat() == want
+    assert dp.plan_day(*ym, holidays).isoformat() == want
+
+
+def test_deposit_date_without_calendar(tmp_path):
+    none = dp.holiday_days(tmp_path)                                      # 讀不到 calendar.json
+    assert none == set()
+    assert dp.deposit_date(2027, 2, none).isoformat() == "2027-02-08"     # 只順延週末
+    assert dp.deposit_date(2026, 4, none).isoformat() == "2026-04-06"
+
+
+@pytest.mark.parametrize("today,want", [("2026-04-06", "2026-04-07"), ("2026-04-07", "2026-04-07"), ("2026-04-08", "2026-10-06"),
+                                        ("2026-10-07", "2027-04-06")])
+def test_next_check_with_holidays(holidays, today, want):
+    assert dp.next_check(dt.date.fromisoformat(today), holidays).isoformat() == want
+
+
+def test_compute_uses_holidays(data, holidays):
+    t = {"values": [TRADE_HEAD]}
+    for today, is_day in (("2026-04-06", False), ("2026-04-07", True)):
+        d = dt.date.fromisoformat(today)
+        o = dp.compute(LEDGER_HOLD, t, d, dp.prices(data, d), dp.closed_days(data), holidays=holidays)
+        assert (o["deposit_day"], o["plan_day"], o["is_deposit_day"], o["is_plan_day"], o["next_check"]) == \
+            ("2026-04-07", "2026-04-07", is_day, is_day, "2026-04-07")
 
 
 @pytest.mark.parametrize("today,want", [("2026-04-06", "2026-04-06"), ("2026-07-01", "2026-10-06"),

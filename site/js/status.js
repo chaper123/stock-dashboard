@@ -57,6 +57,11 @@ const taipeiMinutes = (now) => taipeiHour(now) * 60 + Number(new Intl.DateTimeFo
 //   09:00～13:30 盤中、沒有富果盤中價：現在看到的價格是前一個交易日的收盤
 // date：這些台股價格裡最舊的資料日；沒有資料、今天休市、資料已經是今天的，都不用寫
 export const TW_CLOSE_MIN = 13 * 60 + 30;
+// 這句話只會在台北日期改變、跨過 09:00 或 13:30 時變：分頁回到前景時用它判斷頂列要不要重算
+export function twLagPhase(now = new Date()) {
+  const min = taipeiMinutes(now);
+  return `${taipeiDate(now)}|${min >= TW_CLOSE_MIN ? 2 : min >= READY_HOUR * 60 ? 1 : 0}`;
+}
 export function twLagNote(ex, date) {
   if (!date || !ex.twOpenToday || date.slice(0, 10) >= ex.today) return null;
   if (ex.minutes >= TW_CLOSE_MIN) return `台股收盤價到 ${shortDate(date)}，今天收盤明早更新`;
