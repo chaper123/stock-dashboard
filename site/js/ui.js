@@ -7,14 +7,16 @@ export const loading = (text = "讀取中…") => el("div", { class: "loading", 
 // 連不上、逾時：框裡寫哪個來源和原因；「可能離線…」和下一步寫成一行共用說明（整頁只有第一個框顯示，v2.css）
 const NETWORK = /^(連不上|連線逾時)/;
 const boxes = new WeakSet(); // errorBox 做出來的框（別的 .notice.err 不歸這裡管）
+// 沒設定帳本連線、公開的帳本也讀不到（data.js 的 needKey）：不是故障，各處一律寫這句、用中性樣式
+export const NEED_KEY = "需要帳本連線";
+export const needKey = (e) => e instanceof DataError && e.needKey === true;
+export const keyNotice = (what) => el("div", { class: "notice info need-key" }, el("strong", {}, NEED_KEY),
+  el("span", {}, `：連上帳本才看得到${what}。`), toSettings());
 const toSettings = () => el("button", { class: "btn small", type: "button", "data-open": "settings", "data-field": "ledger", "aria-haspopup": "dialog" }, "到設定");
 export function errorBox(err, retry) {
   const known = err instanceof DataError;
   // 沒有帳本連線、公開的帳本也讀不到：不是故障，不用紅框也不用重試
-  if (known && err.needKey) {
-    return el("div", { class: "notice info need-key" }, el("strong", {}, "需要帳本連線"),
-      el("span", {}, `：連上帳本才看得到${err.source}。`), toSettings());
-  }
+  if (needKey(err)) return keyNotice(err.source);
   const net = known && NETWORK.test(err.message);
   const reason = net ? err.message.replace("（可能離線或網路被擋）", "") : err.message || err; // 這句共用說明已經寫了
   // 整頁讀不到時好幾塊一起壞：只有第一個框是 alert，讀屏不會連念好幾遍

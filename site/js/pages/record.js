@@ -10,7 +10,7 @@ import { clearPerformance } from "../perf.js";
 import { loadPortfolio } from "../portfolio.js";
 import { dcaFor, minFor, monthlyInvested, addMonth, discipline } from "../discipline.js";
 import { el, twd, int, price, shares, taipeiToday, daysBetween, amt } from "../fmt.js";
-import { card, pageHeader, kv, notice, loading, openDialog, errorBox } from "../ui.js";
+import { card, pageHeader, kv, notice, loading, openDialog, errorBox, needKey, keyNotice } from "../ui.js";
 import { beginPage } from "../motion.js";
 import { section, endPage } from "./v2_parts.js";
 import { NAMES, TRACK, DISCIPLINE as D } from "../config.js";
@@ -473,7 +473,7 @@ async function tradeCard({ code: wanted = "" } = {}) {
 
   // ── 記錯了：沖銷最近的台股交易 ──
   function renderFix() {
-    if (!trades) return fixBox.replaceChildren(notice("warn", "讀不到交易紀錄，沒辦法列出可以沖銷的交易。"));
+    if (!trades) return fixBox.replaceChildren(needKey(tradesError) ? keyNotice("可以沖銷的交易") : notice("warn", "讀不到交易紀錄，沒辦法列出可以沖銷的交易。"));
     const blocked = !writeConfig() || !!loadPending();
     const list = trades.filter((t) => t.market === "tw" && t.row).sort((a, b) => b.row - a.row).slice(0, 10);
     if (!list.length) return fixBox.replaceChildren(el("p", { class: "small" }, "還沒有台股交易。"));

@@ -446,10 +446,10 @@ async function moreView() {
       sections, topicTable(topics),
       v.summaryRow && el("p", { class: "tiny" }, `晨報輸入狀態：${v.summaryRow.fact}`))
       // 來源名稱改寫成這塊的名字：不然跟頁面第一個框（讀不到儀表板「新聞」）一字不差，分不出是哪一塊
-      : errorBox(vR.e instanceof DataError ? new DataError("新聞晨報", vR.e.message) : vR.e, () => document.dispatchEvent(new Event("refresh-request"))),
+      : errorBox(vR.e instanceof DataError && !vR.e.needKey ? new DataError("新聞晨報", vR.e.message) : vR.e, () => document.dispatchEvent(new Event("refresh-request"))),
     card("情緒",
       el("div", { class: "sent-grid" },
-        sentimentBlock(fg, v, fgErr),
+        sentimentBlock(fg, v, fgErr, vR.e),
         el("div", { class: "sent-line" }, sentiment.join("・"),
           el("div", { class: "tiny" }, "情緒只當參考。")))),
   ];

@@ -6,7 +6,7 @@ import { loadDaily, loadTrades, DataError } from "../data.js";
 import { fugleQuote, fugleUsable, fugleClosed, fugleBar, FUGLE_NOTE } from "../fugle.js";
 import { el, price, shortDate, tone, sfix, wordNum } from "../fmt.js";
 import { sma, rsi14, macd, dmi, bias, volAvg, fmtVol, describe } from "../ta.js";
-import { pageHeader, notice } from "../ui.js";
+import { pageHeader, notice, needKey, keyNotice } from "../ui.js";
 import { MA, NAMES, MARKET_LABEL, TRACK } from "../config.js";
 import { loadStatus, statusLine } from "../status.js";
 import { loadLW } from "../lw.js";
@@ -323,7 +323,7 @@ export function render(root, ctx = {}) {
       el("h3", {}, "數據表（最近 20 個交易日）"),
       dataTable(model),
     ].filter(Boolean));
-    warn.replaceChildren(...[tradesError && notice("warn", `讀不到交易紀錄：${tradesError.message}。圖上沒有成交標記。`)].filter(Boolean));
+    warn.replaceChildren(...[tradesError && (needKey(tradesError) ? keyNotice("圖上的成交標記") : notice("warn", `讀不到交易紀錄：${tradesError.message}。圖上沒有成交標記。`))].filter(Boolean));
     kc.setModel(model, ind);
     frame();
     readout();

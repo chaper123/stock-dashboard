@@ -5,7 +5,8 @@
 <h1>資料改成不公開（docs/PRIVACY.md 2.2）：data.js、ledger_read.js、ledger_write.js、設定欄</h1>
 <p>這一頁把 <code>window.fetch</code> 整個換掉，不連任何外部網址；只用假網址與假密鑰。localStorage 已有別的帳本網址就整頁略過。</p>
 <script type="module">
-import { atest, eq, ok, report, skip } from "./harness.js";
+import { atest, eq, ok, report, skip, frameImport as frameModule } from "./harness.js";
+import { fixtureFetch } from "./fixtures/assets_data.js";
 
 const FAKE_URL = "https://script.google.com/macros/s/FAKE-TEST-DEPLOYMENT-0000000000/exec";
 const KEY = "fake-key-0123456789abcdef", KEY2 = "fake-key-zyxwvu9876543210";
@@ -203,6 +204,95 @@ async function run() {
     ok(html.includes('<meta name="robots" content="noindex">'), "noindex");
   });
   window.fetch = real;
+
+  // ── 整個網站（假資料）：沒設定帳本連線時不寫成失敗；有設定但讀不到照舊是失敗
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "width:1280px;height:900px";
+  document.body.append(frame);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const $$ = (sel) => [...frame.contentDocument.querySelectorAll(sel)];
+  const waitFor = async (pred, what, ms = 25000) => {
+    const end = performance.now() + ms;
+    while (performance.now() < end) {
+      try { if (pred()) return; } catch { /* 頁面還沒準備好 */ }
+      await sleep(80);
+    }
+    throw new Error(`等不到：${what}；畫面：${frame.contentDocument.querySelector("#view")?.textContent.slice(0, 400)}`);
+  };
+  const site = async (configured) => {
+    W.clearConfig();
+    frame.src = "about:blank";
+    await sleep(60);
+    frame.src = "/site/index.html?nosw&reduce#/calc";
+    await waitFor(() => frame.contentWindow.location.pathname === "/site/index.html" && frame.contentDocument.readyState === "complete", "載入網站");
+    const win = frame.contentWindow, base = fixtureFetch(win);
+    if (configured) W.saveConfig(FAKE_URL, KEY + (++n));
+    win.fetch = async (url, init) => {
+      url = String(url);
+      if (url === FAKE_URL) return new win.Response(JSON.stringify({ ok: false, error: "讀取失敗：測試" }));
+      if (url.startsWith("https://docs.google.com/")) return new win.Response("", { status: 404 });
+      if (url.startsWith("https://script.google.com/")) throw new win.TypeError("測試不連外");
+      return base(url, init);
+    };
+    const [d, p] = await Promise.all([frameModule(win, "/site/js/data.js"), frameModule(win, "/site/js/perf.js")]);
+    d.clearCache();
+    p.clearPerformance();
+  };
+  const go = (page) => { frame.contentWindow.location.hash = `#/${page}`; };
+  const viewText = () => frame.contentDocument.querySelector("#view").textContent;
+  const openAll = () => $$("#view details:not([open])").forEach((x) => { x.open = true; });
+  const lead = () => $$("#view .lead-list .lead-btn").map((b) => [b.querySelector(".stat").className, b.textContent, b.dataset.open ?? b.getAttribute("href")]);
+  try {
+    await atest("總覽、沒設定連線：結論列只有一顆中性的「需要帳本連線・到設定」，按了開設定", async () => {
+      await site(false);
+      go("overview");
+      await waitFor(() => $$("#view .lead-list .lead-btn").length > 0, "結論列");
+      eq(lead().slice(1), [["stat s-disabled", "需要帳本連線・到設定", "settings"]]);
+      $$('#view .lead-btn[data-open="settings"]')[0].click();
+      await waitFor(() => frame.contentDocument.querySelector("#ledger-url")?.getClientRects().length, "設定的帳本欄");
+      $$("dialog[open]").forEach((x) => x.close());
+    });
+    await atest("總覽、沒設定連線：資料狀態裡新聞晨報與共用帳本是中性的「需要帳本連線」；市場背景的口袋恐懼貪婪也是", async () => {
+      for (const id of ["data-status", "background"]) frame.contentDocument.getElementById(id).open = true;
+      const row = (name) => $$("#view #data-status .health li").find((li) => li.firstElementChild?.textContent === name);
+      await waitFor(() => row("共用帳本"), "資料狀態");
+      for (const name of ["新聞晨報", "共用帳本"]) eq([row(name).firstElementChild.className, row(name).lastElementChild.textContent], ["st-off", "需要帳本連線"], name);
+      await waitFor(() => $$("#view #background .fg-missing").some((x) => x.textContent === "需要帳本連線"), "口袋恐懼貪婪");
+      ok(!/定投進度讀不到|晨報讀不到|還沒設定帳本連線|新聞分頁沒有資料/.test(viewText()));
+    });
+    await atest("其他頁、沒設定連線：新聞、報告、K 線、資產、記帳都寫「需要帳本連線」，沒有帳本的紅框", async () => {
+      const want = {
+        news: () => $$("#view .need-key").length >= 2,
+        reports: () => $$("#view .stat.s-disabled").some((x) => x.textContent.startsWith("需要帳本連線；")),
+        charts: () => $$("#view .need-key").some((x) => x.textContent.includes("成交標記")),
+        assets: () => $$("#view .need-key").length > 0,
+        record: () => $$("#view .need-key").some((x) => x.textContent.includes("可以沖銷的交易")),
+      };
+      for (const [page, pred] of Object.entries(want)) {
+        go(page);
+        await waitFor(() => {
+          if (page === "record") openAll();
+          return pred();
+        }, page);
+        ok(!/還沒設定帳本連線|報告存檔讀不到|讀不到交易紀錄|讀不到新聞晨報/.test(viewText()), page);
+        ok(!$$("#view .notice.err").some((x) => /帳本|儀表板|新聞晨報/.test(x.textContent)), `${page} 沒有帳本的紅框`);
+      }
+    });
+    await atest("有設定連線但讀不到：結論列照舊是紅色的「定投進度讀不到」「晨報讀不到」，不寫需要帳本連線", async () => {
+      await site(true);
+      go("overview");
+      await waitFor(() => $$("#view .lead-list .lead-btn").length > 0, "結論列");
+      eq(lead().slice(1).map((x) => x.slice(0, 2)), [["stat s-fail", "定投進度讀不到"], ["stat s-fail", "晨報讀不到"]]);
+      ok(!frame.contentDocument.querySelector("#view .need-key"));
+    });
+    await atest("有設定連線但讀不到：報告頁照舊是紅色的「報告存檔讀不到」", async () => {
+      go("reports");
+      await waitFor(() => $$("#view .stat.s-fail").some((x) => x.textContent.startsWith("報告存檔讀不到；")), "報告頁");
+    });
+  } finally {
+    frame.remove();
+    W.clearConfig();
+  }
 }
 </script>
 </body>

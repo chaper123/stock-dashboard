@@ -14,7 +14,7 @@ import { loadStatus, marketItem, statusLine, newsKind, datasetKind, worst, oldes
 import { marketCard } from "../market.js";
 import { riskCard, loadRisks, loadCheckup } from "../checkup.js";
 import { el, twd, usd, price, pct, shortDate, taipeiToday, daysBetween, tone, signed, isNum, shares as fmtShares, sfix, zeroed, amt } from "../fmt.js";
-import { errorBox, notice, alignAlerts } from "../ui.js";
+import { errorBox, notice, alignAlerts, needKey, NEED_KEY } from "../ui.js";
 import { DISCIPLINE as D, NAMES } from "../config.js";
 import { number, roll, reveal, segmented, swap, playOnVisible, reduced, beginPage, dispose, discardNumbers, retireLife } from "../motion.js";
 import { lineChart, barChart, ring, gauge } from "./home_v2_charts.js";
@@ -140,7 +140,8 @@ function hello() {
 const DATA_LEAD = { ok: "資料正常", closed: "資料正常", disabled: "資料正常", stale: "部分資料沿用", missing: "部分資料缺失", fail: "部分資料讀不到" };
 // 重點列的「要做什麼」不是「不用動作」，或帶建議旗標，才算今天要看的事
 function eventsLead(v, S) {
-  if (!v) return ["fail", "晨報讀不到"];
+  if (needKey(v)) return ["disabled", NEED_KEY];
+  if (!v || v instanceof Error) return ["fail", "晨報讀不到"];
   const w = newsWhen(v), kind = newsKind(S, v);
   if (!w || kind === "missing" || kind === "fail") return ["missing", "還沒有晨報"];
   if (kind === "stale") return ["stale", `晨報停在 ${w.day}`];
@@ -160,18 +161,22 @@ export const dataLead = (kind, lag) => (lag && ["ok", "closed", "disabled"].incl
 // 「還差多少」：差的是門檻（定投金額的 9 成），不是整個定投金額，所以把門檻是什麼一起寫出來（Duet 檢查 U04）
 export const shortfallText = (d) => `還差 ${twd(d.investedMin - d.invested)} 達標（定投 ${amt(d.deposit)} 的 ${+((d.investedMin / d.deposit) * 10).toFixed(1)} 成）`;
 async function leadRow() {
-  const [k, S, v, d, pf0] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch(() => null),
+  const [k, S, v, d, pf0] = await Promise.all([latestStatus(), loadStatus(), loadNewsView().catch((e) => e),
     Promise.all([loadTrades(), loadPortfolio(), loadDca().catch(() => null), loadCalendar().catch(() => null)])
-      .then(([trades, pf, dca, cal]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca, cal })).catch(() => null),
+      .then(([trades, pf, dca, cal]) => discipline({ trades, positions: pf.positions, today: taipeiToday(), dca, cal })).catch((e) => e),
     loadPortfolio().catch(() => null)]);
   // 燈號與顏色不變；資料沒問題、只是今天的收盤還沒進來時，在標籤後面寫明台股收盤價到哪一天（U03）
   const lag = pf0 ? S.twLag(oldestTwDate(pf0.positions)) : null;
-  const month = d ? Number(d.month.slice(5)) : null;
-  const dca = !d ? ["fail", "定投進度讀不到"]
+  const month = d instanceof Error ? null : Number(d.month.slice(5));
+  const dca = needKey(d) ? ["disabled", NEED_KEY] : d instanceof Error ? ["fail", "定投進度讀不到"]
     : d.done ? ["done", `${month} 月定投已完成`]
       : ["todo", `${month} 月${shortfallText(d)}${d.depositArrived ? "" : `（${shortDate(d.depositDate)} 入金）`}`];
   const events = eventsLead(v, S);
   const item = (tag, attrs, [kind, label]) => el("li", {}, el(tag, { class: "lead-btn", ...attrs }, stat(kind, label)));
+  // 沒有帳本連線的那一顆直接開設定的帳本欄
+  const ledgerItem = (id, lead) => (lead[1] === NEED_KEY
+    ? item("button", { type: "button", "data-open": "settings", "data-field": "ledger", "aria-haspopup": "dialog" }, [lead[0], `${NEED_KEY}・到設定`])
+    : item("a", jump(id), lead));
   // 跳到頁內的卡片：網址的 # 給路由用，這裡自己捲過去、焦點跟著移
   const jump = (id) => ({ href: `#${id}`, onclick: (e) => {
     e.preventDefault();
@@ -187,8 +192,9 @@ async function leadRow() {
     el("h2", { class: "sr-only" }, "今日結論"),
     el("ul", { class: "lead-list" },
       item("button", { type: "button", "data-open": "data-status", "aria-haspopup": "dialog" }, [k, dataLead(k, lag)]),
-      item("a", jump("dca"), dca),
-      item("a", jump("news"), events)))];
+      // 兩項都缺連線時只留一顆，不重複同一句話
+      ledgerItem("dca", dca),
+      !(dca[1] === NEED_KEY && events[1] === NEED_KEY) && ledgerItem("news", events)))];
 }
 
 // ── 主角卡：投資帳戶、最近交易日變動、三種損益、總資產走勢 ──
